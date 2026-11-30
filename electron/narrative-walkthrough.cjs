@@ -10,6 +10,7 @@ const {
   parseJSONMessage,
   truncate,
 } = require('./agent-shared.cjs');
+const { DEFAULT_AGY_MODEL, readAgyConfiguredDefaultModel } = require('./agy.cjs');
 const { getOpenAIModelReasoningEffort } = require('./codex.cjs');
 const {
   AGENTS,
@@ -921,8 +922,17 @@ const getNarrativeWalkthroughCacheKey = (
   reasoningEffort,
 ) => {
   const prompt = buildNarrativeWalkthroughPrompt(state, context, agent.label, customPrompt);
-  const codexEffort =
-    agent.id === 'codex' ? getOpenAIModelReasoningEffort(model, reasoningEffort) : undefined;
+  const normalizedModel = agent.normalizeModel(model);
+  const resolvedReasoningEffort =
+    agent.id === 'codex'
+      ? getOpenAIModelReasoningEffort(model, reasoningEffort)
+      : agent.id === 'agy' && typeof reasoningEffort === 'string' && reasoningEffort.trim()
+        ? reasoningEffort.trim()
+        : undefined;
+  const agyConfiguredDefaultModel =
+    agent.id === 'agy' && normalizedModel === DEFAULT_AGY_MODEL
+      ? readAgyConfiguredDefaultModel()
+      : '';
   return createHash('sha256')
     .update(
       JSON.stringify({
@@ -938,8 +948,9 @@ const getNarrativeWalkthroughCacheKey = (
             kind: section.kind,
           })),
         })),
-        model: agent.normalizeModel(model),
-        ...(codexEffort ? { reasoningEffort: codexEffort } : {}),
+        model: normalizedModel,
+        ...(agyConfiguredDefaultModel ? { resolvedDefaultModel: agyConfiguredDefaultModel } : {}),
+        ...(resolvedReasoningEffort ? { reasoningEffort: resolvedReasoningEffort } : {}),
         prompt,
         responseSchema: narrativeWalkthroughResponseSchema,
         version: WALKTHROUGH_CACHE_KEY_VERSION,

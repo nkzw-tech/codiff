@@ -374,6 +374,22 @@ test('parseArguments recognizes Claude walkthrough seed options and the agent ov
   });
 });
 
+test('parseArguments recognizes the Antigravity agent override and session id', () => {
+  expect(
+    parseArguments([
+      '-w',
+      '--agent',
+      'agy',
+      '--agy-session',
+      '1e807545-aa93-4558-bb39-4014af89e368',
+    ]),
+  ).toMatchObject({
+    agentBackend: 'agy',
+    agySessionId: '1e807545-aa93-4558-bb39-4014af89e368',
+    walkthrough: true,
+  });
+});
+
 test('parseArguments recognizes the OpenCode agent override', () => {
   expect(
     parseArguments([
@@ -1562,6 +1578,109 @@ test('packaged terminal helper forwards the agent and Claude session to Electron
   ]);
 });
 
+test('packaged terminal helper forwards the Antigravity session to Electron', async () => {
+  await using logger = await createFakeOpenLogger();
+  const repositoryPath = join(logger.directory, 'repo');
+  const sessionId = '1e807545-aa93-4558-bb39-4014af89e368';
+
+  await mkdir(repositoryPath);
+
+  await execFileAsync(
+    resolve('bin/codiff-app'),
+    ['-w', '--agent', 'agy', '--agy-session', sessionId, repositoryPath],
+    {
+      env: logger.env,
+    },
+  );
+
+  expect(await logger.readArgs()).toEqual([
+    '-n',
+    resolve('bin/../../../..'),
+    '--args',
+    '--agy-session',
+    sessionId,
+    '--agent',
+    'agy',
+    '--walkthrough',
+    repositoryPath,
+  ]);
+});
+
+test('Antigravity skill launcher resolves conversation id from env or last_conversations cache', async () => {
+  await using envLogger = await createFakeCommandLogger('codiff-agy-launcher-env-', 'codiff');
+  await using cacheLogger = await createFakeCommandLogger('codiff-agy-launcher-cache-', 'codiff');
+  const homePath = join(envLogger.directory, 'home');
+  const repoPath = join(envLogger.directory, 'repo');
+  const nestedDir = join(repoPath, 'packages', 'sub');
+  const walkthroughFile = join(envLogger.directory, 'walkthrough.json');
+  const envSessionId = '1e807545-aa93-4558-bb39-4014af89e368';
+  const cachedSessionId = '3f6cdf00-947a-4f81-9f8f-c61d98129780';
+
+  await mkdir(nestedDir, { recursive: true });
+  await mkdir(join(homePath, '.gemini', 'antigravity-cli', 'cache'), { recursive: true });
+  await writeFile(walkthroughFile, '{}\n');
+  await writeFile(
+    join(homePath, '.gemini', 'antigravity-cli', 'cache', 'last_conversations.json'),
+    JSON.stringify({ [repoPath]: cachedSessionId }),
+  );
+
+  const realNestedDir = await realpath(nestedDir);
+
+  // Env var takes precedence when valid.
+  await execFileAsync(
+    process.execPath,
+    [resolve('agy/skills/codiff/scripts/open-codiff.mjs'), '--file', walkthroughFile, 'HEAD'],
+    {
+      cwd: nestedDir,
+      env: {
+        ...envLogger.env,
+        ANTIGRAVITY_APP_DATA_DIR: '',
+        ANTIGRAVITY_CONVERSATION_ID: envSessionId,
+        CODIFF_COMMAND: envLogger.commandPath,
+        HOME: homePath,
+      },
+    },
+  );
+  expect(await envLogger.readArgs()).toEqual([
+    '-w',
+    '--agent',
+    'agy',
+    '--walkthrough-file',
+    walkthroughFile,
+    '--agy-session',
+    envSessionId,
+    'HEAD',
+    realNestedDir,
+  ]);
+
+  // Invalid env var falls back to ancestor cwd lookup in last_conversations.json.
+  await execFileAsync(
+    process.execPath,
+    [resolve('agy/skills/codiff/scripts/open-codiff.mjs'), '--file', walkthroughFile, 'HEAD'],
+    {
+      cwd: nestedDir,
+      env: {
+        ...cacheLogger.env,
+        ANTIGRAVITY_APP_DATA_DIR: '',
+        ANTIGRAVITY_CONVERSATION_ID: 'not-a-uuid',
+        CODIFF_COMMAND: cacheLogger.commandPath,
+        HOME: homePath,
+      },
+    },
+  );
+  expect(await cacheLogger.readArgs()).toEqual([
+    '-w',
+    '--agent',
+    'agy',
+    '--walkthrough-file',
+    walkthroughFile,
+    '--agy-session',
+    cachedSessionId,
+    'HEAD',
+    realNestedDir,
+  ]);
+});
+
 test('packaged terminal helper forwards the OpenCode session to Electron', async () => {
   await using logger = await createFakeOpenLogger();
   const repositoryPath = join(logger.directory, 'repo');
@@ -1661,8 +1780,9 @@ test('codiff-app prints help text and exits 0', async () => {
   expect(stdout).toContain('codiff v');
   expect(stdout).toContain('Usage:');
   expect(stdout).toContain('--help');
+  expect(stdout).toContain('--agy-session <id>');
   expect(stdout).toContain('--opencode-session <id>');
-  expect(stdout).not.toContain('--agent <codex|claude|opencode|pi>Override');
+  expect(stdout).not.toContain('--agent <codex|claude|opencode|pi|agy>Override');
   expect(stdout).toContain('\u001b[1;34mUsage:\u001b[0m');
   expect(stdout).toContain('\u001b[90mShow this help message and exit.\u001b[0m');
 });

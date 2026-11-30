@@ -30,6 +30,12 @@ const {
 } = require('./git-state.cjs');
 const { attachExternalLinkHandling } = require('./external-links.cjs');
 const { listReviewRequests, readReviewProjects } = require('./git-state/review-requests.cjs');
+const { normalizeAgyModel } = require('./agy.cjs');
+const {
+  createAgyModelCatalogLoader,
+  readAgyModels,
+  resolveAgyCatalogWithDefault,
+} = require('./agy-models.cjs');
 const { normalizeOpenAIModel } = require('./codex.cjs');
 const { readCodexModels } = require('./codex-models.cjs');
 const { createPiModelCatalogLoader, readPiModels } = require('./pi-models.cjs');
@@ -40,7 +46,12 @@ const { readKeyboardLayout, watchKeyboardLayout } = require('./keyboard-layout.c
 const { diagnoseWalkthroughMismatch } = require('./walkthrough-diagnosis.cjs');
 const { readCommitMessageReply } = require('./walkthrough-commit-message.cjs');
 const { normalizePiModel } = require('./pi.cjs');
-const { buildAgentModelMenu } = require('./agent-model-menu.cjs');
+const {
+  buildAgentModelMenu,
+  buildAgentReasoningEffortMenuItem,
+  findAgentModelInfo,
+  resolveModelSelectionReasoningEffort,
+} = require('./agent-model-menu.cjs');
 const {
   detectInitialAgentBackend,
   getAgent,
@@ -166,6 +177,10 @@ const openWindows = new Set();
 const pendingCommentsClipboardController = createPendingCommentsClipboardController({ clipboard });
 /** @type {CodiffConfig} */
 let config = createDefaultConfig();
+/** @type {ReadonlyArray<import('./agy.cjs').AgyModel> | undefined} */
+let agyModels;
+const agyModelDiscoveryAbort = new AbortController();
+let initialModelDiscoveryScheduled = false;
 /** @type {ReadonlyArray<import('./codex-models.cjs').CodexModel> | undefined} */
 let codexModels;
 /** @type {Promise<void> | undefined} */
@@ -204,7 +219,12 @@ const refreshInstalledAgentFiles = () => {
   }
 };
 
-const getActiveAgent = () => getAgent(config.settings.agentBackend);
+const getActiveAgent = () => {
+  const focusedWindow = BrowserWindow.getFocusedWindow();
+  return focusedWindow && !focusedWindow.isDestroyed()
+    ? resolveWindowAgent(focusedWindow.webContents.id)
+    : getAgent(config.settings.agentBackend);
+};
 
 /** @param {string} repositoryPath @param {ReviewSource} [source] */
 const readRepositoryStateWithConfig = (repositoryPath, source) =>
@@ -224,13 +244,17 @@ const readInitialRepositoryStateWithConfig = (repositoryPath, launchOptions) =>
 const resolveWindowAgent = (webContentsId) => {
   const override = windowLaunchOptions.get(webContentsId)?.agentBackend;
   return getAgent(
-    override === 'codex' || override === 'claude' || override === 'opencode' || override === 'pi'
+    override === 'codex' ||
+      override === 'claude' ||
+      override === 'opencode' ||
+      override === 'pi' ||
+      override === 'agy'
       ? override
       : config.settings.agentBackend,
   );
 };
 
-/** @param {'codex' | 'claude' | 'opencode' | 'pi'} agentId */
+/** @param {import('../core/config/types.ts').CodiffAgentBackend} agentId */
 const skillInstallerFor = (agentId) => skillInstallers.get(agentId);
 const { getTerminalHelperStatus, installTerminalHelper } = createTerminalHelper({
   app,
@@ -387,6 +411,12 @@ const updateConfig = (nextConfig) => {
       agentBackend: normalizeAgentBackend(
         nextConfig.settings?.agentBackend ?? config.settings.agentBackend,
       ),
+      agyModel: normalizeAgyModel(nextConfig.settings?.agyModel ?? config.settings.agyModel),
+      agyReasoningEffort:
+        typeof (nextConfig.settings?.agyReasoningEffort ?? config.settings.agyReasoningEffort) ===
+        'string'
+          ? (nextConfig.settings?.agyReasoningEffort ?? config.settings.agyReasoningEffort).trim()
+          : '',
       claudeModel: normalizeClaudeModel(
         nextConfig.settings?.claudeModel ?? config.settings.claudeModel,
       ),
@@ -412,17 +442,50 @@ const updateConfig = (nextConfig) => {
   Menu.setApplicationMenu(buildApplicationMenu());
 };
 
-/** @param {'codex' | 'claude' | 'opencode' | 'pi'} backend */
+/** @param {import('../core/config/types.ts').CodiffAgentBackend} backend */
+const ensureAgentModelsLoaded = (backend) => {
+  if (backend === 'agy') void loadAgyModels();
+  if (backend === 'codex') void loadCodexModels();
+  if (backend === 'pi') void loadPiModels();
+};
+
+/** @param {import('../core/config/types.ts').CodiffAgentBackend} backend */
 const selectAgentBackend = (backend) => {
   const agentBackend = normalizeAgentBackend(backend);
-  if (config.settings.agentBackend === agentBackend) {
+  const focusedWindow = BrowserWindow.getFocusedWindow();
+  let clearedWindowOverride = false;
+  if (focusedWindow && !focusedWindow.isDestroyed()) {
+    const launchOptions = windowLaunchOptions.get(focusedWindow.webContents.id);
+    if (launchOptions?.agentBackend) {
+      const nextLaunchOptions = { ...launchOptions };
+      delete nextLaunchOptions.agentBackend;
+      windowLaunchOptions.set(focusedWindow.webContents.id, nextLaunchOptions);
+      clearedWindowOverride = true;
+    }
+  }
+
+  if (config.settings.agentBackend !== agentBackend) {
+    updateConfig({ settings: { ...config.settings, agentBackend } });
+  } else if (clearedWindowOverride) {
+    Menu.setApplicationMenu(buildApplicationMenu());
+  } else {
     return;
   }
 
-  updateConfig({ settings: { ...config.settings, agentBackend } });
-  if (agentBackend === 'codex') void loadCodexModels();
-  if (agentBackend === 'pi') void loadPiModels();
+  ensureAgentModelsLoaded(agentBackend);
 };
+
+/** @param {import('./agent.cjs').Agent} agent */
+const getDiscoveredModelsForAgent = (agent) =>
+  agent.id === 'codex'
+    ? codexModels
+    : agent.id === 'agy'
+      ? agyModels
+        ? resolveAgyCatalogWithDefault(agyModels)
+        : undefined
+      : agent.id === 'pi'
+        ? piModels
+        : undefined;
 
 /** @param {import('./agent.cjs').Agent} agent @param {string} model */
 const selectAgentModel = (agent, model) => {
@@ -431,15 +494,21 @@ const selectAgentModel = (agent, model) => {
     return;
   }
 
-  const modelInfo =
-    agent.id === 'codex' ? codexModels?.find((item) => item.id === normalized) : undefined;
-  const effort = config.settings.openAIReasoningEffort;
+  const effortSettingKey = agent.reasoningEffortSettingKey;
+  const discoveredModels = getDiscoveredModelsForAgent(agent);
+  const modelInfo = findAgentModelInfo(agent, discoveredModels, normalized);
+  const nextEffort = effortSettingKey
+    ? resolveModelSelectionReasoningEffort({
+        modelInfo,
+        selectedEffort: config.settings[effortSettingKey],
+      })
+    : undefined;
   updateConfig({
     settings: {
       ...config.settings,
       [agent.modelSettingKey]: normalized,
-      ...(modelInfo && effort && !modelInfo.reasoningEfforts.includes(effort)
-        ? { openAIReasoningEffort: '' }
+      ...(effortSettingKey && nextEffort !== config.settings[effortSettingKey]
+        ? { [effortSettingKey]: nextEffort }
         : {}),
     },
   });
@@ -449,8 +518,8 @@ const selectAgentModel = (agent, model) => {
 const getAgentOptions = (agent) => ({
   fallbackModel: agent.fallbackModel,
   model: config.settings[agent.modelSettingKey],
-  ...(agent.id === 'codex'
-    ? { reasoningEffort: config.settings.openAIReasoningEffort || undefined }
+  ...(agent.reasoningEffortSettingKey
+    ? { reasoningEffort: config.settings[agent.reasoningEffortSettingKey] || undefined }
     : {}),
   /** @param {string} fallbackModel @param {string} originalModel */
   onModelFallback: async (fallbackModel, originalModel) => {
@@ -579,30 +648,45 @@ const openRepositoryFolder = async (browserWindow) => {
 };
 
 /** @returns {Array<import('electron').MenuItemConstructorOptions>} */
-const buildAgentSubmenu = () =>
-  listAgents().map((agent) => ({
-    checked: config.settings.agentBackend === agent.id,
+const buildAgentSubmenu = () => {
+  const activeAgentId = getActiveAgent().id;
+  return listAgents().map((agent) => ({
+    checked: activeAgentId === agent.id,
     click: () => selectAgentBackend(agent.id),
     label: agent.label,
     type: 'radio',
   }));
+};
 
 /** @returns {Array<import('electron').MenuItemConstructorOptions>} */
 const buildModelSubmenu = () => {
   const agent = getActiveAgent();
   const selectedModel = config.settings[agent.modelSettingKey];
-  const models = agent.id === 'codex' ? codexModels : agent.id === 'pi' ? piModels : undefined;
+  const models = getDiscoveredModelsForAgent(agent);
+  const onRetryModelDiscovery =
+    agent.id === 'pi' && (piModels?.length ?? 0) <= agent.models.length
+      ? () => void loadPiModels()
+      : agent.id === 'agy' && (agyModels?.length ?? 0) <= agent.models.length
+        ? () => void loadAgyModels()
+        : undefined;
   return buildAgentModelMenu({
     agent,
     models,
-    onRetryPiModelDiscovery:
-      agent.id === 'pi' && (piModels?.length ?? 0) <= agent.models.length
-        ? () => void loadPiModels()
-        : undefined,
+    onRetryModelDiscovery,
     onSelectModel: (model) => selectAgentModel(agent, model),
     selectedModel,
   });
 };
+
+const loadAgyModels = createAgyModelCatalogLoader({
+  readModels: () => readAgyModels({ signal: agyModelDiscoveryAbort.signal }),
+  onModels: (models) => {
+    if (!agyModelDiscoveryAbort.signal.aborted) {
+      agyModels = models.length ? models : undefined;
+      Menu.setApplicationMenu(buildApplicationMenu());
+    }
+  },
+});
 
 const loadCodexModels = () => {
   codexModelDiscovery ??= readCodexModels({ signal: codexModelDiscoveryAbort.signal })
@@ -628,18 +712,22 @@ const loadPiModels = createPiModelCatalogLoader({
   },
 });
 
-/** @returns {Array<import('electron').MenuItemConstructorOptions>} */
-const buildReasoningEffortSubmenu = () => {
-  const selected = config.settings.openAIReasoningEffort;
-  const model = codexModels?.find((item) => item.id === config.settings.openAIModel);
-  const advertised = model ? model.reasoningEfforts : ['low', 'medium', 'high'];
-  const efforts = [...new Set(['', ...advertised, ...(selected ? [selected] : [])])];
-  return efforts.map((effort) => ({
-    checked: selected === effort,
-    click: () => updateConfig({ settings: { ...config.settings, openAIReasoningEffort: effort } }),
-    label: !effort ? 'Default' : advertised.includes(effort) ? effort : `Custom: ${effort}`,
-    type: 'radio',
-  }));
+/** @returns {import('electron').MenuItemConstructorOptions | null} */
+const getReasoningEffortMenuItem = () => {
+  const agent = getActiveAgent();
+  const effortSettingKey = agent.reasoningEffortSettingKey;
+  if (!effortSettingKey) {
+    return null;
+  }
+
+  return buildAgentReasoningEffortMenuItem({
+    agent,
+    models: getDiscoveredModelsForAgent(agent),
+    onSelectEffort: (effort) =>
+      updateConfig({ settings: { ...config.settings, [effortSettingKey]: effort } }),
+    selectedEffort: config.settings[effortSettingKey],
+    selectedModel: config.settings[agent.modelSettingKey],
+  });
 };
 
 const getInstallSkillMenuItem = () =>
@@ -659,8 +747,9 @@ const requestOpenReviewSource = (browserWindow, kind) => {
   }
 };
 /** @returns {import('electron').Menu} */
-const buildApplicationMenu = () =>
-  Menu.buildFromTemplate(
+const buildApplicationMenu = () => {
+  const reasoningEffortMenuItem = getReasoningEffortMenuItem();
+  return Menu.buildFromTemplate(
     /** @type {Array<import('electron').MenuItemConstructorOptions>} */ ([
       ...(process.platform === 'darwin'
         ? [
@@ -699,9 +788,7 @@ const buildApplicationMenu = () =>
                   label: 'Model',
                   submenu: buildModelSubmenu(),
                 },
-                ...(getActiveAgent().id === 'codex'
-                  ? [{ label: 'Reasoning Effort', submenu: buildReasoningEffortSubmenu() }]
-                  : []),
+                ...(reasoningEffortMenuItem ? [reasoningEffortMenuItem] : []),
                 { type: 'separator' },
                 {
                   click: () => {
@@ -742,9 +829,7 @@ const buildApplicationMenu = () =>
                   label: 'Model',
                   submenu: buildModelSubmenu(),
                 },
-                ...(getActiveAgent().id === 'codex'
-                  ? [{ label: 'Reasoning Effort', submenu: buildReasoningEffortSubmenu() }]
-                  : []),
+                ...(reasoningEffortMenuItem ? [reasoningEffortMenuItem] : []),
                 { type: 'separator' },
                 {
                   click: () => {
@@ -951,6 +1036,7 @@ const buildApplicationMenu = () =>
       },
     ]),
   );
+};
 
 let copyingPendingCommentsBeforeQuit = false;
 let quitting = false;
@@ -1068,7 +1154,13 @@ const createWindow = (
   window.on('enter-full-screen', () => {
     window.webContents.send('codiff:windowFullScreenChanged', true);
   });
-  window.on('focus', () => repositoryWatcherCoordinator.focus(webContentsId));
+  window.on('focus', () => {
+    repositoryWatcherCoordinator.focus(webContentsId);
+    Menu.setApplicationMenu(buildApplicationMenu());
+    if (initialModelDiscoveryScheduled) {
+      ensureAgentModelsLoaded(resolveWindowAgent(webContentsId).id);
+    }
+  });
   window.on('hide', () => repositoryWatcherCoordinator.visibilityChanged(webContentsId));
   window.on('leave-full-screen', () => {
     window.webContents.send('codiff:windowFullScreenChanged', false);
@@ -1153,6 +1245,9 @@ const createWindow = (
     windowRepositories.delete(webContentsId);
     windowRepositoryRequests.delete(webContentsId);
     windowLaunchOptions.delete(webContentsId);
+    if (!quitting) {
+      Menu.setApplicationMenu(buildApplicationMenu());
+    }
   });
   window.webContents.on('render-process-gone', () => {
     definitionSearchCoordinator.cancel(webContentsId);
@@ -1450,6 +1545,7 @@ if (squirrelStartup || !lock) {
     migrateFromPreferences(app.getPath('userData'), normalizeOpenAIModel);
     const shouldDetectInitialAgent = !existsSync(getConfigPath());
     config = readConfig();
+    config.settings.agyModel = normalizeAgyModel(config.settings.agyModel);
     config.settings.openAIModel = normalizeOpenAIModel(config.settings.openAIModel);
     config.settings.opencodeModel = normalizeOpenCodeModel(config.settings.opencodeModel);
     config.settings.claudeModel = normalizeClaudeModel(config.settings.claudeModel);
@@ -1489,8 +1585,8 @@ if (squirrelStartup || !lock) {
     // of the initial review's CPU and disk work.
     setTimeout(() => {
       if (!quitting) {
-        if (getActiveAgent().id === 'codex') void loadCodexModels();
-        if (getActiveAgent().id === 'pi') void loadPiModels();
+        initialModelDiscoveryScheduled = true;
+        ensureAgentModelsLoaded(getActiveAgent().id);
       }
     }, 1000).unref();
 
@@ -1501,6 +1597,11 @@ if (squirrelStartup || !lock) {
         settings: {
           ...nextConfig.settings,
           agentBackend: normalizeAgentBackend(nextConfig.settings.agentBackend),
+          agyModel: normalizeAgyModel(nextConfig.settings.agyModel),
+          agyReasoningEffort:
+            typeof nextConfig.settings.agyReasoningEffort === 'string'
+              ? nextConfig.settings.agyReasoningEffort.trim()
+              : '',
           claudeModel: normalizeClaudeModel(nextConfig.settings.claudeModel),
           codeFontFamily: normalizeCodeFontFamily(nextConfig.settings.codeFontFamily),
           codeFontSize: normalizeCodeFontSize(nextConfig.settings.codeFontSize),
@@ -1514,12 +1615,14 @@ if (squirrelStartup || !lock) {
       nativeTheme.themeSource = config.settings.theme;
       sendConfigChanged();
       Menu.setApplicationMenu(buildApplicationMenu());
-      if (previousAgent !== 'codex' && getActiveAgent().id === 'codex') void loadCodexModels();
-      if (previousAgent !== 'pi' && getActiveAgent().id === 'pi') void loadPiModels();
+      if (previousAgent !== getActiveAgent().id) {
+        ensureAgentModelsLoaded(getActiveAgent().id);
+      }
     });
   });
 
   app.on('will-quit', () => {
+    agyModelDiscoveryAbort.abort();
     codexModelDiscoveryAbort.abort();
     piModelDiscoveryAbort.abort();
   });

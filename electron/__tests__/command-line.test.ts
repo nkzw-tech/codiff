@@ -77,6 +77,25 @@ test('parses the apply-update launch flag', () => {
   expect(getCommandLineLaunchOptions(['codiff', '/repo']).applyUpdate).toBeUndefined();
 });
 
+test('parses the Antigravity agent override and session id', () => {
+  expect(
+    readCommandLine([
+      'codiff',
+      '--agent',
+      'agy',
+      '--agy-session',
+      '1e807545-aa93-4558-bb39-4014af89e368',
+      '/repo',
+    ]),
+  ).toMatchObject({
+    launchOptions: {
+      agentBackend: 'agy',
+      agySessionId: '1e807545-aa93-4558-bb39-4014af89e368',
+      repositoryPathProvided: true,
+    },
+  });
+});
+
 test('parses the OpenCode agent override', () => {
   expect(
     readCommandLine([

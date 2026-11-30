@@ -74,8 +74,8 @@ export default function HomeGuide() {
             <code>codiff</code> command available in your shell.
           </p>
           <p>
-            Then choose <code>Codiff &gt; Install Skill</code> and select Codex, Claude Code, Pi, or
-            OpenCode.
+            Then choose <code>Codiff &gt; Install Skill</code> and select Codex, Claude Code, Pi,
+            OpenCode, or Antigravity.
           </p>
         </div>
       </section>

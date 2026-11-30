@@ -232,3 +232,41 @@ test('normalizes malformed review assistant replies without exposing raw payload
     status: 'ready',
   });
 });
+
+test('forwards Antigravity reasoning effort and preserves AGY_NOT_FOUND errors', async () => {
+  const run = vi.fn<import('../agent.cjs').Agent['run']>(async () =>
+    JSON.stringify({ reply: 'Check nullability.', version: 1 }),
+  );
+  const agent = {
+    isNotFoundError: (error: unknown) =>
+      Boolean(
+        error && typeof error === 'object' && 'code' in error && error.code === 'AGY_NOT_FOUND',
+      ),
+    label: 'Antigravity',
+    notFoundCode: 'AGY_NOT_FOUND',
+    run,
+  };
+  const ready = await readReviewAssistantReply(
+    createPullRequestAssistantState(''),
+    pullRequestAssistantRequest,
+    agent,
+    { model: 'gemini-4-neon', reasoningEffort: 'high' },
+  );
+  expect(ready).toEqual({ reply: 'Check nullability.', status: 'ready' });
+  expect(run.mock.calls[0]?.[5]).toEqual({ model: 'gemini-4-neon', reasoningEffort: 'high' });
+
+  const missingRun = vi.fn<import('../agent.cjs').Agent['run']>(async () => {
+    throw Object.assign(new Error('Antigravity CLI was not found.'), { code: 'AGY_NOT_FOUND' });
+  });
+  const unavailable = await readReviewAssistantReply(
+    createPullRequestAssistantState(''),
+    pullRequestAssistantRequest,
+    { ...agent, run: missingRun },
+    {},
+  );
+  expect(unavailable).toEqual({
+    code: 'AGY_NOT_FOUND',
+    reason: 'Antigravity CLI was not found.',
+    status: 'unavailable',
+  });
+});

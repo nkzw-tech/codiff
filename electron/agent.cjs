@@ -1,9 +1,11 @@
 // @ts-check
 
+const agy = require('./agy.cjs');
 const codex = require('./codex.cjs');
 const claude = require('./claude.cjs');
 const opencode = require('./opencode.cjs');
 const pi = require('./pi.cjs');
+const { readAgySessionContext } = require('./agy-session-context.cjs');
 const { readCodexSessionContext } = require('./codex-session-context.cjs');
 const { readClaudeSessionContext } = require('./claude-session-context.cjs');
 const { readOpenCodeSessionContext } = require('./opencode-session-context.cjs');
@@ -11,6 +13,7 @@ const { readPiSessionContext } = require('./pi-session-context.cjs');
 
 /**
  * @typedef {import('../core/types.ts').WalkthroughContext} WalkthroughContext
+ * @typedef {import('../core/config/types.ts').CodiffAgentBackend} AgentBackendId
  * @typedef {{
  *   fallbackModel?: string;
  *   model?: string;
@@ -31,15 +34,16 @@ const { readPiSessionContext } = require('./pi-session-context.cjs');
  *   timeoutMs?: number;
  * }} AgentOptions
  * @typedef {{
- *   id: 'codex' | 'claude' | 'opencode' | 'pi';
+ *   id: AgentBackendId;
  *   label: string;
  *   cliName: string;
  *   cliPathEnvVar: string;
  *   defaultTimeoutMs: number;
- *   models: ReadonlyArray<{id: string; label: string}>;
+ *   models: ReadonlyArray<{id: string; label: string; reasoningEfforts?: ReadonlyArray<string>}>;
  *   defaultModel: string;
  *   fallbackModel: string;
- *   modelSettingKey: 'openAIModel' | 'claudeModel' | 'opencodeModel' | 'piModel';
+ *   modelSettingKey: 'agyModel' | 'openAIModel' | 'claudeModel' | 'opencodeModel' | 'piModel';
+ *   reasoningEffortSettingKey?: 'agyReasoningEffort' | 'openAIReasoningEffort';
  *   normalizeModel: (value: unknown) => string;
  *   notFoundCode: string;
  *   isAvailable: () => boolean;
@@ -53,13 +57,13 @@ const { readPiSessionContext } = require('./pi-session-context.cjs');
  *     options?: AgentOptions,
  *   ) => Promise<string>;
  *   readSessionContext: (sessionId: string | undefined) => Promise<WalkthroughContext | null> | WalkthroughContext | null;
- *   sessionLaunchOptionKey: 'codexSessionId' | 'claudeSessionId' | 'opencodeSessionId' | 'piSessionId';
+ *   sessionLaunchOptionKey: 'agySessionId' | 'codexSessionId' | 'claudeSessionId' | 'opencodeSessionId' | 'piSessionId';
  * }} Agent
  */
 
 const DEFAULT_AGENT_BACKEND = 'codex';
-/** @type {ReadonlyArray<'codex' | 'claude' | 'opencode' | 'pi'>} */
-const AGENT_BACKENDS = Object.freeze(['codex', 'claude', 'opencode', 'pi']);
+/** @type {ReadonlyArray<AgentBackendId>} */
+const AGENT_BACKENDS = Object.freeze(['codex', 'claude', 'opencode', 'pi', 'agy']);
 
 /**
  * @param {() => string} getCommand
@@ -89,6 +93,7 @@ const createCodexAgent = () => ({
   defaultModel: codex.DEFAULT_OPENAI_MODEL,
   fallbackModel: codex.FALLBACK_OPENAI_MODEL,
   modelSettingKey: 'openAIModel',
+  reasoningEffortSettingKey: 'openAIReasoningEffort',
   normalizeModel: codex.normalizeOpenAIModel,
   notFoundCode: codex.CODEX_NOT_FOUND_CODE,
   isAvailable: () => canResolveCommand(codex.getCodexCommand, codex.isCodexNotFoundError),
@@ -159,17 +164,43 @@ const createPiAgent = () => ({
   sessionLaunchOptionKey: 'piSessionId',
 });
 
-/** @type {Record<'codex' | 'claude' | 'opencode' | 'pi', () => Agent>} */
+/** @returns {Agent} */
+const createAgyAgent = () => ({
+  id: 'agy',
+  label: 'Antigravity',
+  cliName: 'agy',
+  cliPathEnvVar: 'CODIFF_AGY_PATH',
+  defaultTimeoutMs: agy.AGY_TIMEOUT_MS,
+  models: agy.AGY_MODELS,
+  defaultModel: agy.DEFAULT_AGY_MODEL,
+  fallbackModel: agy.FALLBACK_AGY_MODEL,
+  modelSettingKey: 'agyModel',
+  reasoningEffortSettingKey: 'agyReasoningEffort',
+  normalizeModel: agy.normalizeAgyModel,
+  notFoundCode: agy.AGY_NOT_FOUND_CODE,
+  isAvailable: () => canResolveCommand(agy.getAgyCommand, agy.isAgyNotFoundError),
+  isNotFoundError: agy.isAgyNotFoundError,
+  run: agy.runAgy,
+  readSessionContext: readAgySessionContext,
+  sessionLaunchOptionKey: 'agySessionId',
+});
+
+/** @type {Record<AgentBackendId, () => Agent>} */
 const AGENT_FACTORIES = {
+  agy: createAgyAgent,
   claude: createClaudeAgent,
   codex: createCodexAgent,
   opencode: createOpenCodeAgent,
   pi: createPiAgent,
 };
 
-/** @param {unknown} value @returns {'codex' | 'claude' | 'opencode' | 'pi'} */
+/** @param {unknown} value @returns {AgentBackendId} */
 const normalizeAgentBackend = (value) =>
-  value === 'codex' || value === 'claude' || value === 'opencode' || value === 'pi'
+  value === 'codex' ||
+  value === 'claude' ||
+  value === 'opencode' ||
+  value === 'pi' ||
+  value === 'agy'
     ? value
     : DEFAULT_AGENT_BACKEND;
 
@@ -183,7 +214,7 @@ const listAgents = () => AGENT_BACKENDS.map((id) => AGENT_FACTORIES[id]());
  * @param {Agent} agent
  * @param {string} selectedModel
  * @param {Agent['models']} [models]
- * @returns {ReadonlyArray<{id: string; label: string}>}
+ * @returns {ReadonlyArray<{id: string; label: string; reasoningEfforts?: ReadonlyArray<string>}>}
  */
 const getAgentMenuModels = (agent, selectedModel, models = agent.models) =>
   models.some((model) => model.id === selectedModel)
@@ -193,7 +224,7 @@ const getAgentMenuModels = (agent, selectedModel, models = agent.models) =>
 /**
  * Select the first installed backend without launching a CLI process.
  * @param {(agent: Agent) => boolean} [isAvailable]
- * @returns {'codex' | 'claude' | 'opencode' | 'pi'}
+ * @returns {AgentBackendId}
  */
 const detectInitialAgentBackend = (isAvailable = (agent) => agent.isAvailable()) =>
   listAgents().find(isAvailable)?.id ?? DEFAULT_AGENT_BACKEND;

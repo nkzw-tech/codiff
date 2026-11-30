@@ -154,6 +154,8 @@ counts; when it is `false`, Codiff hides those changes from the working-tree rev
   "$schema": "https://raw.githubusercontent.com/nkzw-tech/codiff/main/core/config/codiff-config.schema.json",
   "settings": {
     "agentBackend": "codex",
+    "agyModel": "agy-default",
+    "agyReasoningEffort": "",
     "claudeModel": "sonnet",
     "codeFontFamily": "",
     "codeFontSize": 13,
@@ -214,7 +216,7 @@ combine `Mod`, `Ctrl`, `Alt`, `Shift`, or `Meta` with a key, for example `Mod+k`
 
 Codiff uses a local agent CLI for walkthroughs and inline review assistance. On the first launch
 without an existing config file, it selects the first installed CLI in this order: Codex, Claude
-Code, OpenCode, then Pi. This checks executable presence only and persists the selection. If none
+Code, OpenCode, Pi, then Antigravity. This checks executable presence only and persists the selection. If none
 are installed, Codiff keeps Codex as the default. After that, select a backend with the
 `settings.agentBackend` config value (or the `--agent` flag for a single launch) and the `Agent`
 application menu:
@@ -223,7 +225,18 @@ application menu:
 - `claude` — the [Claude Code](https://claude.com/claude-code) CLI, configured with `settings.claudeModel`.
 - `opencode` — the [OpenCode](https://opencode.ai/) CLI, configured with
   `settings.opencodeModel`.
-- `pi` — the Pi CLI, using its configured default model.
+- `pi` — the Pi CLI, configured with `settings.piModel`.
+- `agy` — the Antigravity CLI, configured with `settings.agyModel` and
+  `settings.agyReasoningEffort`.
+
+When Antigravity is active, its `Model` and `Reasoning Effort` menus load the available models from
+the installed `agy models` command in the background. Choose `Antigravity default` to defer to
+Antigravity's configured model, or pick a specific model such as `Gemini 4 Neon`, `Gemini 4 Hydrogen`,
+or `Claude Opus 5.5`; the `Reasoning Effort` submenu updates automatically to show only the effort
+levels supported by the selected model (and disables itself for fixed-effort models such as
+`Orchestrator`). Selecting a model that does not support the currently chosen effort resets
+`settings.agyReasoningEffort` to `Default`. Custom model IDs remain configurable in
+`settings.agyModel`. Run `agy` once in Terminal to sign in before using `codiff --agent agy -w`.
 
 When Pi is active, its `Model` menu loads the model list from the installed `pi --list-models` command. Choose `Pi default` to defer to Pi's configured default, or select a specific provider/model. You can also set `settings.piModel` to a provider-qualified ID such as `github-copilot/gpt-6.1-terra`. IDs missing from the discovered list remain configurable and appear as custom choices; Codiff passes them to `pi --model` rather than silently reverting to `pi-default`. If Pi cannot resolve a selected ID, Codiff surfaces Pi's error.
 
@@ -262,6 +275,7 @@ codex --version
 claude --version
 opencode --version
 pi --version
+agy --version
 ```
 
 Codiff looks for the CLI on `PATH` and the usual install locations. On macOS, it also recognizes
@@ -274,6 +288,7 @@ CODIFF_CODEX_PATH=/absolute/path/to/codex codiff -w
 CODIFF_CLAUDE_PATH=/absolute/path/to/claude codiff --agent claude -w
 CODIFF_OPENCODE_PATH=/absolute/path/to/opencode codiff --agent opencode -w
 CODIFF_PI_PATH=/absolute/path/to/pi codiff --agent pi -w
+CODIFF_AGY_PATH=/absolute/path/to/agy codiff --agent agy -w
 ```
 
 Claude Code rides your existing `claude` login (subscription or `ANTHROPIC_API_KEY`); run `claude`
@@ -292,7 +307,7 @@ to request a specific language, tone, or level of detail while Codiff keeps its 
 hunk ids, review-order constraints, and JSON schema in place.
 
 To drive Codiff from your agent, install its integration from the application menu under
-`Install Skill`, then choose Codex, Claude Code, Pi, or OpenCode. Codiff updates keep the installed
+`Install Skill`, then choose Codex, Claude Code, Pi, OpenCode, or Antigravity. Codiff updates keep the installed
 skill current. The OpenCode integration also installs a managed `/codiff` command that uses
 `settings.opencodeModel`; choosing `opencode-default` leaves the command unpinned. Invoke it from
 the agent:

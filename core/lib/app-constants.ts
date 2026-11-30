@@ -14,6 +14,7 @@ export const defaultAgentSkillStatus: AgentSkillStatus = {
 };
 
 const AGENT_LABELS: Record<CodiffAgentBackend, string> = {
+  agy: 'Antigravity',
   claude: 'Claude Code',
   codex: 'Codex',
   opencode: 'OpenCode',

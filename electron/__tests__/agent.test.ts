@@ -10,7 +10,7 @@ const {
   normalizeAgentBackend,
 } = require('../agent.cjs') as {
   detectInitialAgentBackend: (
-    isAvailable?: (agent: { id: 'codex' | 'claude' | 'opencode' | 'pi' }) => boolean,
+    isAvailable?: (agent: { id: 'codex' | 'claude' | 'opencode' | 'pi' | 'agy' }) => boolean,
   ) => string;
   getAgent: (backendId: unknown) => {
     id: string;
@@ -18,6 +18,7 @@ const {
     label: string;
     models: ReadonlyArray<{ id: string; label: string }>;
     modelSettingKey: string;
+    reasoningEffortSettingKey?: string;
     sessionLaunchOptionKey: string;
     notFoundCode: string;
     run: unknown;
@@ -33,6 +34,7 @@ const {
 };
 
 test('normalizes unknown agent backends to the default', () => {
+  expect(normalizeAgentBackend('agy')).toBe('agy');
   expect(normalizeAgentBackend('claude')).toBe('claude');
   expect(normalizeAgentBackend('codex')).toBe('codex');
   expect(normalizeAgentBackend('opencode')).toBe('opencode');
@@ -42,7 +44,13 @@ test('normalizes unknown agent backends to the default', () => {
 });
 
 test('lists all agent backends', () => {
-  expect(listAgents().map((agent) => agent.id)).toEqual(['codex', 'claude', 'opencode', 'pi']);
+  expect(listAgents().map((agent) => agent.id)).toEqual([
+    'codex',
+    'claude',
+    'opencode',
+    'pi',
+    'agy',
+  ]);
 });
 
 test('detects the first available agent backend in priority order', () => {
@@ -98,6 +106,19 @@ test('resolves the OpenCode agent with its runtime wiring', () => {
   expect(agent.modelSettingKey).toBe('opencodeModel');
   expect(agent.sessionLaunchOptionKey).toBe('opencodeSessionId');
   expect(agent.notFoundCode).toBe('OPENCODE_NOT_FOUND');
+  expect(typeof agent.run).toBe('function');
+  expect(typeof agent.readSessionContext).toBe('function');
+});
+
+test('resolves the Antigravity agent with its runtime, reasoning effort, and session wiring', () => {
+  const agent = getAgent('agy');
+  expect(agent.id).toBe('agy');
+  expect(agent.label).toBe('Antigravity');
+  expect(agent.modelSettingKey).toBe('agyModel');
+  expect(agent.reasoningEffortSettingKey).toBe('agyReasoningEffort');
+  expect(agent.sessionLaunchOptionKey).toBe('agySessionId');
+  expect(agent.notFoundCode).toBe('AGY_NOT_FOUND');
+  expect(typeof agent.isAvailable).toBe('function');
   expect(typeof agent.run).toBe('function');
   expect(typeof agent.readSessionContext).toBe('function');
 });

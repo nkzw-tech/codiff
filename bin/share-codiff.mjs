@@ -105,13 +105,15 @@ const source = getReviewSource({
 
 try {
   const sessionId =
-    parsed.agentBackend === 'claude'
-      ? parsed.claudeSessionId
-      : parsed.agentBackend === 'opencode'
-        ? parsed.opencodeSessionId
-        : parsed.agentBackend === 'pi'
-          ? parsed.piSessionId
-          : parsed.codexSessionId;
+    parsed.agentBackend === 'agy'
+      ? parsed.agySessionId
+      : parsed.agentBackend === 'claude'
+        ? parsed.claudeSessionId
+        : parsed.agentBackend === 'opencode'
+          ? parsed.opencodeSessionId
+          : parsed.agentBackend === 'pi'
+            ? parsed.piSessionId
+            : parsed.codexSessionId;
   const url = planFilePath
     ? await sharePlanFile({
         agent: parsed.agentBackend ?? undefined,

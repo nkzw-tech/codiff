@@ -14,3 +14,10 @@ test('desktop packaging excludes deterministic examples and screenshots', () => 
     ),
   ).toBe(true);
 });
+
+test('desktop packaging includes bundled Antigravity skills', () => {
+  expect(config.packagerConfig.ignore.some((pattern) => pattern.test('/agy'))).toBe(false);
+  expect(
+    config.packagerConfig.ignore.some((pattern) => pattern.test('/agy/skills/codiff/SKILL.md')),
+  ).toBe(false);
+});

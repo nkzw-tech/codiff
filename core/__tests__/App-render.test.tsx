@@ -203,6 +203,8 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
   getPlanReview: vi.fn(async () => null),
   getPreferences: vi.fn(async () => ({
     agentBackend: 'codex' as const,
+    agyModel: defaultSettings.agyModel,
+    agyReasoningEffort: defaultSettings.agyReasoningEffort,
     claudeModel: defaultSettings.claudeModel,
     codeFontFamily: defaultSettings.codeFontFamily,
     codeFontSize: defaultSettings.codeFontSize,
@@ -4220,6 +4222,47 @@ test('Pi not-found walkthrough errors show the agent recovery panel', async () =
     expect(container.textContent).toContain('Pi CLI not found');
   });
   expect(container.textContent).toContain('Pi CLI was not found.');
+  expect(container.textContent).toContain('Review Files');
+});
+
+test('Antigravity not-found walkthrough errors show the agent recovery panel', async () => {
+  window.codiff = createCodiffMock({
+    getLaunchOptions: vi.fn(async () => ({
+      agentBackend: 'agy' as const,
+      repositoryPathProvided: true,
+      walkthrough: true,
+    })),
+    getNarrativeWalkthrough: vi.fn(async () => ({
+      code: 'AGY_NOT_FOUND' as const,
+      reason: 'Antigravity CLI was not found.',
+      status: 'unavailable' as const,
+    })),
+    getRepositoryState: vi.fn(async () => ({
+      ...repositoryState,
+      files: [createChangedFile('src/app.ts')],
+    })),
+  });
+
+  const container = document.createElement('div');
+  document.body.append(container);
+  let root: Root | null = null;
+
+  await using _resource = {
+    async [Symbol.asyncDispose]() {
+      if (root) {
+        await act(async () => root?.unmount());
+      }
+      container.remove();
+    },
+  };
+  await act(async () => {
+    root = createRoot(container);
+    root.render(<App />);
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain('Antigravity CLI not found');
+  });
+  expect(container.textContent).toContain('Antigravity CLI was not found.');
   expect(container.textContent).toContain('Review Files');
 });
 

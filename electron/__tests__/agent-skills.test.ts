@@ -86,6 +86,14 @@ test('lists every bundled skill with its installation target', () => {
         },
       ],
     },
+    {
+      agentLabel: 'Antigravity',
+      id: 'agy',
+      label: 'Antigravity Skill',
+      targets: [
+        { sourceSubdir: 'agy/skills/codiff', targetSubdir: '.gemini/config/skills/codiff' },
+      ],
+    },
   ]);
 });
 
@@ -100,10 +108,13 @@ test('builds an Install Skill submenu that routes each agent action', () => {
     'Claude Code',
     'Pi',
     'OpenCode',
+    'Antigravity',
   ]);
 
   menuItem.submenu[3].click({}, browserWindow);
   expect(install).toHaveBeenCalledWith(expect.objectContaining({ id: 'opencode' }), browserWindow);
+  menuItem.submenu[4].click({}, browserWindow);
+  expect(install).toHaveBeenCalledWith(expect.objectContaining({ id: 'agy' }), browserWindow);
 });
 
 test('keeps skill instructions identical outside agent integration details', async () => {
@@ -112,6 +123,7 @@ test('keeps skill instructions identical outside agent integration details', asy
     'claude/skills/codiff/SKILL.md',
     'pi/skills/codiff/SKILL.md',
     'opencode/skills/codiff/SKILL.md',
+    'agy/skills/codiff/SKILL.md',
   ];
   const documents = await Promise.all(paths.map((path) => readFile(path, 'utf8')));
   const normalized = documents.map((document) => {

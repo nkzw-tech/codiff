@@ -484,3 +484,146 @@ exit 1
   },
   15_000,
 );
+
+test('codiff --share with Antigravity forwards agyModel and agyReasoningEffort and uploads agent agy', async () => {
+  await using directory = await createTemporaryDirectory('codiff-agy-generate-share-');
+  const repositoryPath = join(directory.path, 'repo');
+  const fakeAgyPath = join(directory.path, 'agy');
+  const agyArgsPath = join(directory.path, 'agy-args.txt');
+  const homePath = join(directory.path, 'home');
+  await mkdir(join(homePath, '.codiff'), { recursive: true });
+  await writeFile(
+    join(homePath, '.codiff', 'codiff.jsonc'),
+    JSON.stringify({
+      settings: {
+        agentBackend: 'agy',
+        agyModel: 'gemini-4-neon',
+        agyReasoningEffort: 'xhigh',
+      },
+    }),
+  );
+  let uploadedBody: UploadedBody | null = null;
+
+  const server = createServer((request, response) => {
+    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    if (request.method === 'POST' && request.url === '/api/upload-intents') {
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({
+          claimUrl: `${origin}/connect/CODE?secret=secret`,
+          code: 'CODE',
+          pollUrl: `${origin}/api/upload-intents/CODE?secret=secret`,
+          secret: 'secret',
+          status: 'claimed',
+        }),
+      );
+      return;
+    }
+
+    if (request.method === 'POST' && request.url === '/api/uploads') {
+      const chunks: Array<Buffer> = [];
+      request.on('data', (chunk) => chunks.push(chunk));
+      request.on('end', () => {
+        uploadedBody = JSON.parse(Buffer.concat(chunks).toString('utf8')) as UploadedBody;
+        response.setHeader('content-type', 'application/json');
+        response.end(
+          JSON.stringify({
+            status: 'uploaded',
+            url: `${origin}/w/agy-walkthrough`,
+          }),
+        );
+      });
+      return;
+    }
+
+    response.statusCode = 404;
+    response.end();
+  });
+
+  await mkdir(repositoryPath);
+  await git(repositoryPath, ['init']);
+  await git(repositoryPath, ['config', 'user.email', 'author@cloudflare.com']);
+  await git(repositoryPath, ['config', 'user.name', 'Cloudflare Author']);
+  await writeFile(join(repositoryPath, 'example.txt'), 'before\n');
+  await git(repositoryPath, ['add', 'example.txt']);
+  await git(repositoryPath, ['commit', '-m', 'Initial commit']);
+  await writeFile(join(repositoryPath, 'example.txt'), 'after\n');
+  await git(repositoryPath, ['add', 'example.txt']);
+  await git(repositoryPath, ['commit', '-m', 'Update example']);
+
+  const state = await readRepositoryState(repositoryPath, { ref: 'HEAD', type: 'commit' });
+  const file = state.files[0];
+  const hunk = getSectionWalkthroughHunks(file, file.sections[0])[0];
+  const generatedWalkthrough = {
+    chapters: [
+      {
+        blurb: 'Example update.',
+        icon: 'gear',
+        id: 'chapter-1',
+        stops: [
+          {
+            hunkIds: [hunk.id],
+            id: 's1',
+            importance: 'normal',
+            prose: 'Updates example text.',
+            title: 'Update example text',
+          },
+        ],
+        title: 'Core',
+      },
+    ],
+    commit: null,
+    focus: 'Update example text.',
+    kind: 'narrative',
+    title: 'Example update',
+    version: 4,
+  };
+
+  await writeFile(
+    fakeAgyPath,
+    `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync(process.env.AGY_ARGS_FILE, process.argv.slice(2).join('\\n') + '\\n');
+process.stdin.resume();
+process.stdin.on('end', () => {
+  process.stdout.write(JSON.stringify({
+    event: 'result',
+    result: {
+      status: 'SUCCESS',
+      structured_output: ${JSON.stringify(generatedWalkthrough)},
+    },
+  }) + '\\n');
+});
+`,
+  );
+  await chmod(fakeAgyPath, 0o755);
+
+  await using _server = await bindDisposableHttpServer(server);
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const { stderr, stdout } = await execFileAsync(
+    process.execPath,
+    [resolve('bin/codiff.js'), '--share', repositoryPath],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        AGY_ARGS_FILE: agyArgsPath,
+        CODIFF_AGY_PATH: fakeAgyPath,
+        CODIFF_SHARE_SERVER_URL: origin,
+        HOME: homePath,
+      },
+    },
+  );
+
+  const body = uploadedBody as unknown as UploadedBody;
+  const agyArgs = (await readFile(agyArgsPath, 'utf8')).trimEnd().split('\n');
+  expect(agyArgs[agyArgs.indexOf('--model') + 1]).toBe('gemini-4-neon');
+  expect(agyArgs[agyArgs.indexOf('--effort') + 1]).toBe('xhigh');
+  expect(stderr).toBe('');
+  expect(stdout).toBe(`${origin}/w/agy-walkthrough\n`);
+  expect(body.snapshot.walkthrough).toMatchObject({
+    agent: 'agy',
+    title: 'Example update',
+    version: 4,
+  });
+}, 15_000);

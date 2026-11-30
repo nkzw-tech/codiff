@@ -25,7 +25,7 @@ const hasGitMetadata = (repositoryPath) => {
 
 /**
  * @param {{
- *   agent?: 'claude' | 'codex' | 'opencode' | 'pi';
+ *   agent?: 'agy' | 'claude' | 'codex' | 'opencode' | 'pi';
  *   codiffVersion: string;
  *   forcePublic?: boolean;
  *   openExternal: (url: string) => Promise<void>;

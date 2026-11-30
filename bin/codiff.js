@@ -170,6 +170,7 @@ const run = async () => {
 
   const {
     agentBackend,
+    agySessionId,
     branchRef,
     claudeSessionId,
     codexSessionId,
@@ -214,13 +215,15 @@ const run = async () => {
     if (planFilePath) {
       const { sharePlanFile } = require('../electron/headless-plan-share.cjs');
       const sessionId =
-        agentBackend === 'claude'
-          ? claudeSessionId
-          : agentBackend === 'opencode'
-            ? opencodeSessionId
-            : agentBackend === 'pi'
-              ? piSessionId
-              : codexSessionId;
+        agentBackend === 'agy'
+          ? agySessionId
+          : agentBackend === 'claude'
+            ? claudeSessionId
+            : agentBackend === 'opencode'
+              ? opencodeSessionId
+              : agentBackend === 'pi'
+                ? piSessionId
+                : codexSessionId;
       try {
         const url = await sharePlanFile({
           agent: agentBackend ?? undefined,
@@ -269,6 +272,7 @@ const run = async () => {
           })
         : await generateAndShareWalkthrough({
             ...commonOptions,
+            agySessionId,
             claudeSessionId,
             codexSessionId,
             opencodeSessionId,
@@ -309,6 +313,7 @@ const run = async () => {
   const childEnv = {
     ...process.env,
     CODIFF_AGENT_BACKEND: agentBackend ?? '',
+    CODIFF_AGY_SESSION_ID: agySessionId ?? '',
     CODIFF_BRANCH_REF: branchRef ?? '',
     CODIFF_CLAUDE_SESSION_ID: claudeSessionId ?? '',
     CODIFF_COMMIT_REF: commitRef ?? '',

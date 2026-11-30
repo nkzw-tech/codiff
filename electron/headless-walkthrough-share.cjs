@@ -155,7 +155,7 @@ const readGeneratedShareState = async (repositoryPath, source, config) =>
 
 /**
  * @param {{
- *   agent?: 'claude' | 'codex' | 'opencode' | 'pi';
+ *   agent?: 'agy' | 'claude' | 'codex' | 'opencode' | 'pi';
  *   codiffVersion: string;
  *   forcePublic?: boolean;
  *   openExternal: (url: string) => Promise<void>;
@@ -209,7 +209,8 @@ const shareWalkthroughFile = async ({
 
 /**
  * @param {{
- *   agent?: 'claude' | 'codex' | 'opencode' | 'pi';
+ *   agent?: 'agy' | 'claude' | 'codex' | 'opencode' | 'pi';
+ *   agySessionId?: string;
  *   claudeSessionId?: string;
  *   codexSessionId?: string;
  *   codiffVersion: string;
@@ -225,6 +226,7 @@ const shareWalkthroughFile = async ({
  */
 const generateAndShareWalkthrough = async ({
   agent: agentOverride,
+  agySessionId,
   claudeSessionId,
   codexSessionId,
   codiffVersion,
@@ -241,6 +243,7 @@ const generateAndShareWalkthrough = async ({
   const agent = getAgent(agentOverride || config.settings.agentBackend);
   const [state, uploader] = await readGeneratedShareState(repositoryPath, source, config);
   const sessionIds = {
+    agySessionId,
     claudeSessionId,
     codexSessionId,
     opencodeSessionId,
@@ -256,8 +259,8 @@ const generateAndShareWalkthrough = async ({
     {
       fallbackModel: agent.fallbackModel,
       model: config.settings[agent.modelSettingKey],
-      ...(agent.id === 'codex'
-        ? { reasoningEffort: config.settings.openAIReasoningEffort || undefined }
+      ...(agent.reasoningEffortSettingKey
+        ? { reasoningEffort: config.settings[agent.reasoningEffortSettingKey] || undefined }
         : {}),
       onModelFallback: async (fallbackModel) => {
         config.settings[agent.modelSettingKey] = fallbackModel;

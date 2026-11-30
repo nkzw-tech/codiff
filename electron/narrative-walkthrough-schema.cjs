@@ -2,7 +2,7 @@
 
 const IMPORTANCES = new Set(['critical', 'normal', 'context']);
 const ICONS = new Set(['bug', 'wrench', 'path', 'flask', 'beaker', 'doc', 'gear']);
-const AGENTS = new Set(['codex', 'claude', 'opencode', 'pi']);
+const AGENTS = new Set(['codex', 'claude', 'opencode', 'pi', 'agy']);
 const CHANGE_TYPES = new Set([
   'fix',
   'feature',

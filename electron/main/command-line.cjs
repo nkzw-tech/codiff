@@ -127,6 +127,9 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
       agent: {
         type: 'string',
       },
+      'agy-session': {
+        type: 'string',
+      },
       'claude-session': {
         type: 'string',
       },
@@ -251,6 +254,7 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
     : null;
   const envPullRequestUrl = useEnvironment ? process.env.CODIFF_PULL_REQUEST_URL || '' : '';
   const envReviewProvider = useEnvironment ? process.env.CODIFF_REVIEW_PROVIDER || '' : '';
+  const envAgySessionId = useEnvironment ? process.env.CODIFF_AGY_SESSION_ID || '' : '';
   const envCodexSessionId = useEnvironment ? process.env.CODIFF_CODEX_SESSION_ID || '' : '';
   const envClaudeSessionId = useEnvironment ? process.env.CODIFF_CLAUDE_SESSION_ID || '' : '';
   const envOpenCodeSessionId = useEnvironment ? process.env.CODIFF_OPENCODE_SESSION_ID || '' : '';
@@ -265,6 +269,10 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
   const envWalkthroughResultFilePath = useEnvironment
     ? process.env.CODIFF_WALKTHROUGH_RESULT_FILE || ''
     : '';
+  const agySessionId =
+    (typeof values['agy-session'] === 'string' ? values['agy-session'] : '') ||
+    envAgySessionId ||
+    undefined;
   const codexSessionId =
     (typeof values['codex-session'] === 'string' ? values['codex-session'] : '') ||
     envCodexSessionId ||
@@ -292,7 +300,8 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
     rawAgentBackend === 'codex' ||
     rawAgentBackend === 'claude' ||
     rawAgentBackend === 'opencode' ||
-    rawAgentBackend === 'pi'
+    rawAgentBackend === 'pi' ||
+    rawAgentBackend === 'agy'
       ? rawAgentBackend
       : undefined;
   const walkthroughContextPath =
@@ -330,6 +339,7 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
     launchOptions: {
       ...(values['apply-update'] === true ? { applyUpdate: true } : {}),
       ...(agentBackend ? { agentBackend } : {}),
+      ...(agySessionId ? { agySessionId } : {}),
       ...(claudeSessionId ? { claudeSessionId } : {}),
       ...(codexSessionId ? { codexSessionId } : {}),
       ...(opencodeSessionId ? { opencodeSessionId } : {}),

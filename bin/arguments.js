@@ -8,9 +8,15 @@ const { parseReviewUrl, resolveReviewUrl } = reviewSource;
 
 export const flagDefinitions = [
   {
-    argument: '<codex|claude|opencode|pi>',
+    argument: '<codex|claude|opencode|pi|agy>',
     description: 'Override the agent backend for this session.',
     name: 'agent',
+    type: 'string',
+  },
+  {
+    argument: '<id>',
+    description: 'Attach Antigravity session metadata to a walkthrough.',
+    name: 'agy-session',
     type: 'string',
   },
   {
@@ -327,6 +333,7 @@ export const parseArguments = (args) => {
 
   let commitRef = typeof values.commit === 'string' ? values.commit : null;
   let branchRef = typeof values.branch === 'string' ? values.branch : null;
+  const agySessionId = typeof values['agy-session'] === 'string' ? values['agy-session'] : null;
   const codexSessionId =
     typeof values['codex-session'] === 'string' ? values['codex-session'] : null;
   const claudeSessionId =
@@ -347,7 +354,8 @@ export const parseArguments = (args) => {
     values.agent === 'codex' ||
     values.agent === 'claude' ||
     values.agent === 'opencode' ||
-    values.agent === 'pi'
+    values.agent === 'pi' ||
+    values.agent === 'agy'
       ? values.agent
       : null;
   let pullRequestBranch = null;
@@ -449,6 +457,7 @@ export const parseArguments = (args) => {
 
   return {
     ...(agentBackend ? { agentBackend } : {}),
+    ...(agySessionId ? { agySessionId } : {}),
     ...(claudeSessionId ? { claudeSessionId } : {}),
     ...(codexSessionId ? { codexSessionId } : {}),
     ...(opencodeSessionId ? { opencodeSessionId } : {}),

@@ -154,9 +154,13 @@ const normalizeDiffStyle = (diffStyle) =>
 /** @param {unknown} position @returns {'left' | 'right'} */
 const normalizeSidebarPosition = (position) => (position === 'right' ? 'right' : 'left');
 
-/** @param {unknown} backend @returns {'codex' | 'claude' | 'opencode' | 'pi'} */
+/** @param {unknown} backend @returns {'codex' | 'claude' | 'opencode' | 'pi' | 'agy'} */
 const normalizeAgentBackend = (backend) =>
-  backend === 'codex' || backend === 'claude' || backend === 'opencode' || backend === 'pi'
+  backend === 'codex' ||
+  backend === 'claude' ||
+  backend === 'opencode' ||
+  backend === 'pi' ||
+  backend === 'agy'
     ? backend
     : 'codex';
 
@@ -279,6 +283,14 @@ const mergeConfig = (raw) => {
     },
     settings: {
       agentBackend: normalizeAgentBackend(rawSettings.agentBackend),
+      agyModel:
+        typeof rawSettings.agyModel === 'string'
+          ? rawSettings.agyModel
+          : defaults.settings.agyModel,
+      agyReasoningEffort:
+        typeof rawSettings.agyReasoningEffort === 'string'
+          ? rawSettings.agyReasoningEffort.trim()
+          : defaults.settings.agyReasoningEffort,
       checkForUpdates:
         typeof rawSettings.checkForUpdates === 'boolean'
           ? rawSettings.checkForUpdates
