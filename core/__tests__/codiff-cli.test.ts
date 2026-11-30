@@ -2,11 +2,15 @@ import { execFile } from 'node:child_process';
 import {
   appendFile,
   chmod,
+  cp,
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
   realpath,
+  symlink,
   truncate,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -905,6 +909,65 @@ for (const executableName of ['codiff.exe', 'codiff']) {
   });
 }
 
+test('Antigravity skill opens a packaged walkthrough and waits for the packaged plan result', async () => {
+  const executableName = process.platform === 'win32' ? 'codiff.exe' : 'codiff';
+  await using install = await createPackagedInstall(executableName, '');
+  const executable = join(install.directory, executableName);
+  if (process.platform === 'win32') {
+    await copyFile(process.execPath, executable);
+  } else {
+    await unlink(executable);
+    await symlink(process.execPath, executable);
+  }
+  // Stand in for the packaged GUI and complete its blocking handoffs.
+  const entry = join(install.directory, 'fake-app.cjs');
+  await writeFile(
+    entry,
+    `
+    const fs = require('node:fs');
+    if (process.env.CODIFF_AGENT_BACKEND === 'agy') {
+      if (process.argv.length !== 1) process.exit(1);
+      if (process.env.CODIFF_PLAN_RESULT_FILE) {
+        fs.writeFileSync(process.env.CODIFF_PLAN_RESULT_FILE, '{"status":"done"}');
+      } else {
+        fs.writeFileSync(process.env.CODIFF_WALKTHROUGH_RESULT_FILE, 'ready');
+      }
+      process.exit(0);
+    }
+  `,
+  );
+  const root = resolve(install.binPath, '..');
+  for (const dir of ['agy', 'bin', 'config']) {
+    await cp(resolve(dir), join(root, dir), { recursive: true });
+  }
+  await mkdir(join(root, 'electron'));
+  for (const file of ['config.cjs', 'config-dir.cjs', 'review-source.cjs', 'update-check.cjs']) {
+    await cp(resolve('electron', file), join(root, 'electron', file));
+  }
+  await mkdir(join(root, 'dist'));
+  await writeFile(join(root, 'dist/index.html'), '');
+  const launcher = join(root, 'agy/skills/codiff/scripts/open-codiff.mjs');
+  for (const [flag, name] of [
+    ['--file', 'walkthrough.json'],
+    ['--plan', 'plan.md'],
+  ]) {
+    const file = join(install.directory, name);
+    await writeFile(file, '');
+    const result = await execFileAsync(process.execPath, [launcher, flag, file], {
+      cwd: install.directory,
+      env: {
+        ...install.env,
+        CODIFF_AGENT_BACKEND: undefined,
+        CODIFF_COMMAND: undefined,
+        NODE_OPTIONS: `--require "${entry}"`,
+      },
+    });
+    if (flag === '--plan') {
+      expect(result.stdout).toContain('CODIFF_PLAN_RESULT {"status":"done"}');
+    }
+  }
+});
+
 test('packaged terminal helper launches with a cached update notice', async () => {
   await using install = await createPackagedInstall('codiff', fakePackagedExecutable);
   const configPath = join(install.homePath, '.codiff');
@@ -1606,7 +1669,7 @@ test('packaged terminal helper forwards the Antigravity session to Electron', as
   ]);
 });
 
-test('Antigravity skill launcher resolves conversation id from env or last_conversations cache', async () => {
+test('Antigravity only attaches the invoking conversation when reviewing a different repository', async () => {
   await using envLogger = await createFakeCommandLogger('codiff-agy-launcher-env-', 'codiff');
   await using cacheLogger = await createFakeCommandLogger('codiff-agy-launcher-cache-', 'codiff');
   const homePath = join(envLogger.directory, 'home');
@@ -1621,15 +1684,19 @@ test('Antigravity skill launcher resolves conversation id from env or last_conve
   await writeFile(walkthroughFile, '{}\n');
   await writeFile(
     join(homePath, '.gemini', 'antigravity-cli', 'cache', 'last_conversations.json'),
-    JSON.stringify({ [repoPath]: cachedSessionId }),
+    JSON.stringify({ [homePath]: cachedSessionId, [repoPath]: cachedSessionId }),
   );
-
-  const realNestedDir = await realpath(nestedDir);
 
   // Env var takes precedence when valid.
   await execFileAsync(
     process.execPath,
-    [resolve('agy/skills/codiff/scripts/open-codiff.mjs'), '--file', walkthroughFile, 'HEAD'],
+    [
+      resolve('agy/skills/codiff/scripts/open-codiff.mjs'),
+      '--file',
+      walkthroughFile,
+      'HEAD',
+      homePath,
+    ],
     {
       cwd: nestedDir,
       env: {
@@ -1650,13 +1717,19 @@ test('Antigravity skill launcher resolves conversation id from env or last_conve
     '--agy-session',
     envSessionId,
     'HEAD',
-    realNestedDir,
+    homePath,
   ]);
 
-  // Invalid env var falls back to ancestor cwd lookup in last_conversations.json.
+  // A cached conversation for either workspace can belong to a different session.
   await execFileAsync(
     process.execPath,
-    [resolve('agy/skills/codiff/scripts/open-codiff.mjs'), '--file', walkthroughFile, 'HEAD'],
+    [
+      resolve('agy/skills/codiff/scripts/open-codiff.mjs'),
+      '--file',
+      walkthroughFile,
+      'HEAD',
+      homePath,
+    ],
     {
       cwd: nestedDir,
       env: {
@@ -1674,10 +1747,8 @@ test('Antigravity skill launcher resolves conversation id from env or last_conve
     'agy',
     '--walkthrough-file',
     walkthroughFile,
-    '--agy-session',
-    cachedSessionId,
     'HEAD',
-    realNestedDir,
+    homePath,
   ]);
 });
 

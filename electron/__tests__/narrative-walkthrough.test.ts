@@ -1058,6 +1058,20 @@ test('preserves Antigravity as the narrative walkthrough agent', () => {
   expect(result.context).toBe(context);
 });
 
+test('reuses a linked walkthrough until its transcript changes', () => {
+  const agent = { id: 'agy', label: 'Antigravity', normalizeModel: String };
+  const state = { branch: 'main', files, root: '/repo', source: { type: 'working-tree' } };
+  const key = (generatedAt: string, text: string) =>
+    getNarrativeWalkthroughCacheKey(state, agent, 'gemini-4-neon', {
+      messages: [{ role: 'user', text }],
+      source: { generatedAt, threadId: 'thread-1', type: 'agy-session-excerpt' },
+      version: 1,
+    });
+  const first = key('2026-11-30T00:00:00Z', 'Review the parser');
+  expect(key('2026-12-01T00:00:00Z', 'Review the parser')).toBe(first);
+  expect(key('2026-12-01T00:00:00Z', 'Review the cache')).not.toBe(first);
+});
+
 test('includes Antigravity reasoning effort in the narrative walkthrough cache key', () => {
   const agyAgent = {
     id: 'agy',

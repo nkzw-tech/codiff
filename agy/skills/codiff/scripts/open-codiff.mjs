@@ -14,10 +14,9 @@
 // path is given the session's working directory is used.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import process from 'node:process';
 
 const skillRoot = resolve(import.meta.dirname, '..');
@@ -59,105 +58,6 @@ const getShareCommand = () =>
   process.env.CODIFF_SHARE_COMMAND
     ? { args: [], command: process.env.CODIFF_SHARE_COMMAND }
     : { args: [join(codiffRoot, 'bin/share-codiff.mjs')], command: process.execPath };
-
-const getAgyDataDirs = () => {
-  const home = homedir();
-  const candidates = [
-    process.env.ANTIGRAVITY_APP_DATA_DIR?.trim() || '',
-    join(home, '.gemini', 'antigravity-cli'),
-    join(home, '.gemini', 'antigravity'),
-  ].filter(Boolean);
-  return [...new Set(candidates)];
-};
-
-const normalizePathKey = (value) => {
-  const normalized = resolve(value);
-  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
-};
-
-const getAncestorPaths = (cwd) => {
-  const starts = [resolve(cwd)];
-  try {
-    const real = realpathSync(cwd);
-    if (!starts.includes(real)) {
-      starts.push(real);
-    }
-  } catch {
-    // Ignore non-existent or unresolvable paths.
-  }
-
-  const ancestors = [];
-  const seen = new Set();
-  for (const start of starts) {
-    let current = start;
-    while (true) {
-      const key = normalizePathKey(current);
-      if (!seen.has(key)) {
-        seen.add(key);
-        ancestors.push(key);
-      }
-      const parent = dirname(current);
-      if (parent === current) {
-        break;
-      }
-      current = parent;
-    }
-  }
-  return ancestors;
-};
-
-/**
- * Fallback for shells where `ANTIGRAVITY_CONVERSATION_ID` is not set:
- * look up the working directory (or an ancestor workspace root) in
- * `<dataDir>/cache/last_conversations.json`.
- *
- * Note: when multiple Antigravity sessions share one directory, this returns
- * the most recently active conversation recorded for that directory.
- *
- * @param {string} cwd
- * @returns {string}
- */
-const findAgySessionIdForCwd = (cwd) => {
-  const ancestors = getAncestorPaths(cwd);
-  for (const dataDir of getAgyDataDirs()) {
-    const cachePath = join(dataDir, 'cache', 'last_conversations.json');
-    if (!existsSync(cachePath)) {
-      continue;
-    }
-
-    let mapping;
-    try {
-      mapping = JSON.parse(readFileSync(cachePath, 'utf8'));
-    } catch {
-      continue;
-    }
-    if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) {
-      continue;
-    }
-
-    const normalizedMap = new Map();
-    for (const [key, value] of Object.entries(mapping)) {
-      const id = normalizeSessionId(value);
-      if (id && typeof key === 'string' && key.trim()) {
-        normalizedMap.set(normalizePathKey(key), id);
-        try {
-          normalizedMap.set(normalizePathKey(realpathSync(key)), id);
-        } catch {
-          // Ignore stale paths that no longer exist on disk.
-        }
-      }
-    }
-
-    for (const candidatePath of ancestors) {
-      const matched = normalizedMap.get(candidatePath);
-      if (matched) {
-        return matched;
-      }
-    }
-  }
-
-  return '';
-};
 
 const isPathInside = (parent, child) => {
   const rel = relative(parent, child);
@@ -262,21 +162,12 @@ const sessionCwd = getFallbackSessionCwd();
 const explicitRepositoryTarget = forwardedArgs.find(
   (arg) => !arg.startsWith('-') && existsSync(resolve(sessionCwd, arg)),
 );
-const sessionLookupCwd = explicitRepositoryTarget
-  ? resolve(sessionCwd, explicitRepositoryTarget)
-  : sessionCwd;
-const resolveSessionId = () =>
-  envConversationId ||
-  findAgySessionIdForCwd(sessionLookupCwd) ||
-  (sessionLookupCwd !== sessionCwd ? findAgySessionIdForCwd(sessionCwd) : '');
-
 if (planFile && shareWalkthrough) {
   const planFilePath = resolve(sessionCwd, planFile);
   if (!existsSync(planFilePath) || !/\.md$/i.test(planFilePath)) {
     process.stderr.write(`open-codiff: plan file not found at ${planFilePath}.\n`);
     process.exit(1);
   }
-  const resolvedSessionId = resolveSessionId();
   const shareCommand = getShareCommand();
   const shareResult = spawnSync(
     shareCommand.command,
@@ -286,7 +177,7 @@ if (planFile && shareWalkthrough) {
       planFilePath,
       '--agent',
       'agy',
-      ...(resolvedSessionId ? ['--agy-session', resolvedSessionId] : []),
+      ...(envConversationId ? ['--agy-session', envConversationId] : []),
       ...(openSharedWalkthrough ? ['--open'] : []),
       ...forwardedArgs,
     ],
@@ -311,7 +202,6 @@ if (planFile) {
     process.stderr.write(`open-codiff: plan file not found at ${planFilePath}.\n`);
     process.exit(1);
   }
-  const resolvedSessionId = resolveSessionId();
   const codiffCommand = getCodiffCommand();
   const result = spawnSync(
     codiffCommand.command,
@@ -321,7 +211,7 @@ if (planFile) {
       planFilePath,
       '--agent',
       'agy',
-      ...(resolvedSessionId ? ['--agy-session', resolvedSessionId] : []),
+      ...(envConversationId ? ['--agy-session', envConversationId] : []),
       ...forwardedArgs,
     ],
     { cwd: sessionCwd, encoding: 'utf8', stdio: 'inherit' },
@@ -376,7 +266,6 @@ if (shareWalkthrough) {
 }
 
 const hasRepositoryTarget = Boolean(explicitRepositoryTarget);
-const resolvedSessionId = resolveSessionId();
 const codiffCommand = getCodiffCommand();
 const args = [
   ...codiffCommand.args,
@@ -385,7 +274,7 @@ const args = [
   'agy',
   '--walkthrough-file',
   walkthroughFilePath,
-  ...(resolvedSessionId ? ['--agy-session', resolvedSessionId] : []),
+  ...(envConversationId ? ['--agy-session', envConversationId] : []),
   ...forwardedArgs,
   ...(hasRepositoryTarget ? [] : [sessionCwd]),
 ];

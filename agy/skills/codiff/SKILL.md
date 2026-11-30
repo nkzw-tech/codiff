@@ -124,8 +124,8 @@ approval document.
    authentication and resumes after sign-in. This authentication browser is independent of
    `--open`, which only controls whether the completed walkthrough is opened.
 
-   **Agent integration:** The launcher passes `ANTIGRAVITY_CONVERSATION_ID` (falling back to the
-   most recent Antigravity session for the working directory) to Codiff in desktop mode and
+   **Agent integration:** The launcher passes the invoking session’s
+   `ANTIGRAVITY_CONVERSATION_ID` when available to Codiff in desktop mode and
    identifies shared walkthroughs as authored by Antigravity.
 
    If a `hunkId` does not resolve, the command exits non-zero and prints the diff's real ids.

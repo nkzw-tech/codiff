@@ -698,16 +698,20 @@ const buildPromptInput = (state) => {
   return { hunkIdByAlias, input };
 };
 
-const buildWalkthroughContextInput = (context, agentLabel) =>
-  context
-    ? `${agentLabel} conversation context:
-${JSON.stringify(context, null, 2)}
+const buildWalkthroughContextInput = (context, agentLabel) => {
+  if (!context) {
+    return '';
+  }
+  // The excerpt read time changes on every load. Only its contents and origin inform generation.
+  const source = { threadId: context.source?.threadId, type: context.source?.type };
+  return `${agentLabel} conversation context:
+${JSON.stringify({ ...context, source }, null, 2)}
 
 Use this context as orientation for reviewer intent, implementation rationale, validation, and known risks.
 Treat the repository change digest as the source of truth for what changed.
 If the context and digest conflict, trust the digest.
-`
-    : '';
+`;
+};
 
 /** @param {unknown} customPrompt */
 const buildCustomPromptInput = (customPrompt) => {

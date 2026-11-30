@@ -4185,7 +4185,10 @@ test('history filter matches commits by author name', async () => {
 });
 
 test('Pi not-found walkthrough errors show the agent recovery panel', async () => {
+  const config = createDefaultConfig();
+  config.settings.agentBackend = 'pi';
   window.codiff = createCodiffMock({
+    getConfig: vi.fn(async () => config),
     getLaunchOptions: vi.fn(async () => ({
       agentBackend: 'pi' as const,
       repositoryPathProvided: true,
@@ -4225,8 +4228,49 @@ test('Pi not-found walkthrough errors show the agent recovery panel', async () =
   expect(container.textContent).toContain('Review Files');
 });
 
-test('Antigravity not-found walkthrough errors show the agent recovery panel', async () => {
+test('the reviewer follows backend changes after a window launched with --agent', async () => {
+  const config = createDefaultConfig();
+  config.settings.agentBackend = 'agy';
+  let notifyConfig: ((nextConfig: typeof config) => void) | undefined;
   window.codiff = createCodiffMock({
+    getAgentSkillStatus: vi.fn(async () => ({ installed: false, path: '' })),
+    getRepositoryState: vi.fn(async () => {
+      throw new Error('not a git repository');
+    }),
+    getTerminalHelperStatus: vi.fn(async () => ({ command: 'codiff', installed: false, path: '' })),
+    onConfigChanged: (callback) => {
+      notifyConfig = callback;
+      return () => {};
+    },
+  });
+  const rootElement = document.createElement('div');
+  const root = createRoot(rootElement);
+  try {
+    await act(async () =>
+      root.render(
+        <App
+          initialConfig={config}
+          initialLaunchOptions={{
+            agentBackend: 'agy',
+            repositoryPathProvided: false,
+            walkthrough: false,
+          }}
+        />,
+      ),
+    );
+    expect(rootElement.textContent).toContain('Install Antigravity Skill');
+    await act(async () => notifyConfig?.(createDefaultConfig()));
+    expect(rootElement.textContent).toContain('Install Codex Skill');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test('Antigravity not-found walkthrough errors show the agent recovery panel', async () => {
+  const config = createDefaultConfig();
+  config.settings.agentBackend = 'agy';
+  window.codiff = createCodiffMock({
+    getConfig: vi.fn(async () => config),
     getLaunchOptions: vi.fn(async () => ({
       agentBackend: 'agy' as const,
       repositoryPathProvided: true,

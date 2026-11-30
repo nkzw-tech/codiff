@@ -27,7 +27,7 @@ const { readPiSessionContext } = require('./pi-session-context.cjs');
  *       totalTokens: number;
  *     };
  *   }) => void;
- *   onModelFallback?: (fallbackModel: string, originalModel: string) => Promise<void> | void;
+ *   onModelFallback?: (fallbackModel: string, originalModel: string, fallbackEffort?: string) => Promise<void> | void;
  *   onPartialText?: (delta: string) => void;
  *   onProgress?: (phase: import('../core/types.ts').WalkthroughProgressPhase) => void;
  *   reasoningEffort?: string;

@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -54,7 +55,11 @@ const {
           totalTokens: number;
         };
       }) => void;
-      onModelFallback?: (fallbackModel: string, originalModel: string) => Promise<void> | void;
+      onModelFallback?: (
+        fallbackModel: string,
+        originalModel: string,
+        fallbackEffort?: string,
+      ) => Promise<void> | void;
       onProgress?: (phase: string) => void;
       reasoningEffort?: string;
       timeoutMs?: number;
@@ -148,7 +153,10 @@ test('runs agy over stream-json stdin/stdout with model, effort, read-only setti
   let receivedStdin = '';
   const phases: Array<string> = [];
   const metrics: Array<unknown> = [];
-  const { calls, transport } = createCommandTransport(({ close, stdin, stdout }) => {
+  const { calls, transport } = createCommandTransport(({ close, options, stdin, stdout }) => {
+    const cwd = String(options.cwd);
+    expect(cwd).not.toBe('/repo');
+    expect(readdirSync(cwd)).toEqual([]);
     stdin.on('data', (chunk) => {
       receivedStdin += chunk.toString();
     });
@@ -199,6 +207,7 @@ test('runs agy over stream-json stdin/stdout with model, effort, read-only setti
   );
 
   expect(JSON.parse(output)).toEqual({ reply: 'Looks good — ✓', version: 1 });
+  expect(existsSync(String(calls[0].options.cwd))).toBe(false);
   expect(JSON.parse(receivedStdin.trim())).toEqual({
     event: 'user',
     message: { content: 'Review this diff.' },
@@ -258,7 +267,7 @@ test('omits --model for agy-default and omits --effort when empty', async () => 
 });
 
 test('falls back to agy-default on model unavailability and reports fallback only after success', async () => {
-  const fallbacks: Array<[string, string]> = [];
+  const onModelFallback = vi.fn();
   let attempt = 0;
   const { calls, transport } = createCommandTransport(({ close, stdin, stdout }) => {
     attempt += 1;
@@ -295,16 +304,17 @@ test('falls back to agy-default on model unavailability and reports fallback onl
   const output = await runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
     commandTransport: transport,
     model: 'retired-model',
-    onModelFallback: (fallbackModel, originalModel) => {
-      fallbacks.push([fallbackModel, originalModel]);
-    },
+    onModelFallback,
+    reasoningEffort: 'xhigh',
   });
 
   expect(JSON.parse(output)).toEqual({ reply: 'Recovered', version: 1 });
   expect(calls).toHaveLength(2);
   expect(calls[0].args).toContain('retired-model');
   expect(calls[1].args).not.toContain('--model');
-  expect(fallbacks).toEqual([['agy-default', 'retired-model']]);
+  expect(calls[0].args).toContain('xhigh');
+  expect(calls[1].args).not.toContain('--effort');
+  expect(onModelFallback).toHaveBeenCalledExactlyOnceWith('agy-default', 'retired-model', '');
 });
 
 test('does not fall back on unsupported reasoning effort errors', async () => {

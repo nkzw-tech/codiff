@@ -485,7 +485,7 @@ exit 1
   15_000,
 );
 
-test('codiff --share with Antigravity forwards agyModel and agyReasoningEffort and uploads agent agy', async () => {
+test('codiff --share with Antigravity retries a missing model and persists its default effort', async () => {
   await using directory = await createTemporaryDirectory('codiff-agy-generate-share-');
   const repositoryPath = join(directory.path, 'repo');
   const fakeAgyPath = join(directory.path, 'agy');
@@ -583,9 +583,15 @@ test('codiff --share with Antigravity forwards agyModel and agyReasoningEffort a
     fakeAgyPath,
     `#!${process.execPath}
 const fs = require('node:fs');
-fs.writeFileSync(process.env.AGY_ARGS_FILE, process.argv.slice(2).join('\\n') + '\\n');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.AGY_ARGS_FILE, JSON.stringify(args) + '\\n');
 process.stdin.resume();
 process.stdin.on('end', () => {
+  if (args.includes('--model')) {
+    process.stderr.write('unknown model');
+    process.exitCode = 1;
+    return;
+  }
   process.stdout.write(JSON.stringify({
     event: 'result',
     result: {
@@ -616,7 +622,15 @@ process.stdin.on('end', () => {
   );
 
   const body = uploadedBody as unknown as UploadedBody;
-  const agyArgs = (await readFile(agyArgsPath, 'utf8')).trimEnd().split('\n');
+  const [agyArgs, retryArgs] = (await readFile(agyArgsPath, 'utf8'))
+    .trimEnd()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Array<string>);
+  expect(retryArgs).not.toContain('--model');
+  expect(retryArgs).not.toContain('--effort');
+  const savedConfig = await readFile(join(homePath, '.codiff', 'codiff.jsonc'), 'utf8');
+  expect(savedConfig).toContain('"agyModel": "agy-default"');
+  expect(savedConfig).toContain('"agyReasoningEffort": ""');
   expect(agyArgs[agyArgs.indexOf('--model') + 1]).toBe('gemini-4-neon');
   expect(agyArgs[agyArgs.indexOf('--effort') + 1]).toBe('xhigh');
   expect(stderr).toBe('');

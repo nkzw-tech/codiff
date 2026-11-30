@@ -1,7 +1,8 @@
 // @ts-check
 
-const { readFileSync } = require('node:fs');
-const { homedir } = require('node:os');
+const { mkdtempSync, readFileSync } = require('node:fs');
+const { rm } = require('node:fs/promises');
+const { homedir, tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 const { resolveAgentCommandTransport } = require('./agent-command.cjs');
@@ -57,7 +58,7 @@ const MAX_DIAGNOSTIC_CHARS = 16_384;
  *       totalTokens: number;
  *     };
  *   }) => void;
- *   onModelFallback?: (fallbackModel: string, originalModel: string) => Promise<void> | void;
+ *   onModelFallback?: (fallbackModel: string, originalModel: string, fallbackEffort?: string) => Promise<void> | void;
  *   onProgress?: (phase: import('../core/types.ts').WalkthroughProgressPhase) => void;
  *   reasoningEffort?: string;
  *   timeoutMs?: number;
@@ -347,7 +348,7 @@ const stopChildProcess = (child) => {
  * large prompts avoid OS argv limits and progress/usage/schema results stream
  * cleanly.
  *
- * @param {string} repoRoot
+ * @param {string} _repoRoot
  * @param {string} prompt
  * @param {unknown} schema
  * @param {string} [_outputName]
@@ -355,7 +356,7 @@ const stopChildProcess = (child) => {
  * @param {AgyOptions} [options]
  */
 const runAgy = async (
-  repoRoot,
+  _repoRoot,
   prompt,
   schema,
   _outputName = 'agy-output.json',
@@ -368,9 +369,11 @@ const runAgy = async (
     typeof options.reasoningEffort === 'string' ? options.reasoningEffort.trim() : '';
   const timeoutMs = options.timeoutMs ?? AGY_TIMEOUT_MS;
 
-  /** @param {string} agyModel @returns {Promise<string>} */
-  const invokeAgy = async (agyModel) => {
+  /** @param {string} agyModel @param {string} effort @returns {Promise<string>} */
+  const invokeAgy = async (agyModel, effort) => {
     const environment = await getCommandEnvironment();
+    // The prompt contains the review digest. An empty workspace keeps project hooks out of the run.
+    const cwd = mkdtempSync(join(tmpdir(), 'codiff-agy-review-'));
     return /** @type {Promise<string>} */ (
       new Promise((resolve, reject) => {
         let stderr = '';
@@ -396,10 +399,10 @@ const runAgy = async (
           '--json-schema',
           JSON.stringify(schema),
           ...(agyModel === DEFAULT_AGY_MODEL ? [] : ['--model', agyModel]),
-          ...(reasoningEffort ? ['--effort', reasoningEffort] : []),
+          ...(effort ? ['--effort', effort] : []),
         ];
         const child = commandTransport.spawn(commandTransport.command, agyArgs, {
-          cwd: repoRoot,
+          cwd,
           env: environment,
           stdio: ['pipe', 'pipe', 'pipe'],
         });
@@ -516,11 +519,11 @@ const runAgy = async (
         const inputLine = `${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`;
         child.stdin.end(inputLine, () => {});
       })
-    );
+    ).finally(() => rm(cwd, { force: true, recursive: true, maxRetries: 3 }).catch(() => {}));
   };
 
   try {
-    return await invokeAgy(model);
+    return await invokeAgy(model, reasoningEffort);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (model === fallbackModel || !isAgyModelAvailabilityError(message)) {
@@ -528,8 +531,8 @@ const runAgy = async (
     }
 
     try {
-      const response = await invokeAgy(fallbackModel);
-      await options.onModelFallback?.(fallbackModel, model);
+      const response = await invokeAgy(fallbackModel, '');
+      await options.onModelFallback?.(fallbackModel, model, '');
       return response;
     } catch (fallbackError) {
       const fallbackMessage =

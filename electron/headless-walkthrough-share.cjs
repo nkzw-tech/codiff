@@ -262,9 +262,19 @@ const generateAndShareWalkthrough = async ({
       ...(agent.reasoningEffortSettingKey
         ? { reasoningEffort: config.settings[agent.reasoningEffortSettingKey] || undefined }
         : {}),
-      onModelFallback: async (fallbackModel) => {
-        config.settings[agent.modelSettingKey] = fallbackModel;
-        writeConfig(config);
+      onModelFallback: async (fallbackModel, _originalModel, fallbackEffort) => {
+        const latest = readConfig();
+        const effortKey = agent.reasoningEffortSettingKey;
+        if (
+          latest.settings[agent.modelSettingKey] === config.settings[agent.modelSettingKey] &&
+          (!effortKey || latest.settings[effortKey] === config.settings[effortKey])
+        ) {
+          latest.settings[agent.modelSettingKey] = fallbackModel;
+          if (effortKey && fallbackEffort !== undefined) {
+            latest.settings[effortKey] = fallbackEffort;
+          }
+          writeConfig(latest);
+        }
       },
     },
     mergeWalkthroughContexts(providedContext, sessionContext),

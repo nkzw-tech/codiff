@@ -672,15 +672,6 @@ export default function App({
       }
 
       void window.codiff
-        .getAgentSkillStatus()
-        .catch(() => defaultAgentSkillStatus)
-        .then((status) => {
-          if (!canceled) {
-            setAgentSkillStatus(status);
-          }
-        });
-
-      void window.codiff
         .getTerminalHelperStatus()
         .catch(() => defaultTerminalHelperStatus)
         .then((status) => {
@@ -1771,7 +1762,24 @@ export default function App({
       });
   }, []);
 
-  const activeAgentBackend = launchOptions.agentBackend ?? codiffConfig.settings.agentBackend;
+  const activeAgentBackend = codiffConfig.settings.agentBackend;
+  useEffect(() => {
+    if (launchOptions.planFile) {
+      return;
+    }
+    let canceled = false;
+    void window.codiff
+      .getAgentSkillStatus()
+      .catch(() => defaultAgentSkillStatus)
+      .then((status) => {
+        if (!canceled) {
+          setAgentSkillStatus(status);
+        }
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [activeAgentBackend, launchOptions.planFile]);
   const showAgentUnavailablePanel =
     sidebarMode === 'walkthrough' &&
     !narrativeWalkthrough &&

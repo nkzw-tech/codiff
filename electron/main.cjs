@@ -393,10 +393,16 @@ const writePlanResult = (webContentsId, status, review) => {
   }
 };
 
+/** @param {number} webContentsId */
+const getWindowConfig = (webContentsId) => ({
+  ...config,
+  settings: { ...config.settings, agentBackend: resolveWindowAgent(webContentsId).id },
+});
+
 const sendConfigChanged = () => {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      window.webContents.send('codiff:configChanged', config);
+      window.webContents.send('codiff:configChanged', getWindowConfig(window.webContents.id));
     }
   }
 };
@@ -467,6 +473,7 @@ const selectAgentBackend = (backend) => {
   if (config.settings.agentBackend !== agentBackend) {
     updateConfig({ settings: { ...config.settings, agentBackend } });
   } else if (clearedWindowOverride) {
+    sendConfigChanged();
     Menu.setApplicationMenu(buildApplicationMenu());
   } else {
     return;
@@ -515,19 +522,30 @@ const selectAgentModel = (agent, model) => {
 };
 
 /** @param {import('./agent.cjs').Agent} agent */
-const getAgentOptions = (agent) => ({
-  fallbackModel: agent.fallbackModel,
-  model: config.settings[agent.modelSettingKey],
-  ...(agent.reasoningEffortSettingKey
-    ? { reasoningEffort: config.settings[agent.reasoningEffortSettingKey] || undefined }
-    : {}),
-  /** @param {string} fallbackModel @param {string} originalModel */
-  onModelFallback: async (fallbackModel, originalModel) => {
-    if (config.settings[agent.modelSettingKey] === originalModel) {
-      updateConfig({ settings: { ...config.settings, [agent.modelSettingKey]: fallbackModel } });
-    }
-  },
-});
+const getAgentOptions = (agent) => {
+  const effortKey = agent.reasoningEffortSettingKey;
+  const originalEffort = effortKey ? config.settings[effortKey] : undefined;
+  return {
+    fallbackModel: agent.fallbackModel,
+    model: config.settings[agent.modelSettingKey],
+    reasoningEffort: originalEffort || undefined,
+    /** @param {string} fallbackModel @param {string} originalModel @param {string} [fallbackEffort] */
+    onModelFallback: async (fallbackModel, originalModel, fallbackEffort) => {
+      if (
+        config.settings[agent.modelSettingKey] === originalModel &&
+        (!effortKey || config.settings[effortKey] === originalEffort)
+      ) {
+        updateConfig({
+          settings: {
+            ...config.settings,
+            [agent.modelSettingKey]: fallbackModel,
+            ...(effortKey && fallbackEffort !== undefined ? { [effortKey]: fallbackEffort } : {}),
+          },
+        });
+      }
+    },
+  };
+};
 
 /** @param {CodiffTheme} theme */
 const updateTheme = (theme) => {
@@ -1984,6 +2002,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
     }
 
     let generatedModel = walkthroughModel;
+    let generatedEffort = agentOptions.reasoningEffort;
     const onModelFallback = agentOptions.onModelFallback;
     const result = await readNarrativeWalkthrough(
       state,
@@ -1991,9 +2010,10 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       {
         ...agentOptions,
         model: walkthroughModel,
-        onModelFallback: async (fallbackModel, originalModel) => {
+        onModelFallback: async (fallbackModel, originalModel, fallbackEffort) => {
+          generatedEffort = fallbackEffort ?? generatedEffort;
           generatedModel = fallbackModel;
-          await onModelFallback(fallbackModel, originalModel);
+          await onModelFallback(fallbackModel, originalModel, fallbackEffort);
         },
         onProgress: reportProgress,
       },
@@ -2008,7 +2028,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
         generatedModel,
         walkthroughContext,
         walkthroughPrompt,
-        agentOptions.reasoningEffort,
+        generatedEffort,
       );
       try {
         const cacheableWalkthrough = { ...result.walkthrough };
@@ -2148,9 +2168,11 @@ ipcMain.handle('codiff:getGitIdentity', async (event) => {
   return readGitIdentity(repositoryPath);
 });
 
-ipcMain.handle('codiff:getPreferences', () => configToPreferences(config));
+ipcMain.handle('codiff:getPreferences', (event) =>
+  configToPreferences(getWindowConfig(event.sender.id)),
+);
 
-ipcMain.handle('codiff:getConfig', () => config);
+ipcMain.handle('codiff:getConfig', (event) => getWindowConfig(event.sender.id));
 
 ipcMain.handle('codiff:getKeyboardLayout', () => readKeyboardLayout());
 
