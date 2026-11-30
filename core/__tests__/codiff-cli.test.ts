@@ -968,6 +968,59 @@ test('Antigravity skill opens a packaged walkthrough and waits for the packaged 
   }
 });
 
+test('Antigravity plan sharing from the skill directory requires the invoking repository', async () => {
+  await using logger = await createFakeCommandLogger('codiff-agy-plan-share-', 'share');
+  const planPath = join(logger.directory, 'plan.md');
+  await writeFile(planPath, '# Plan');
+  const args = ['scripts/open-codiff.mjs', '--plan', planPath, '--share'];
+  const options = {
+    cwd: resolve('agy/skills/codiff'),
+    env: { ...logger.env, CODIFF_SHARE_COMMAND: logger.commandPath },
+  };
+
+  await expect(execFileAsync(process.execPath, args, options)).rejects.toMatchObject({
+    code: 1,
+    stderr: expect.stringContaining('pass the repository directory'),
+  });
+  await expect(logger.readArgs()).rejects.toMatchObject({ code: 'ENOENT' });
+  await execFileAsync(process.execPath, [...args, refRepositoryPath], options);
+  expect(await logger.readArgs()).toContain(refRepositoryPath);
+});
+
+test.skipIf(process.platform === 'win32')(
+  'Antigravity reports interrupted desktop and share handoffs',
+  async () => {
+    await using logger = await createFakeCommandLogger('codiff-agy-interrupted-', 'interrupt');
+    await writeFile(logger.commandPath, '#!/bin/sh\nkill -TERM $$\n');
+    const plan = join(logger.directory, 'plan.md');
+    const walkthrough = join(logger.directory, 'walkthrough.json');
+    await writeFile(plan, '# Plan');
+    await writeFile(walkthrough, '{}');
+    const launcher = resolve('agy/skills/codiff/scripts/open-codiff.mjs');
+    const options = {
+      cwd: logger.directory,
+      env: {
+        ...logger.env,
+        CODIFF_COMMAND: logger.commandPath,
+        CODIFF_SHARE_COMMAND: logger.commandPath,
+      },
+    };
+    for (const args of [
+      ['--plan', plan],
+      ['--plan', plan, '--share'],
+      ['--file', walkthrough],
+      ['--file', walkthrough, '--share'],
+    ]) {
+      await expect(
+        execFileAsync(process.execPath, [launcher, ...args], options),
+      ).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining('SIGTERM'),
+      });
+    }
+  },
+);
+
 test('packaged terminal helper launches with a cached update notice', async () => {
   await using install = await createPackagedInstall('codiff', fakePackagedExecutable);
   const configPath = join(install.homePath, '.codiff');

@@ -453,7 +453,8 @@ const runAgy = async (
               : '';
 
           if (code !== 0) {
-            const rawMessage = envelopeError || stderr || stdoutTail || stdinError?.message || '';
+            const rawMessage =
+              envelopeError || stderr.trim() || stdoutTail.trim() || stdinError?.message || '';
             if (isAgyNotLoggedInError(rawMessage)) {
               reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
               return;
@@ -474,13 +475,7 @@ const runAgy = async (
               reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
               return;
             }
-            reject(
-              new Error(
-                stderr.trim()
-                  ? oneLine(stderr, 'Antigravity did not return a terminal result.')
-                  : 'Antigravity did not return a terminal result.',
-              ),
-            );
+            reject(new Error(oneLine(stderr, 'Antigravity did not return a terminal result.')));
             return;
           }
 

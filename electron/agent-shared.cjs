@@ -7,7 +7,7 @@ const { delimiter, join } = require('node:path');
 
 /** @param {unknown} value @param {string} [fallback] */
 const oneLine = (value, fallback = '') =>
-  (typeof value === 'string' ? value : fallback).replace(/\s+/g, ' ').trim();
+  (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '') || fallback;
 
 /** @param {string} value @param {number} maxLength */
 const truncate = (value, maxLength) => {

@@ -14,7 +14,7 @@
 // path is given the session's working directory is used.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import process from 'node:process';
@@ -74,6 +74,16 @@ const getFallbackSessionCwd = () => {
   return cwd;
 };
 
+const runCommand = ({ args, command }, forwarded = [], cwd = process.cwd()) => {
+  const result = spawnSync(command, [...args, ...forwarded], { cwd, stdio: 'inherit' });
+  if (result.error) {
+    process.stderr.write(`${result.error.message}\n`);
+  } else if (result.signal) {
+    process.stderr.write(`open-codiff: command terminated by ${result.signal}.\n`);
+  }
+  process.exit(result.status ?? 1);
+};
+
 const rawArgs = process.argv.slice(2);
 
 if (rawArgs[0] === '--resolve-plan-comments') {
@@ -113,12 +123,7 @@ if (rawArgs.includes('--guide')) {
         const resolved = getCodiffCommand();
         return { args: [...resolved.args, '--walkthrough-guide'], command: resolved.command };
       })();
-  const guideResult = spawnSync(guide.command, guide.args, { encoding: 'utf8', stdio: 'inherit' });
-  if (guideResult.error) {
-    process.stderr.write(`${guideResult.error.message}\n`);
-    process.exit(1);
-  }
-  process.exit(guideResult.status ?? 0);
+  runCommand(guide);
 }
 
 // Pull `--file <path>` (or `--file=<path>`) out of the forwarded arguments.
@@ -158,69 +163,38 @@ for (let index = 0; index < rawArgs.length; index += 1) {
   forwardedArgs.push(arg);
 }
 
-const sessionCwd = getFallbackSessionCwd();
-const explicitRepositoryTarget = forwardedArgs.find(
-  (arg) => !arg.startsWith('-') && existsSync(resolve(sessionCwd, arg)),
-);
-if (planFile && shareWalkthrough) {
-  const planFilePath = resolve(sessionCwd, planFile);
-  if (!existsSync(planFilePath) || !/\.md$/i.test(planFilePath)) {
-    process.stderr.write(`open-codiff: plan file not found at ${planFilePath}.\n`);
-    process.exit(1);
-  }
-  const shareCommand = getShareCommand();
-  const shareResult = spawnSync(
-    shareCommand.command,
-    [
-      ...shareCommand.args,
-      '--plan',
-      planFilePath,
-      '--agent',
-      'agy',
-      ...(envConversationId ? ['--agy-session', envConversationId] : []),
-      ...(openSharedWalkthrough ? ['--open'] : []),
-      ...forwardedArgs,
-    ],
-    { cwd: sessionCwd, encoding: 'utf8' },
-  );
-  if (shareResult.stdout) {
-    process.stdout.write(shareResult.stdout);
-  }
-  if (shareResult.stderr) {
-    process.stderr.write(shareResult.stderr);
-  }
-  if (shareResult.error) {
-    process.stderr.write(`${shareResult.error.message}\n`);
-    process.exit(1);
-  }
-  process.exit(shareResult.status ?? 0);
-}
-
 if (planFile) {
-  const planFilePath = resolve(sessionCwd, planFile);
+  const planFilePath = resolve(planFile);
   if (!existsSync(planFilePath) || !/\.md$/i.test(planFilePath)) {
     process.stderr.write(`open-codiff: plan file not found at ${planFilePath}.\n`);
     process.exit(1);
   }
-  const codiffCommand = getCodiffCommand();
-  const result = spawnSync(
-    codiffCommand.command,
-    [
-      ...codiffCommand.args,
-      '--plan',
-      planFilePath,
-      '--agent',
-      'agy',
-      ...(envConversationId ? ['--agy-session', envConversationId] : []),
-      ...forwardedArgs,
-    ],
-    { cwd: sessionCwd, encoding: 'utf8', stdio: 'inherit' },
-  );
-  if (result.error) {
-    process.stderr.write(`${result.error.message}\n`);
-    process.exit(1);
+
+  if (isPathInside(skillRoot, realpathSync(process.cwd()))) {
+    // The share destination depends on the Git identity of the target repository.
+    const { parseArguments } = await import('../../../../bin/arguments.js');
+    const { requestedPath } = parseArguments(
+      shareWalkthrough ? forwardedArgs : ['--plan', planFilePath, ...forwardedArgs],
+    );
+    if (
+      !statSync(requestedPath, { throwIfNoEntry: false })?.isDirectory() ||
+      isPathInside(skillRoot, realpathSync(requestedPath))
+    ) {
+      process.stderr.write(
+        'open-codiff: pass the repository directory when opening a plan from the skill directory.\n',
+      );
+      process.exit(1);
+    }
   }
-  process.exit(result.status ?? 0);
+  runCommand(shareWalkthrough ? getShareCommand() : getCodiffCommand(), [
+    '--plan',
+    planFilePath,
+    '--agent',
+    'agy',
+    ...(envConversationId ? ['--agy-session', envConversationId] : []),
+    ...(shareWalkthrough && openSharedWalkthrough ? ['--open'] : []),
+    ...forwardedArgs,
+  ]);
 }
 
 if (!walkthroughFile) {
@@ -228,6 +202,7 @@ if (!walkthroughFile) {
   process.exit(1);
 }
 
+const sessionCwd = getFallbackSessionCwd();
 const walkthroughFilePath = resolve(sessionCwd, walkthroughFile);
 if (!existsSync(walkthroughFilePath)) {
   process.stderr.write(`open-codiff: walkthrough file not found at ${walkthroughFilePath}.\n`);
@@ -235,11 +210,9 @@ if (!existsSync(walkthroughFilePath)) {
 }
 
 if (shareWalkthrough) {
-  const shareCommand = getShareCommand();
-  const shareResult = spawnSync(
-    shareCommand.command,
+  runCommand(
+    getShareCommand(),
     [
-      ...shareCommand.args,
       '--file',
       walkthroughFilePath,
       '--agent',
@@ -247,28 +220,14 @@ if (shareWalkthrough) {
       ...(openSharedWalkthrough ? ['--open'] : []),
       ...forwardedArgs,
     ],
-    {
-      cwd: sessionCwd,
-      encoding: 'utf8',
-    },
+    sessionCwd,
   );
-  if (shareResult.stdout) {
-    process.stdout.write(shareResult.stdout);
-  }
-  if (shareResult.stderr) {
-    process.stderr.write(shareResult.stderr);
-  }
-  if (shareResult.error) {
-    process.stderr.write(`${shareResult.error.message}\n`);
-    process.exit(1);
-  }
-  process.exit(shareResult.status ?? 0);
 }
 
-const hasRepositoryTarget = Boolean(explicitRepositoryTarget);
-const codiffCommand = getCodiffCommand();
-const args = [
-  ...codiffCommand.args,
+const hasRepositoryTarget = forwardedArgs.some(
+  (arg) => !arg.startsWith('-') && existsSync(resolve(sessionCwd, arg)),
+);
+runCommand(getCodiffCommand(), [
   '-w',
   '--agent',
   'agy',
@@ -277,15 +236,4 @@ const args = [
   ...(envConversationId ? ['--agy-session', envConversationId] : []),
   ...forwardedArgs,
   ...(hasRepositoryTarget ? [] : [sessionCwd]),
-];
-const result = spawnSync(codiffCommand.command, args, {
-  encoding: 'utf8',
-  stdio: 'inherit',
-});
-
-if (result.error) {
-  process.stderr.write(`${result.error.message}\n`);
-  process.exit(1);
-}
-
-process.exit(result.status ?? 0);
+]);

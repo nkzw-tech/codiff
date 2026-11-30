@@ -37,7 +37,7 @@ change. Codiff owns the format and authoring guidance, so this skill only handle
 3. Open the blocking handoff:
 
    ```bash
-   node scripts/open-codiff.mjs --plan /tmp/codiff-plan-<id>.md
+   node scripts/open-codiff.mjs --plan /tmp/codiff-plan-<id>.md /path/to/repository
    ```
 
 4. Wait for Codiff to return. `status: "done"` means the user clicked **Done**. `status: "closed"`
@@ -67,10 +67,10 @@ approval document.
 ## Plan Share Mode
 
 1. Write the complete plan to a Markdown file, using the same authoring rules as plan mode.
-2. Upload it without opening a blocking desktop handoff:
+2. Pass the invoking repository directory so Codiff uses its Git identity to choose the share service:
 
    ```bash
-   node scripts/open-codiff.mjs --plan /tmp/codiff-plan-<id>.md --share [--public]
+   node scripts/open-codiff.mjs --plan /tmp/codiff-plan-<id>.md --share [--public] /path/to/repository
    ```
 
 3. Add `--open` only when the user explicitly asks to open the shared plan in a browser.

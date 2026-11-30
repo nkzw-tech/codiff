@@ -296,7 +296,7 @@ const readAgyModels = async (options = {}) => {
         finish(
           new Error(
             oneLine(
-              stderr || stdout,
+              stderr.trim() || stdout,
               signal
                 ? `Antigravity was terminated by ${signal}.`
                 : `Antigravity exited with code ${code}.`,

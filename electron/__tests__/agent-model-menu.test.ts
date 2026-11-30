@@ -136,7 +136,7 @@ test('Reasoning Effort menu updates per Antigravity model capabilities', () => {
     models: AGY_CATALOG,
     onSelectEffort,
     selectedEffort: '',
-    selectedModel: 'gemini-4-carbon',
+    selectedModel: 'Gemini 4 Carbon',
   });
   expect(
     ((carbonMenu?.submenu as Array<{ label: string }>) ?? []).map((item) => item.label),

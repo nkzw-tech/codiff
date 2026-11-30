@@ -374,6 +374,22 @@ test('surfaces friendly login guidance on authentication errors without fallback
   expect(calls).toHaveLength(1);
 });
 
+test('reports a silent Antigravity exit with its code or signal', async () => {
+  for (const signal of [null, 'SIGTERM'] as const) {
+    const { transport } = createCommandTransport(({ process, stdin, stderr }) => {
+      stdin.on('finish', () => {
+        stderr('  \n');
+        process.emit('close', signal ? null : 7, signal);
+      });
+    });
+    await expect(
+      runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, { commandTransport: transport }),
+    ).rejects.toThrow(
+      signal ? 'Antigravity was terminated by SIGTERM.' : 'Antigravity exited with code 7.',
+    );
+  }
+});
+
 test('rejects when agy exits 0 without a terminal result or with non-SUCCESS status', async () => {
   const noResultTransport = createCommandTransport(({ close, stdin, stdout }) => {
     stdin.on('finish', () => {

@@ -36,6 +36,12 @@ const findAgentModelInfo = (agent, models, selectedModel) => {
 
   if (agent.id === 'agy') {
     const normalized = selectedModel.trim().toLowerCase();
+    const baseModel = models.find(
+      (item) => item.id.toLowerCase() === normalized || item.label.toLowerCase() === normalized,
+    );
+    if (baseModel) {
+      return baseModel;
+    }
     const matchedVariant = models.find(
       (item) =>
         item.variantIds?.some((variantId) => variantId.toLowerCase() === normalized) ||
