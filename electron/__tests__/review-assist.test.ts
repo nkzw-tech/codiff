@@ -8,6 +8,7 @@ const { readReviewAssistantReply } = require('../review-assist.cjs') as {
     request: unknown,
     agent: unknown,
     agentOptions: unknown,
+    launchOptions?: unknown,
   ) => Promise<{ reply?: string; status: string }>;
 };
 
@@ -269,4 +270,40 @@ test('forwards Antigravity reasoning effort and preserves AGY_NOT_FOUND errors',
     reason: 'Antigravity CLI was not found.',
     status: 'unavailable',
   });
+});
+
+test('inline replies use only messages from the active Antigravity handoff', async () => {
+  const messages = [{ role: 'user', text: 'We kept the cache local for offline use.' }];
+  const readSessionContext = vi
+    .fn()
+    .mockResolvedValue({ messages, source: { threadId: 'private-thread-id' } });
+  const run = vi.fn<import('../agent.cjs').Agent['run']>(async () =>
+    JSON.stringify({ reply: 'Done.', version: 1 }),
+  );
+  const agent = {
+    id: 'agy',
+    label: 'Antigravity',
+    isNotFoundError: () => false,
+    readSessionContext,
+    run,
+  };
+  const options = { agySessionId: 'active-session', agyDataDir: '/active/profile' };
+  const state = createPullRequestAssistantState('');
+  await readReviewAssistantReply(state, pullRequestAssistantRequest, agent, {}, options);
+  expect(readSessionContext).toHaveBeenCalledWith('active-session', '/active/profile');
+  expect(run.mock.calls[0][1]).toContain(messages[0].text);
+  expect(run.mock.calls[0][1]).not.toContain('private-thread-id');
+
+  await readReviewAssistantReply(state, pullRequestAssistantRequest, agent, {});
+  await readReviewAssistantReply(
+    state,
+    pullRequestAssistantRequest,
+    { ...agent, id: 'codex' },
+    {},
+    options,
+  );
+  expect(readSessionContext).toHaveBeenCalledTimes(1);
+  for (const [, prompt] of run.mock.calls.slice(1)) {
+    expect(prompt).not.toContain(messages[0].text);
+  }
 });

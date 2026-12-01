@@ -194,6 +194,30 @@ test
   },
 );
 
+test('a later desktop launch resolves agy independently of the first launch override', async () => {
+  const { takeLaunchOptions, getCommandLineLaunchOptions } =
+    require('../main/command-line.cjs') as typeof import('../main/command-line.cjs');
+  const { applyAgentLaunchOverride } = require('../agent.cjs') as typeof import('../agent.cjs');
+  const { getAgyEnvironment } = require('../agy.cjs') as typeof import('../agy.cjs');
+  await using directory = await createTemporaryDirectory('codiff-agy-independent-launch-');
+  const executable = join(directory.path, process.platform === 'win32' ? 'agy.exe' : 'agy');
+  await writeFile(executable, '', { mode: 0o755 });
+  using _env = createTemporaryEnvironment({
+    CODIFF_AGY_PATH: process.execPath,
+    PATH: directory.path,
+    SHELL: undefined,
+  });
+  const first = takeLaunchOptions();
+  const incoming = getCommandLineLaunchOptions(['codiff', '--agent', 'agy']);
+  const reused = applyAgentLaunchOverride(first, incoming);
+  expect(getAgyCommand([], await getAgyEnvironment(first.agyExecutablePath))).toBe(
+    process.execPath,
+  );
+  for (const launch of [incoming, reused]) {
+    expect(getAgyCommand([], await getAgyEnvironment(launch.agyExecutablePath))).toBe(executable);
+  }
+});
+
 test('reads configured default model from Antigravity CLI settings.json', async () => {
   await using directory = await createTemporaryDirectory('codiff-agy-settings-');
   expect(readAgyConfiguredDefaultModel(directory.path)).toBe('');

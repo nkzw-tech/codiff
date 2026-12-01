@@ -462,12 +462,17 @@ const getInitialRepositoryPath = (
   return launchPath;
 };
 
-const getLaunchOptions = () => getCommandLineLaunchOptions();
+// Capture the invoking shell's override before Electron starts serving other launches.
+const takeLaunchOptions = () => {
+  const options = getCommandLineLaunchOptions();
+  delete process.env.CODIFF_AGY_PATH;
+  return options;
+};
 
 module.exports = {
   getInitialRepositoryPath,
   getCommandLineLaunchOptions,
   getCommandLineRepositoryPath,
-  getLaunchOptions,
+  takeLaunchOptions,
   getLaunchPath,
 };

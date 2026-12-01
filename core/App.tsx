@@ -2240,6 +2240,7 @@ export default function App({
             <div className="empty-panel squircle">
               <AgentUnavailablePanel
                 agentLabel={getAgentLabel(unavailableAgent)}
+                onRetry={() => changeSidebarMode('walkthrough')}
                 onShowFiles={() => setSidebarMode('tree')}
                 reason={walkthroughError?.reason}
               />

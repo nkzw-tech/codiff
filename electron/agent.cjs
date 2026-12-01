@@ -231,10 +231,15 @@ const getAgentMenuModels = (agent, selectedModel, models = agent.models) =>
 /**
  * Select the first installed backend without launching a CLI process.
  * @param {(agent: Agent) => boolean | Promise<boolean>} [isAvailable]
+ * @param {string} [agyExecutablePath]
  * @returns {Promise<AgentBackendId>}
  */
-const detectInitialAgentBackend = async (isAvailable = (agent) => agent.isAvailable()) => {
-  for (const agent of listAgents()) {
+const detectInitialAgentBackend = async (
+  isAvailable = (agent) => agent.isAvailable(),
+  agyExecutablePath,
+) => {
+  for (const id of AGENT_BACKENDS) {
+    const agent = getAgent(id, agyExecutablePath);
     if (await isAvailable(agent)) return agent.id;
   }
   return DEFAULT_AGENT_BACKEND;

@@ -94,7 +94,7 @@ const {
   getCommandLineLaunchOptions,
   getCommandLineRepositoryPath,
   getInitialRepositoryPath,
-  getLaunchOptions,
+  takeLaunchOptions,
   getLaunchPath,
 } = require('./main/command-line.cjs');
 const { createSkillInstaller } = require('./main/agent-skill.cjs');
@@ -1604,14 +1604,15 @@ const checkForUpdatesFromMenu = async () => {
   }
 };
 
+const initialLaunchOptions = squirrelStartup ? undefined : takeLaunchOptions();
 const lock =
-  !squirrelStartup &&
+  initialLaunchOptions &&
   app.requestSingleInstanceLock({
-    launchOptions: getLaunchOptions(),
+    launchOptions: initialLaunchOptions,
     repositoryPath: getLaunchPath(),
   });
 
-if (squirrelStartup || !lock) {
+if (!initialLaunchOptions || !lock) {
   app.quit();
 } else {
   app.setName('Codiff');
@@ -1627,7 +1628,10 @@ if (squirrelStartup || !lock) {
     config.settings.agentBackend = normalizeAgentBackend(config.settings.agentBackend);
     if (beginInitialAgentDetection(config)) {
       // Agent-dependent requests can wait for a login-shell lookup. Opening the diff can proceed.
-      initialAgentDetection = detectInitialAgentBackend()
+      initialAgentDetection = detectInitialAgentBackend(
+        undefined,
+        initialLaunchOptions.agyExecutablePath,
+      )
         .then((agentBackend) => {
           if (!initialAgentDetection || quitting) return;
           const latest = readConfig();
@@ -1656,7 +1660,7 @@ if (squirrelStartup || !lock) {
     setTimeout(runScheduledUpdateCheck, INITIAL_UPDATE_CHECK_DELAY_MS);
     setInterval(runScheduledUpdateCheck, UPDATE_CHECK_TIMER_INTERVAL_MS);
 
-    const launchOptions = getLaunchOptions();
+    const launchOptions = initialLaunchOptions;
     void walkthroughLaunchController.open(
       getInitialRepositoryPath(getLaunchPath(), launchOptions, config.settings.lastRepositoryPath),
       launchOptions,
@@ -1743,7 +1747,7 @@ if (squirrelStartup || !lock) {
   app.on('activate', async () => {
     await startup;
     if (BrowserWindow.getAllWindows().length === 0 && !walkthroughLaunchController.hasPending()) {
-      const launchOptions = getLaunchOptions();
+      const launchOptions = initialLaunchOptions;
       focusOrCreateWindow(
         getInitialRepositoryPath(
           getLaunchPath(),
@@ -2193,7 +2197,7 @@ ipcMain.handle('codiff:askReviewAssistant', async (event, request) => {
     repositoryPath,
     request?.source || launchOptions?.source,
   );
-  const result = await readReviewAssistantReply(state, request, agent, agentOptions);
+  const result = await readReviewAssistantReply(state, request, agent, agentOptions, launchOptions);
   return { ...result, agentId: agent.id };
 });
 

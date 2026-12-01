@@ -4267,7 +4267,7 @@ test('the reviewer follows backend changes after a window launched with --agent'
   }
 });
 
-test('a failed Antigravity walkthrough can be reopened with the replacement agent', async () => {
+test.each(['agy', 'codex'])('retries the failed walkthrough with %s', async (backend) => {
   const config = createDefaultConfig();
   config.settings.agentBackend = 'agy';
   let notifyConfig: ((nextConfig: typeof config) => void) | undefined;
@@ -4322,20 +4322,28 @@ test('a failed Antigravity walkthrough can be reopened with the replacement agen
   await waitFor(() => {
     expect(container.textContent).toContain('Antigravity CLI not found');
   });
-  await act(async () => notifyConfig?.(createDefaultConfig()));
-  expect(container.textContent).toContain('Antigravity CLI not found');
-  expect(container.textContent).not.toContain('Codex CLI not found');
-  expect(container.textContent).toContain('Antigravity CLI was not found.');
-  const reviewFiles = [...container.querySelectorAll('button')].find(
-    (button) => button.textContent === 'Review Files',
-  );
-  expect(reviewFiles).toBeDefined();
-  await act(async () => reviewFiles!.click());
-  const walkthroughTab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
-    (tab) => tab.textContent === 'Walkthrough',
-  );
-  expect(walkthroughTab).toBeDefined();
-  await act(async () => walkthroughTab!.click());
+  if (backend === 'agy') {
+    const retry = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Retry Walkthrough',
+    );
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+  } else {
+    await act(async () => notifyConfig?.(createDefaultConfig()));
+    expect(container.textContent).toContain('Antigravity CLI not found');
+    expect(container.textContent).not.toContain('Codex CLI not found');
+    expect(container.textContent).toContain('Antigravity CLI was not found.');
+    const reviewFiles = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Review Files',
+    );
+    expect(reviewFiles).toBeDefined();
+    await act(async () => reviewFiles!.click());
+    const walkthroughTab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (tab) => tab.textContent === 'Walkthrough',
+    );
+    expect(walkthroughTab).toBeDefined();
+    await act(async () => walkthroughTab!.click());
+  }
   expect(getNarrativeWalkthrough).toHaveBeenCalledTimes(2);
   expect(container.textContent).toContain('Implementation path');
 });

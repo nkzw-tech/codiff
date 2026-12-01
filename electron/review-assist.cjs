@@ -10,6 +10,7 @@ const MAX_SOURCE_DESCRIPTION_CHARS = 4_000;
  * @typedef {import('../core/types.ts').ChangedFile} ChangedFile
  * @typedef {import('../core/types.ts').RepositoryState} RepositoryState
  * @typedef {import('../core/types.ts').ReviewAssistantRequest} ReviewAssistantRequest
+ * @typedef {import('../core/types.ts').WalkthroughContext['messages']} SessionMessages
  * @typedef {import('./agent.cjs').Agent} Agent
  * @typedef {import('./agent.cjs').AgentOptions} AgentOptions
  */
@@ -34,8 +35,8 @@ const getFileDigest = (file) => ({
     .filter((summary) => typeof summary === 'string' && summary.trim()),
 });
 
-/** @param {RepositoryState} state @param {Partial<ReviewAssistantRequest> | null | undefined} request */
-const buildReviewAssistantInput = (state, request) => {
+/** @param {RepositoryState} state @param {Partial<ReviewAssistantRequest> | null | undefined} request @param {SessionMessages} [sessionMessages] */
+const buildReviewAssistantInput = (state, request, sessionMessages) => {
   /** @type {Partial<ReviewAssistantRequest['comment']>} */
   const comment = request?.comment ?? {};
   const file = state.files.find((candidate) => candidate.path === comment.filePath);
@@ -79,21 +80,23 @@ const buildReviewAssistantInput = (state, request) => {
             description: truncate(state.source.description, MAX_SOURCE_DESCRIPTION_CHARS),
           }
         : state.source,
+    ...(sessionMessages?.length ? { sessionMessages } : {}),
     walkthroughNote: request?.walkthroughNote ?? null,
   };
 };
 
-/** @param {RepositoryState} state @param {Partial<ReviewAssistantRequest> | null | undefined} request @param {string} [agentLabel] */
+/** @param {RepositoryState} state @param {Partial<ReviewAssistantRequest> | null | undefined} request @param {string} [agentLabel] @param {SessionMessages} [sessionMessages] */
 const buildReviewAssistantPrompt = (
   state,
   request,
   agentLabel = 'Codex',
+  sessionMessages,
 ) => `You are ${agentLabel} inside Codiff.
 
 A human reviewer wrote a rough inline review note and clicked Ask ${agentLabel}.
 Reply as a concise assistant in the same inline conversation.
 Use only the repository change digest below; do not inspect the repository or run shell commands.
-If there is walkthrough context, use it as review orientation, not as proof.
+Use walkthrough notes and linked conversation messages as background for the reviewer’s question. Base claims about the code on the diff.
 If source.description is present, treat it as author-written PR/MR intent and orientation, not proof of behavior. The changed files and patch excerpt remain the source of truth for what changed.
 You are the code-review expert in this conversation, so explain the change directly.
 
@@ -111,7 +114,7 @@ Your job:
 - Markdown is allowed.
 
 Repository change digest:
-${JSON.stringify(buildReviewAssistantInput(state, request), null, 2)}
+${JSON.stringify(buildReviewAssistantInput(state, request, sessionMessages), null, 2)}
 `;
 
 /** @param {unknown} value @param {string} [fallback] */
@@ -132,12 +135,19 @@ const normalizeReviewAssistantReply = (input, agentLabel = 'Codex') => ({
  * @param {ReviewAssistantRequest} request
  * @param {Agent} agent
  * @param {AgentOptions} agentOptions
+ * @param {import('../core/types.ts').CodiffLaunchOptions} [launchOptions]
  */
-const readReviewAssistantReply = async (state, request, agent, agentOptions) => {
+const readReviewAssistantReply = async (state, request, agent, agentOptions, launchOptions) => {
   try {
+    const session =
+      agent.id === 'agy' && launchOptions?.agySessionId
+        ? await Promise.resolve(
+            agent.readSessionContext(launchOptions.agySessionId, launchOptions.agyDataDir ?? ''),
+          ).catch(() => null)
+        : null;
     const response = await agent.run(
       state.root,
-      buildReviewAssistantPrompt(state, request, agent.label),
+      buildReviewAssistantPrompt(state, request, agent.label, session?.messages),
       reviewAssistantSchema,
       'review-assistant.json',
       `${agent.label} review reply timed out.`,

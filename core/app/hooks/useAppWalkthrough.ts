@@ -224,6 +224,7 @@ export function useAppWalkthrough({
       setWalkthroughUnread(false);
       const errorStillApplies =
         walkthroughError &&
+        !walkthroughError.code &&
         (!walkthroughError.agentId ||
           walkthroughError.agentId === preferencesRef.current.agentBackend);
       if (narrativeWalkthrough || errorStillApplies || walkthroughLoading || !state) {
