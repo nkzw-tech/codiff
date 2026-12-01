@@ -102,4 +102,46 @@ const runModelDiscovery = async ({
   });
 };
 
-module.exports = { runModelDiscovery };
+/**
+ * Focus changes share the previous attempt. An explicit retry can replace a failed or empty catalog.
+ * @template {{id: string; label: string}} Model
+ * @param {{name: string; defaults: ReadonlyArray<Model>; readModels: () => Promise<ReadonlyArray<Model>>; onChange: () => void}} options
+ */
+const createModelCatalog = ({ name, defaults, readModels, onChange }) => {
+  /** @type {Promise<void> | undefined} */
+  let attempt;
+  let canRetry = false;
+  const catalog = {
+    models: /** @type {ReadonlyArray<Model> | undefined} */ (undefined),
+    diagnostic: /** @type {string | undefined} */ (undefined),
+    load({ retry = false } = {}) {
+      if (!attempt || (retry && canRetry)) {
+        canRetry = false;
+        attempt = Promise.resolve()
+          .then(readModels)
+          .then(
+            (models) => {
+              catalog.models = models;
+              catalog.diagnostic =
+                models.length <= defaults.length ? `${name} returned no models.` : undefined;
+            },
+            (error) => {
+              catalog.models = defaults;
+              catalog.diagnostic = oneLine(
+                error instanceof Error ? error.message : error,
+                `${name} model discovery failed.`,
+              );
+            },
+          )
+          .then(() => {
+            canRetry = catalog.diagnostic !== undefined;
+            onChange();
+          });
+      }
+      return attempt;
+    },
+  };
+  return catalog;
+};
+
+module.exports = { createModelCatalog, runModelDiscovery };

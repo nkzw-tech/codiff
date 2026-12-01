@@ -5,81 +5,16 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createCommandTransport } from './helpers/command-transport.ts';
 
 const require = createRequire(import.meta.url);
-const {
-  createAgyModelCatalogLoader,
-  parseAgyModelsOutput,
-  readAgyModels,
-  resolveAgyCatalogWithDefault,
-} = require('../agy-models.cjs') as {
-  createAgyModelCatalogLoader: (options: {
-    readModels: () => Promise<
-      ReadonlyArray<{ id: string; label: string; reasoningEfforts?: ReadonlyArray<string> }>
-    >;
-    onModels: (
-      models: ReadonlyArray<{
-        id: string;
-        label: string;
-        reasoningEfforts?: ReadonlyArray<string>;
-      }>,
-      diagnostic?: string,
-    ) => void;
-  }) => (options?: { retry?: boolean }) => Promise<void>;
-  parseAgyModelsOutput: (
-    stdout: string,
-    configuredDefaultModel?: string,
-  ) => ReadonlyArray<{
-    id: string;
-    label: string;
-    reasoningEfforts?: ReadonlyArray<string>;
-    variantIds?: ReadonlyArray<string>;
-    variantLabels?: ReadonlyArray<string>;
-  }>;
-  readAgyModels: (options?: {
-    commandTransport?: ReturnType<typeof createCommandTransport>['transport'];
-    configuredDefaultModel?: string;
-    signal?: AbortSignal;
-    timeoutMs?: number;
-  }) => Promise<
-    ReadonlyArray<{
-      id: string;
-      label: string;
-      reasoningEfforts?: ReadonlyArray<string>;
-    }>
-  >;
-  resolveAgyCatalogWithDefault: (
-    models: ReadonlyArray<{
-      id: string;
-      label: string;
-      reasoningEfforts?: ReadonlyArray<string>;
-      variantIds?: ReadonlyArray<string>;
-      variantLabels?: ReadonlyArray<string>;
-    }>,
-    configuredDefaultModel?: string,
-  ) => ReadonlyArray<{
-    id: string;
-    label: string;
-    reasoningEfforts?: ReadonlyArray<string>;
-  }>;
-};
+const { parseAgyModelsOutput, readAgyModels, resolveAgyCatalogWithDefault } =
+  require('../agy-models.cjs') as typeof import('../agy-models.cjs');
 
-const SAMPLE_AGY_MODELS_OUTPUT = [
-  'gemini-4-neon-high\tGemini 4 Neon (High)',
-  'gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)',
-  'gemini-4-neon-medium\tGemini 4 Neon (Medium)',
-  'gemini-4-neon-low\tGemini 4 Neon (Low)',
-  'gemini-4-carbon-medium\tGemini 4 Carbon (Medium)',
-  'gemini-4-carbon-high\tGemini 4 Carbon (High)',
-  'gemini-4-carbon-low\tGemini 4 Carbon (Low)',
-  'gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)',
-  'gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)',
-  'gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)',
-  'gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)',
-  'gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
-  'gemini-pro-orchestrator\tOrchestrator (Carbon)',
-  'claude-opus-5-5-low\tClaude Opus 5.5 (Low)',
-  'claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)',
-  'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
-  'gpt-oss-120b-medium\tGPT-OSS 120B (Medium)',
+const rows = [
+  'neon-high\tNeon (High)',
+  'neon-low\tNeon (Low)',
+  'neon-xhigh\tNeon (XHigh)',
+  'neon-medium\tNeon (Medium)',
+  'fixed\tOrchestrator (Neon)',
+  'single-medium\tSingle (Medium)',
 ].join('\n');
 
 beforeEach(() => {
@@ -93,78 +28,19 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
-test('groups agy models into base models with canonical per-model reasoning efforts', () => {
-  const models = parseAgyModelsOutput(SAMPLE_AGY_MODELS_OUTPUT, 'Gemini 4 Hydrogen (High)');
-
-  expect(
-    models.map(({ id, label, reasoningEfforts }) => ({ id, label, reasoningEfforts })),
-  ).toEqual([
-    {
-      id: 'agy-default',
-      label: 'Antigravity default',
-      reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
-    },
-    {
-      id: 'gemini-4-neon',
-      label: 'Gemini 4 Neon',
-      reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
-    },
-    {
-      id: 'gemini-4-carbon',
-      label: 'Gemini 4 Carbon',
-      reasoningEfforts: ['low', 'medium', 'high'],
-    },
-    {
-      id: 'gemini-4-hydrogen',
-      label: 'Gemini 4 Hydrogen',
-      reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
-    },
-    {
-      id: 'gemini-pro-orchestrator-neon',
-      label: 'Orchestrator (Neon)',
-      reasoningEfforts: [],
-    },
-    {
-      id: 'gemini-pro-orchestrator',
-      label: 'Orchestrator (Carbon)',
-      reasoningEfforts: [],
-    },
-    {
-      id: 'claude-opus-5-5',
-      label: 'Claude Opus 5.5',
-      reasoningEfforts: ['low', 'medium', 'high'],
-    },
-    {
-      id: 'gpt-oss-120b',
-      label: 'GPT-OSS 120B',
-      reasoningEfforts: ['medium'],
-    },
+test('groups model variants in CLI order and resolves the configured default from its display name', () => {
+  const models = parseAgyModelsOutput(rows, 'Neon (High)');
+  const efforts = ['low', 'medium', 'high', 'xhigh'];
+  expect(models.map(({ id, reasoningEfforts }) => [id, reasoningEfforts])).toEqual([
+    ['agy-default', efforts],
+    ['neon', efforts],
+    ['fixed', []],
+    ['single', ['medium']],
   ]);
-});
-
-test('leaves agy-default capabilities undefined when configured default is unresolved, and empty for fixed-effort defaults', () => {
-  const unresolved = parseAgyModelsOutput(SAMPLE_AGY_MODELS_OUTPUT, '');
-  expect(unresolved[0]).toEqual({
-    id: 'agy-default',
-    label: 'Antigravity default',
-  });
-  expect(unresolved[0].reasoningEfforts).toBeUndefined();
-
-  const fixedDefault = parseAgyModelsOutput(SAMPLE_AGY_MODELS_OUTPUT, 'Orchestrator (Neon)');
-  expect(fixedDefault[0]).toEqual({
-    id: 'agy-default',
-    label: 'Antigravity default',
-    reasoningEfforts: [],
-  });
-
-  // Dynamic re-resolution updates agy-default capabilities without re-running discovery.
-  const switchedToNeon = resolveAgyCatalogWithDefault(fixedDefault, 'Gemini 4 Neon (High)');
-  expect(switchedToNeon[0].reasoningEfforts).toEqual(['low', 'medium', 'high', 'xhigh']);
-  const switchedToOrchestrator = resolveAgyCatalogWithDefault(
-    switchedToNeon,
-    'Orchestrator (Carbon)',
+  expect(resolveAgyCatalogWithDefault(models, 'Orchestrator (Neon)')[0].reasoningEfforts).toEqual(
+    [],
   );
-  expect(switchedToOrchestrator[0].reasoningEfforts).toEqual([]);
+  expect(resolveAgyCatalogWithDefault(models, '')[0].reasoningEfforts).toBeUndefined();
 });
 
 test('ignores headers, banners, ANSI escapes, and mismatched effort suffixes', () => {
@@ -192,28 +68,18 @@ test('ignores headers, banners, ANSI escapes, and mismatched effort suffixes', (
 test('runs agy models in an isolated temporary directory and cleans up afterward', async () => {
   const { calls, transport } = createCommandTransport(({ close, stdin, stdout }) => {
     stdin.on('finish', () => {
-      stdout(SAMPLE_AGY_MODELS_OUTPUT);
+      stdout(rows);
       close(0);
     });
   });
 
   const models = await readAgyModels({
     commandTransport: transport,
-    configuredDefaultModel: 'Claude Opus 5.5 (Medium)',
+    configuredDefaultModel: 'single-medium',
   });
 
   expect(calls[0].args).toEqual(['models']);
-  expect(models[0]).toEqual({
-    id: 'agy-default',
-    label: 'Antigravity default',
-    reasoningEfforts: ['low', 'medium', 'high'],
-  });
-  expect(models.find((item) => item.id === 'gemini-4-neon')?.reasoningEfforts).toEqual([
-    'low',
-    'medium',
-    'high',
-    'xhigh',
-  ]);
+  expect(models[0].reasoningEfforts).toEqual(['medium']);
   const workingDirectory = calls[0].options.cwd;
   expect(typeof workingDirectory).toBe('string');
   if (typeof workingDirectory !== 'string') {
@@ -237,13 +103,20 @@ test('keeps discovery failures and empty catalogs until an explicit retry', asyn
     .mockRejectedValueOnce(new Error(diagnostic))
     .mockResolvedValueOnce(defaultModels)
     .mockResolvedValueOnce(availableModels);
-  const onModels = vi.fn();
-  const loadCatalog = createAgyModelCatalogLoader({ readModels, onModels });
+  const { createModelCatalog } =
+    require('../model-discovery-command.cjs') as typeof import('../model-discovery-command.cjs');
+  const catalog = createModelCatalog({
+    name: 'Antigravity',
+    defaults: defaultModels,
+    readModels,
+    onChange: vi.fn(),
+  });
+  const loadCatalog = catalog.load;
 
   await loadCatalog();
   await loadCatalog();
   expect(readModels).toHaveBeenCalledTimes(1);
-  expect(onModels).toHaveBeenLastCalledWith(defaultModels, diagnostic);
+  expect(catalog.diagnostic).toBe(diagnostic);
 
   const retry = loadCatalog({ retry: true });
   expect(loadCatalog({ retry: true })).toBe(retry);
@@ -251,12 +124,13 @@ test('keeps discovery failures and empty catalogs until an explicit retry', asyn
   await retry;
   await loadCatalog();
   expect(readModels).toHaveBeenCalledTimes(2);
-  expect(onModels).toHaveBeenLastCalledWith(defaultModels, 'Antigravity returned no models.');
+  expect(catalog.diagnostic).toBe('Antigravity returned no models.');
 
   await loadCatalog({ retry: true });
   await loadCatalog();
   expect(readModels).toHaveBeenCalledTimes(3);
-  expect(onModels).toHaveBeenLastCalledWith(availableModels, undefined);
+  expect(catalog.models).toEqual(availableModels);
+  expect(catalog.diagnostic).toBeUndefined();
 });
 
 test('cancels pending Antigravity model discovery when aborted', async () => {

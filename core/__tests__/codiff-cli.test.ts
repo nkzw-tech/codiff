@@ -1768,88 +1768,55 @@ test('packaged terminal helper forwards the Antigravity session to Electron', as
   ]);
 });
 
-test('Antigravity only attaches the invoking conversation when reviewing a different repository', async () => {
-  await using envLogger = await createFakeCommandLogger('codiff-agy-launcher-env-', 'codiff');
-  await using cacheLogger = await createFakeCommandLogger('codiff-agy-launcher-cache-', 'codiff');
-  const homePath = join(envLogger.directory, 'home');
-  const repoPath = join(envLogger.directory, 'repo');
-  const nestedDir = join(repoPath, 'packages', 'sub');
-  const walkthroughFile = join(envLogger.directory, 'walkthrough.json');
-  const envSessionId = '1e807545-aa93-4558-bb39-4014af89e368';
-  const cachedSessionId = '3f6cdf00-947a-4f81-9f8f-c61d98129780';
+test.each(['1e807545-aa93-4558-bb39-4014af89e368', 'not-a-uuid'])(
+  'Antigravity only attaches a valid invoking conversation (%s)',
+  async (id) => {
+    await using logger = await createFakeCommandLogger('codiff-agy-launcher-env-', 'codiff');
+    const homePath = join(logger.directory, 'home');
+    const repoPath = join(logger.directory, 'repo');
+    const nestedDir = join(repoPath, 'packages', 'sub');
+    const walkthroughFile = join(logger.directory, 'walkthrough.json');
+    const cachedSessionId = '3f6cdf00-947a-4f81-9f8f-c61d98129780';
 
-  await mkdir(nestedDir, { recursive: true });
-  await mkdir(join(homePath, '.gemini', 'antigravity-cli', 'cache'), { recursive: true });
-  await writeFile(walkthroughFile, '{}\n');
-  await writeFile(
-    join(homePath, '.gemini', 'antigravity-cli', 'cache', 'last_conversations.json'),
-    JSON.stringify({ [homePath]: cachedSessionId, [repoPath]: cachedSessionId }),
-  );
+    await mkdir(nestedDir, { recursive: true });
+    await mkdir(join(homePath, '.gemini', 'antigravity-cli', 'cache'), { recursive: true });
+    await writeFile(walkthroughFile, '{}\n');
+    await writeFile(
+      join(homePath, '.gemini', 'antigravity-cli', 'cache', 'last_conversations.json'),
+      JSON.stringify({ [homePath]: cachedSessionId, [repoPath]: cachedSessionId }),
+    );
 
-  // Env var takes precedence when valid.
-  await execFileAsync(
-    process.execPath,
-    [
-      resolve('agy/skills/codiff/scripts/open-codiff.mjs'),
-      '--file',
+    await execFileAsync(
+      process.execPath,
+      [
+        resolve('agy/skills/codiff/scripts/open-codiff.mjs'),
+        '--file',
+        walkthroughFile,
+        'HEAD',
+        homePath,
+      ],
+      {
+        cwd: nestedDir,
+        env: {
+          ...logger.env,
+          ANTIGRAVITY_CONVERSATION_ID: id,
+          CODIFF_COMMAND: logger.commandPath,
+          HOME: homePath,
+        },
+      },
+    );
+    expect(await logger.readArgs()).toEqual([
+      '-w',
+      '--agent',
+      'agy',
+      '--walkthrough-file',
       walkthroughFile,
+      ...(id !== 'not-a-uuid' ? ['--agy-session', id] : []),
       'HEAD',
       homePath,
-    ],
-    {
-      cwd: nestedDir,
-      env: {
-        ...envLogger.env,
-        ANTIGRAVITY_APP_DATA_DIR: '',
-        ANTIGRAVITY_CONVERSATION_ID: envSessionId,
-        CODIFF_COMMAND: envLogger.commandPath,
-        HOME: homePath,
-      },
-    },
-  );
-  expect(await envLogger.readArgs()).toEqual([
-    '-w',
-    '--agent',
-    'agy',
-    '--walkthrough-file',
-    walkthroughFile,
-    '--agy-session',
-    envSessionId,
-    'HEAD',
-    homePath,
-  ]);
-
-  // A cached conversation for either workspace can belong to a different session.
-  await execFileAsync(
-    process.execPath,
-    [
-      resolve('agy/skills/codiff/scripts/open-codiff.mjs'),
-      '--file',
-      walkthroughFile,
-      'HEAD',
-      homePath,
-    ],
-    {
-      cwd: nestedDir,
-      env: {
-        ...cacheLogger.env,
-        ANTIGRAVITY_APP_DATA_DIR: '',
-        ANTIGRAVITY_CONVERSATION_ID: 'not-a-uuid',
-        CODIFF_COMMAND: cacheLogger.commandPath,
-        HOME: homePath,
-      },
-    },
-  );
-  expect(await cacheLogger.readArgs()).toEqual([
-    '-w',
-    '--agent',
-    'agy',
-    '--walkthrough-file',
-    walkthroughFile,
-    'HEAD',
-    homePath,
-  ]);
-});
+    ]);
+  },
+);
 
 test('packaged terminal helper forwards the OpenCode session to Electron', async () => {
   await using logger = await createFakeOpenLogger();

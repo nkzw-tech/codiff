@@ -250,14 +250,18 @@ test('runs agy over stream-json stdin/stdout with model, effort, read-only setti
     event: 'user',
     message: { content: 'Review this diff.' },
   });
-  expect(calls[0].args).toContain('--input-format');
-  expect(calls[0].args).toContain('stream-json');
-  expect(calls[0].args).toContain('--output-format');
-  expect(calls[0].args).toContain('--disable-slash-commands');
-  expect(calls[0].args).toContain('--model');
-  expect(calls[0].args).toContain('gemini-4-neon');
-  expect(calls[0].args).toContain('--effort');
-  expect(calls[0].args).toContain('xhigh');
+  expect(calls[0].args).toEqual(
+    expect.arrayContaining([
+      '--input-format',
+      '--output-format',
+      'stream-json',
+      '--disable-slash-commands',
+      '--model',
+      'gemini-4-neon',
+      '--effort',
+      'xhigh',
+    ]),
+  );
   const settingsIndex = calls[0].args.indexOf('--settings');
   expect(JSON.parse(calls[0].args[settingsIndex + 1])).toMatchObject({
     agentMode: '',
@@ -278,259 +282,108 @@ test('runs agy over stream-json stdin/stdout with model, effort, read-only setti
   ]);
 });
 
-test('omits --model for agy-default and omits --effort when empty', async () => {
-  const { calls, transport } = createCommandTransport(({ close, stdin, stdout }) => {
+type Reply = {
+  result?: Record<string, unknown>;
+  stderr?: string;
+  code: number;
+  signal?: NodeJS.Signals;
+  partial?: string;
+};
+
+const fakeAgy = (...replies: Reply[]) => {
+  let index = 0;
+  return createCommandTransport(({ stdin, stdout, stderr, process }) => {
+    const reply = replies[index++];
+    if (!reply) throw new Error('Unexpected CLI retry');
     stdin.on('finish', () => {
-      stdout(
-        `${JSON.stringify({
-          event: 'result',
-          result: {
-            response: '{"reply":"ok","version":1}',
-            status: 'SUCCESS',
-          },
-        })}\n`,
-      );
-      close(0);
+      if (reply.partial)
+        stdout(
+          JSON.stringify({
+            event: 'step_update',
+            step_update: { step_type: 'agent_response', text_delta: reply.partial },
+          }) + '\n',
+        );
+      if (reply.result) stdout(JSON.stringify({ event: 'result', result: reply.result }));
+      if (reply.stderr) stderr(reply.stderr);
+      process.emit('close', reply.signal ? null : reply.code, reply.signal ?? null);
     });
   });
+};
 
-  const output = await runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
-    commandTransport: transport,
-    model: 'agy-default',
-    reasoningEffort: '',
+const ok = { code: 0, result: { status: 'SUCCESS', response: '{"reply":"ok","version":1}' } };
+const run = (options: NonNullable<Parameters<typeof runAgy>[5]>) =>
+  runAgy('/repo', 'Review', reviewSchema, undefined, undefined, options);
+
+test('default invocation omits model and effort and accepts a text response', async () => {
+  const { calls, transport } = fakeAgy(ok);
+  expect(JSON.parse(await run({ commandTransport: transport }))).toEqual({
+    reply: 'ok',
+    version: 1,
   });
-  expect(JSON.parse(output)).toEqual({ reply: 'ok', version: 1 });
   expect(calls[0].args).not.toContain('--model');
   expect(calls[0].args).not.toContain('--effort');
 });
 
 test.each([
-  {
-    model: 'retired-model',
-    error:
-      'invalid model selection (--model "retired-model" --effort ""): model retired-model is not recognized as a known model',
-  },
-  {
-    model: 'agy-default',
-    error:
-      'invalid model selection (--model "" --effort "xhigh"): gemini-4-carbon has no "xhigh" effort (available: low, medium, high)',
-  },
-])(
-  'recovers from a rejected selection for $model and reports the fallback after success',
-  async ({ model, error }) => {
-    const onModelFallback = vi.fn();
-    let attempt = 0;
-    const { calls, transport } = createCommandTransport(({ close, stdin, stdout }) => {
-      attempt += 1;
-      const current = attempt;
-      stdin.on('finish', () => {
-        if (current === 1) {
-          stdout(
-            `${JSON.stringify({
-              event: 'result',
-              result: {
-                error,
-                response: '',
-                status: 'ERROR',
-              },
-            })}\n`,
-          );
-          close(1);
-          return;
-        }
-        stdout(
-          `${JSON.stringify({
-            event: 'result',
-            result: {
-              status: 'SUCCESS',
-              structured_output: { reply: 'Recovered', version: 1 },
-            },
-          })}\n`,
-        );
-        close(0);
-      });
-    });
+  ['retired', 'model retired is not recognized as a known model'],
+  ['agy-default', 'invalid model selection: neon has no "xhigh" effort'],
+])('recovers from a rejected selection for %s', async (model, error) => {
+  const { calls, transport } = fakeAgy({ code: 1, result: { status: 'ERROR', error } }, ok);
+  const onModelFallback = vi.fn();
+  expect(
+    JSON.parse(
+      await run({ commandTransport: transport, model, onModelFallback, reasoningEffort: 'xhigh' }),
+    ),
+  ).toEqual({ reply: 'ok', version: 1 });
+  expect(calls[0].args.includes('--model')).toBe(model !== 'agy-default');
+  expect(calls[0].args).toContain('xhigh');
+  expect(calls[1].args).not.toContain('--model');
+  expect(calls[1].args).not.toContain('--effort');
+  expect(onModelFallback).toHaveBeenCalledExactlyOnceWith('agy-default', model, '');
+});
 
-    const output = await runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
-      commandTransport: transport,
-      model,
-      onModelFallback,
-      reasoningEffort: 'xhigh',
-    });
+const failures: Array<[string, Reply, RegExp]> = [
+  [
+    'unsupported effort',
+    {
+      code: 1,
+      result: { status: 'ERROR', error: 'invalid model selection: neon has no "xhigh" effort' },
+    },
+    /has no "xhigh" effort/,
+  ],
+  [
+    'login in envelope',
+    { code: 1, result: { status: 'ERROR', error: 'authentication required' } },
+    /CLI is not logged in/,
+  ],
+  ...[0, 1].map((code): [string, Reply, RegExp] => [
+    `login on stderr (exit ${code})`,
+    { code, stderr: 'authentication required', result: { status: 'ERROR', error: 'timed out' } },
+    /CLI is not logged in/,
+  ]),
+  ['exit before result', { code: 7, partial: 'An unknown model' }, /exited with code 7/],
+  [
+    'signal before result',
+    { code: 0, signal: 'SIGTERM', partial: 'An unknown model' },
+    /terminated by SIGTERM/,
+  ],
+  ['silent exit', { code: 7, stderr: ' ' }, /exited with code 7/],
+  ['missing result', { code: 0 }, /did not return a terminal result/],
+  [
+    'quota error',
+    { code: 0, result: { status: 'ERROR', error: 'Quota exceeded' } },
+    /Quota exceeded/,
+  ],
+];
 
-    expect(JSON.parse(output)).toEqual({ reply: 'Recovered', version: 1 });
-    expect(calls).toHaveLength(2);
-    expect(calls[0].args.includes('--model')).toBe(model !== 'agy-default');
-    expect(calls[1].args).not.toContain('--model');
-    expect(calls[0].args).toContain('xhigh');
-    expect(calls[1].args).not.toContain('--effort');
-    expect(onModelFallback).toHaveBeenCalledExactlyOnceWith('agy-default', model, '');
-  },
-);
-
-test('does not fall back on unsupported reasoning effort errors', async () => {
-  const onFallback = vi.fn();
-  const { calls, transport } = createCommandTransport(({ close, stdin, stdout }) => {
-    stdin.on('finish', () => {
-      stdout(
-        `${JSON.stringify({
-          event: 'result',
-          result: {
-            error:
-              'invalid model selection (--model "gemini-4-carbon" --effort "xhigh"): gemini-4-carbon has no "xhigh" effort (available: low, medium, high)',
-            response: '',
-            status: 'ERROR',
-          },
-        })}\n`,
-      );
-      close(1);
-    });
-  });
-
+test.each(failures)('reports %s without retrying another model', async (_name, reply, expected) => {
+  const { calls, transport } = fakeAgy(reply);
+  const onModelFallback = vi.fn();
   await expect(
-    runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
-      commandTransport: transport,
-      model: 'gemini-4-carbon',
-      onModelFallback: onFallback,
-      reasoningEffort: 'xhigh',
-    }),
-  ).rejects.toThrow(/has no "xhigh" effort/);
+    run({ commandTransport: transport, model: 'neon', reasoningEffort: 'xhigh', onModelFallback }),
+  ).rejects.toThrow(expected);
   expect(calls).toHaveLength(1);
-  expect(onFallback).not.toHaveBeenCalled();
-});
-
-test('surfaces friendly login guidance on authentication errors without fallback', async () => {
-  const { calls, transport } = createCommandTransport(({ close, stdin, stdout }) => {
-    stdin.on('finish', () => {
-      stdout(
-        `${JSON.stringify({
-          event: 'result',
-          result: {
-            error: 'authentication required',
-            response: '',
-            status: 'ERROR',
-          },
-        })}\n`,
-      );
-      close(1);
-    });
-  });
-
-  await expect(
-    runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
-      commandTransport: transport,
-      model: 'gemini-4-neon',
-    }),
-  ).rejects.toThrow(/Antigravity CLI is not logged in/);
-  expect(calls).toHaveLength(1);
-});
-
-test.each([0, 1])('recognizes sign-in guidance on stderr with exit code %i', async (exitCode) => {
-  const { calls, transport } = createCommandTransport(({ close, stdin, stdout, stderr }) => {
-    stdin.on('finish', () => {
-      stderr("Error: authentication required. Run 'agy' to log in, then retry.");
-      stdout(
-        `${JSON.stringify({
-          event: 'result',
-          result: {
-            error: 'authentication failed or timed out',
-            response: '',
-            status: 'ERROR',
-          },
-        })}\n`,
-      );
-      close(exitCode);
-    });
-  });
-
-  await expect(
-    runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
-      commandTransport: transport,
-      model: 'gemini-4-neon',
-    }),
-  ).rejects.toThrow(/Antigravity CLI is not logged in/);
-  expect(calls).toHaveLength(1);
-});
-
-test.each([null, 'SIGTERM'] as const)(
-  'an interrupted review cannot trigger model fallback (%s)',
-  async (signal) => {
-    const onModelFallback = vi.fn();
-    const { calls, transport } = createCommandTransport(({ process, stdin, stdout }) => {
-      stdin.on('finish', () => {
-        stdout(
-          JSON.stringify({
-            event: 'step_update',
-            step_update: {
-              step_type: 'agent_response',
-              text_delta: 'The change handles an unknown model.',
-            },
-          }) + '\n',
-        );
-        process.emit('close', signal ? null : 7, signal);
-      });
-    });
-    await expect(
-      runAgy('/repo', 'Review', reviewSchema, undefined, undefined, {
-        commandTransport: transport,
-        model: 'chosen-model',
-        onModelFallback,
-      }),
-    ).rejects.toThrow(
-      signal ? 'Antigravity was terminated by SIGTERM.' : 'Antigravity exited with code 7.',
-    );
-    expect(calls).toHaveLength(1);
-    expect(onModelFallback).not.toHaveBeenCalled();
-  },
-);
-
-test('reports a silent Antigravity exit with its code or signal', async () => {
-  for (const signal of [null, 'SIGTERM'] as const) {
-    const { transport } = createCommandTransport(({ process, stdin, stderr }) => {
-      stdin.on('finish', () => {
-        stderr('  \n');
-        process.emit('close', signal ? null : 7, signal);
-      });
-    });
-    await expect(
-      runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, { commandTransport: transport }),
-    ).rejects.toThrow(
-      signal ? 'Antigravity was terminated by SIGTERM.' : 'Antigravity exited with code 7.',
-    );
-  }
-});
-
-test('rejects when agy exits 0 without a terminal result or with non-SUCCESS status', async () => {
-  const noResultTransport = createCommandTransport(({ close, stdin, stdout }) => {
-    stdin.on('finish', () => {
-      stdout(`${JSON.stringify({ event: 'init', init: {} })}\n`);
-      close(0);
-    });
-  }).transport;
-
-  await expect(
-    runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
-      commandTransport: noResultTransport,
-    }),
-  ).rejects.toThrow(/did not return a terminal result/);
-
-  const errorStatusTransport = createCommandTransport(({ close, stdin, stdout }) => {
-    stdin.on('finish', () => {
-      stdout(
-        `${JSON.stringify({
-          event: 'result',
-          result: { error: 'Quota exceeded', status: 'ERROR' },
-        })}\n`,
-      );
-      close(0);
-    });
-  }).transport;
-
-  await expect(
-    runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
-      commandTransport: errorStatusTransport,
-    }),
-  ).rejects.toThrow(/Quota exceeded/);
+  expect(onModelFallback).not.toHaveBeenCalled();
 });
 
 test('terminates child process on timeout', async () => {

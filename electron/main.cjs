@@ -30,22 +30,18 @@ const {
 } = require('./git-state.cjs');
 const { attachExternalLinkHandling } = require('./external-links.cjs');
 const { listReviewRequests, readReviewProjects } = require('./git-state/review-requests.cjs');
-const { DEFAULT_AGY_MODEL, normalizeAgyModel } = require('./agy.cjs');
-const {
-  createAgyModelCatalogLoader,
-  readAgyModels,
-  resolveAgyCatalogWithDefault,
-} = require('./agy-models.cjs');
+const { AGY_MODELS, DEFAULT_AGY_MODEL } = require('./agy.cjs');
+const { readAgyModels, resolveAgyCatalogWithDefault } = require('./agy-models.cjs');
 const { normalizeOpenAIModel } = require('./codex.cjs');
 const { readCodexModels } = require('./codex-models.cjs');
-const { createPiModelCatalogLoader, readPiModels } = require('./pi-models.cjs');
-const { normalizeClaudeModel } = require('./claude.cjs');
-const { normalizeOpenCodeModel, renderOpenCodeCommand } = require('./opencode.cjs');
+const { readPiModels } = require('./pi-models.cjs');
+const { createModelCatalog } = require('./model-discovery-command.cjs');
+const { renderOpenCodeCommand } = require('./opencode.cjs');
 const { createWalkthroughCommit } = require('./walkthrough-commit.cjs');
 const { readKeyboardLayout, watchKeyboardLayout } = require('./keyboard-layout.cjs');
 const { diagnoseWalkthroughMismatch } = require('./walkthrough-diagnosis.cjs');
 const { readCommitMessageReply } = require('./walkthrough-commit-message.cjs');
-const { normalizePiModel } = require('./pi.cjs');
+const { PI_MODELS } = require('./pi.cjs');
 const {
   buildAgentModelMenu,
   buildAgentReasoningEffortMenuItem,
@@ -191,17 +187,12 @@ let config = createDefaultConfig();
 let initialAgentDetection;
 /** @type {Map<string, ReturnType<typeof createAgyCatalog>>} */
 const agyCatalogs = new Map();
-const agyModelDiscoveryAbort = new AbortController();
+const modelDiscoveryAbort = new AbortController();
 let initialModelDiscoveryScheduled = false;
 /** @type {ReadonlyArray<import('./codex-models.cjs').CodexModel> | undefined} */
 let codexModels;
 /** @type {Promise<void> | undefined} */
 let codexModelDiscovery;
-const codexModelDiscoveryAbort = new AbortController();
-/** @type {ReadonlyArray<{id: string; label: string}> | undefined} */
-let piModels;
-const piModelDiscoveryAbort = new AbortController();
-
 /**
  * @type {Map<string, ReturnType<typeof createSkillInstaller>>}
  */
@@ -450,39 +441,29 @@ const sendConfigChanged = () => {
   }
 };
 
+/** @param {CodiffConfig['settings']} current @param {Partial<CodiffConfig['settings']>} [changes] */
+const normalizeSettings = (current, changes = {}) => {
+  const settings = { ...current, ...changes };
+  for (const { modelSettingKey, normalizeModel } of listAgents()) {
+    settings[modelSettingKey] = normalizeModel(
+      changes[modelSettingKey] ?? current[modelSettingKey],
+    );
+  }
+  settings.agentBackend = normalizeAgentBackend(changes.agentBackend ?? current.agentBackend);
+  const effort = changes.agyReasoningEffort ?? current.agyReasoningEffort;
+  settings.agyReasoningEffort = typeof effort === 'string' ? effort.trim() : '';
+  settings.codeFontFamily = normalizeCodeFontFamily(
+    changes.codeFontFamily ?? current.codeFontFamily,
+  );
+  settings.codeFontSize = normalizeCodeFontSize(changes.codeFontSize ?? current.codeFontSize);
+  return settings;
+};
+
 /** @param {Partial<CodiffConfig>} nextConfig */
 const updateConfig = (nextConfig) => {
   config = {
     keymap: { ...config.keymap, ...nextConfig.keymap },
-    settings: {
-      ...config.settings,
-      ...nextConfig.settings,
-      agentBackend: normalizeAgentBackend(
-        nextConfig.settings?.agentBackend ?? config.settings.agentBackend,
-      ),
-      agyModel: normalizeAgyModel(nextConfig.settings?.agyModel ?? config.settings.agyModel),
-      agyReasoningEffort:
-        typeof (nextConfig.settings?.agyReasoningEffort ?? config.settings.agyReasoningEffort) ===
-        'string'
-          ? (nextConfig.settings?.agyReasoningEffort ?? config.settings.agyReasoningEffort).trim()
-          : '',
-      claudeModel: normalizeClaudeModel(
-        nextConfig.settings?.claudeModel ?? config.settings.claudeModel,
-      ),
-      codeFontFamily: normalizeCodeFontFamily(
-        nextConfig.settings?.codeFontFamily ?? config.settings.codeFontFamily,
-      ),
-      codeFontSize: normalizeCodeFontSize(
-        nextConfig.settings?.codeFontSize ?? config.settings.codeFontSize,
-      ),
-      openAIModel: normalizeOpenAIModel(
-        nextConfig.settings?.openAIModel ?? config.settings.openAIModel,
-      ),
-      opencodeModel: normalizeOpenCodeModel(
-        nextConfig.settings?.opencodeModel ?? config.settings.opencodeModel,
-      ),
-      piModel: normalizePiModel(nextConfig.settings?.piModel ?? config.settings.piModel),
-    },
+    settings: normalizeSettings(config.settings, nextConfig.settings),
   };
   nativeTheme.themeSource = config.settings.theme;
   writeConfig(config);
@@ -495,7 +476,7 @@ const ensureActiveAgentModelsLoaded = () => {
   const agent = getActiveAgent();
   if (agent.id === 'agy') void getAgyCatalog(agent.agyExecutablePath).load();
   if (agent.id === 'codex') void loadCodexModels();
-  if (agent.id === 'pi') void loadPiModels();
+  if (agent.id === 'pi') void piCatalog.load();
 };
 
 const refreshActiveAgentMenu = () => {
@@ -547,9 +528,9 @@ const getDiscoveredModelsForAgent = (agent) =>
   agent.id === 'codex'
     ? codexModels
     : agent.id === 'agy'
-      ? getAgyCatalog(agent.agyExecutablePath).getModels()
+      ? resolveAgyCatalogWithDefault(getAgyCatalog(agent.agyExecutablePath).models)
       : agent.id === 'pi'
-        ? piModels
+        ? piCatalog.models
         : undefined;
 
 /** @param {import('./agent.cjs').Agent} agent @param {string} model */
@@ -752,47 +733,39 @@ const buildModelSubmenu = () => {
   const agent = getActiveAgent();
   const selectedModel = config.settings[agent.modelSettingKey];
   const models = getDiscoveredModelsForAgent(agent);
-  const agyCatalog = agent.id === 'agy' ? getAgyCatalog(agent.agyExecutablePath) : undefined;
-  const onRetryModelDiscovery =
-    agent.id === 'pi' && (piModels?.length ?? 0) <= agent.models.length
-      ? () => void loadPiModels({ retry: true })
-      : agyCatalog && (models?.length ?? 0) <= agent.models.length
-        ? () => void agyCatalog.load({ retry: true })
+  const catalog =
+    agent.id === 'agy'
+      ? getAgyCatalog(agent.agyExecutablePath)
+      : agent.id === 'pi'
+        ? piCatalog
         : undefined;
+  const onRetryModelDiscovery =
+    catalog && (models?.length ?? 0) <= agent.models.length
+      ? () => void catalog.load({ retry: true })
+      : undefined;
   return buildAgentModelMenu({
     agent,
     models,
-    modelDiscoveryDiagnostic: agyCatalog?.diagnostic,
+    modelDiscoveryDiagnostic: agent.id === 'agy' ? catalog?.diagnostic : undefined,
     onRetryModelDiscovery,
     onSelectModel: (model) => selectAgentModel(agent, model),
     selectedModel,
   });
 };
 
-/** @param {string} executablePath */
-const createAgyCatalog = (executablePath) => {
-  /** @type {ReadonlyArray<import('./agy.cjs').AgyModel> | undefined} */
-  let models;
-  /** @type {string | undefined} */
-  let diagnostic;
-  return {
-    get diagnostic() {
-      return diagnostic;
-    },
-    getModels: () => models && resolveAgyCatalogWithDefault(models),
-    load: createAgyModelCatalogLoader({
-      readModels: () =>
-        readAgyModels({ agyExecutablePath: executablePath, signal: agyModelDiscoveryAbort.signal }),
-      onModels: (nextModels, nextDiagnostic) => {
-        if (!agyModelDiscoveryAbort.signal.aborted) {
-          models = nextModels;
-          diagnostic = nextDiagnostic;
-          Menu.setApplicationMenu(buildApplicationMenu());
-        }
-      },
-    }),
-  };
+const refreshModelMenu = () => {
+  if (!modelDiscoveryAbort.signal.aborted) Menu.setApplicationMenu(buildApplicationMenu());
 };
+
+/** @param {string} executablePath */
+const createAgyCatalog = (executablePath) =>
+  createModelCatalog({
+    name: 'Antigravity',
+    defaults: AGY_MODELS,
+    onChange: refreshModelMenu,
+    readModels: () =>
+      readAgyModels({ agyExecutablePath: executablePath, signal: modelDiscoveryAbort.signal }),
+  });
 
 /** @param {string} [executablePath] */
 const getAgyCatalog = (executablePath = '') => {
@@ -805,9 +778,9 @@ const getAgyCatalog = (executablePath = '') => {
 };
 
 const loadCodexModels = () => {
-  codexModelDiscovery ??= readCodexModels({ signal: codexModelDiscoveryAbort.signal })
+  codexModelDiscovery ??= readCodexModels({ signal: modelDiscoveryAbort.signal })
     .then((models) => {
-      if (models.length && !codexModelDiscoveryAbort.signal.aborted) {
+      if (models.length && !modelDiscoveryAbort.signal.aborted) {
         codexModels = models;
         Menu.setApplicationMenu(buildApplicationMenu());
       }
@@ -818,14 +791,11 @@ const loadCodexModels = () => {
   return codexModelDiscovery;
 };
 
-const loadPiModels = createPiModelCatalogLoader({
-  readModels: () => readPiModels({ signal: piModelDiscoveryAbort.signal }),
-  onModels: (models) => {
-    if (!piModelDiscoveryAbort.signal.aborted) {
-      piModels = models.length ? models : undefined;
-      Menu.setApplicationMenu(buildApplicationMenu());
-    }
-  },
+const piCatalog = createModelCatalog({
+  name: 'Pi',
+  defaults: PI_MODELS,
+  onChange: refreshModelMenu,
+  readModels: () => readPiModels({ signal: modelDiscoveryAbort.signal }),
 });
 
 /** @returns {import('electron').MenuItemConstructorOptions | null} */
@@ -1668,12 +1638,7 @@ if (!initialLaunchOptions || !lock) {
   const startup = app.whenReady().then(() => {
     migrateFromPreferences(app.getPath('userData'), normalizeOpenAIModel);
     config = readConfig();
-    config.settings.agyModel = normalizeAgyModel(config.settings.agyModel);
-    config.settings.openAIModel = normalizeOpenAIModel(config.settings.openAIModel);
-    config.settings.opencodeModel = normalizeOpenCodeModel(config.settings.opencodeModel);
-    config.settings.claudeModel = normalizeClaudeModel(config.settings.claudeModel);
-    config.settings.piModel = normalizePiModel(config.settings.piModel);
-    config.settings.agentBackend = normalizeAgentBackend(config.settings.agentBackend);
+    config.settings = normalizeSettings(config.settings);
     if (beginInitialAgentDetection(config)) {
       // Agent-dependent requests can wait for a login-shell lookup. Opening the diff can proceed.
       initialAgentDetection = detectInitialAgentBackend(
@@ -1728,24 +1693,7 @@ if (!initialLaunchOptions || !lock) {
 
     watchConfig((nextConfig) => {
       const previousAgent = config.settings.agentBackend;
-      config = {
-        ...nextConfig,
-        settings: {
-          ...nextConfig.settings,
-          agentBackend: normalizeAgentBackend(nextConfig.settings.agentBackend),
-          agyModel: normalizeAgyModel(nextConfig.settings.agyModel),
-          agyReasoningEffort:
-            typeof nextConfig.settings.agyReasoningEffort === 'string'
-              ? nextConfig.settings.agyReasoningEffort.trim()
-              : '',
-          claudeModel: normalizeClaudeModel(nextConfig.settings.claudeModel),
-          codeFontFamily: normalizeCodeFontFamily(nextConfig.settings.codeFontFamily),
-          codeFontSize: normalizeCodeFontSize(nextConfig.settings.codeFontSize),
-          openAIModel: normalizeOpenAIModel(nextConfig.settings.openAIModel),
-          opencodeModel: normalizeOpenCodeModel(nextConfig.settings.opencodeModel),
-          piModel: normalizePiModel(nextConfig.settings.piModel),
-        },
-      };
+      config = { ...nextConfig, settings: normalizeSettings(nextConfig.settings) };
       if (initialAgentDetection && previousAgent !== config.settings.agentBackend) {
         initialAgentDetection = undefined;
         finishInitialAgentDetection();
@@ -1786,9 +1734,7 @@ if (!initialLaunchOptions || !lock) {
   });
 
   app.on('will-quit', () => {
-    agyModelDiscoveryAbort.abort();
-    codexModelDiscoveryAbort.abort();
-    piModelDiscoveryAbort.abort();
+    modelDiscoveryAbort.abort();
   });
 
   app.on('activate', async () => {
@@ -2041,13 +1987,12 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       event.sender.id,
       source,
     );
+    const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
+    const state =
+      initialWalkthrough?.state ??
+      (await readRepositoryStateWithConfig(repositoryPath, source || launchOptions?.source));
+    const sessionOptions = await getReviewHandoffOptions(agent, launchOptions, handoffKeys, state);
     if (initialWalkthrough) {
-      const sessionOptions = await getReviewHandoffOptions(
-        agent,
-        launchOptions,
-        handoffKeys,
-        initialWalkthrough.state,
-      );
       const sessionContext = await Promise.resolve(readSessionContext(sessionOptions)).catch(
         () => null,
       );
@@ -2060,39 +2005,18 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
         },
       };
     }
-    const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
-    const state = await readRepositoryStateWithConfig(
-      repositoryPath,
-      source || launchOptions?.source,
-    );
-    const sessionOptions = await getReviewHandoffOptions(agent, launchOptions, handoffKeys, state);
     const walkthroughFile = sessionOptions?.walkthroughFile;
     if (walkthroughFile) {
-      let contents;
       let input;
       try {
-        contents = readFileSync(walkthroughFile, 'utf8');
+        input = JSON.parse(readFileSync(walkthroughFile, 'utf8'));
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        return {
-          reason: `Could not read walkthrough file: ${detail}`,
-          status: 'unavailable',
-        };
+        return { reason: `Could not read walkthrough file: ${detail}`, status: 'unavailable' };
       }
-
       const sessionContext = await Promise.resolve(readSessionContext(sessionOptions)).catch(
         () => null,
       );
-      try {
-        input = JSON.parse(contents);
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        return {
-          reason: `Could not read walkthrough file: ${detail}`,
-          status: 'unavailable',
-        };
-      }
-
       try {
         assertWalkthroughHunkIdsResolve(input, state.files);
         return {

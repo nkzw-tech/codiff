@@ -4,12 +4,10 @@ const { readdir } = require('node:fs/promises');
 const { homedir } = require('node:os');
 const { join } = require('node:path');
 const { cleanText, truncate } = require('./codex.cjs');
-const { readSessionFileTail } = require('./session-context-shared.cjs');
+const { readSessionExcerpt } = require('./session-context-shared.cjs');
 
 const MAX_SESSION_SCAN_FILES = 20_000;
 const MAX_SESSION_MESSAGE_CHARS = 2_400;
-const MAX_SESSION_MESSAGES = 18;
-const MAX_SESSION_CONTEXT_CHARS = 28_000;
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -117,7 +115,7 @@ const findCodexSessionFile = async (root, sessionId) => {
   return null;
 };
 
-/** @param {unknown} input */
+/** @param {unknown} input @returns {import('./session-context-shared.cjs').SessionMessage | null} */
 const extractMessage = (input) => {
   if (!input || typeof input !== 'object') {
     return null;
@@ -152,48 +150,6 @@ const extractMessage = (input) => {
   return { role, text };
 };
 
-/** @param {string} sessionPath */
-const readSessionMessages = async (sessionPath) => {
-  /** @type {Array<{role: 'assistant' | 'user'; text: string}>} */
-  const messages = [];
-  let totalChars = 0;
-
-  for (const line of (await readSessionFileTail(sessionPath)).split('\n')) {
-    if (!line.trim()) {
-      continue;
-    }
-
-    try {
-      const message = extractMessage(JSON.parse(line));
-      if (!message) {
-        continue;
-      }
-
-      messages.push(message);
-    } catch {
-      // Ignore malformed or future-format records in Codex session logs.
-    }
-  }
-
-  /** @type {Array<{role: 'assistant' | 'user'; text: string}>} */
-  const selected = [];
-  for (const message of messages.slice().reverse()) {
-    if (selected.length >= MAX_SESSION_MESSAGES) {
-      break;
-    }
-
-    const cost = message.role.length + message.text.length + 2;
-    if (selected.length > 0 && totalChars + cost > MAX_SESSION_CONTEXT_CHARS) {
-      break;
-    }
-
-    selected.push(message);
-    totalChars += cost;
-  }
-
-  return selected.reverse();
-};
-
 /**
  * @param {string | undefined} codexSessionId
  * @returns {Promise<WalkthroughContext | null>}
@@ -205,21 +161,7 @@ const readCodexSessionContext = async (codexSessionId) => {
   }
 
   const path = await findCodexSessionFile(join(getCodexHome(), 'sessions'), threadId);
-  const messages = path ? await readSessionMessages(path) : [];
-
-  return {
-    messages,
-    risks:
-      messages.length === 0
-        ? ['Codiff could not find recent readable messages for the linked Codex session.']
-        : undefined,
-    source: {
-      generatedAt: new Date().toISOString(),
-      threadId,
-      type: 'codex-session-excerpt',
-    },
-    version: 1,
-  };
+  return readSessionExcerpt(path, extractMessage, threadId, 'codex-session-excerpt', 'Codex');
 };
 
 module.exports = { readCodexSessionContext };

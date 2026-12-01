@@ -3,60 +3,21 @@
 const { getAgentMenuModels } = require('./agent.cjs');
 const { AGY_REASONING_EFFORTS, DEFAULT_AGY_MODEL } = require('./agy.cjs');
 
-/**
- * @typedef {{
- *   id: string;
- *   label: string;
- *   reasoningEfforts?: ReadonlyArray<string>;
- *   variantIds?: ReadonlyArray<string>;
- *   variantLabels?: ReadonlyArray<string>;
- * }} AgentMenuModel
- */
+const { findAgyModel } = require('./agy-models.cjs');
 
-/**
- * Look up model capabilities for the selected model. For Antigravity, an
- * explicit pinned effort variant (such as `gemini-4-neon-high` or
- * `Gemini 4 Neon (High)`) already encodes its effort and rejects `--effort`,
- * so treat it as a known fixed-effort model (`reasoningEfforts: []`).
- *
- * @param {import('./agent.cjs').Agent} agent
- * @param {ReadonlyArray<AgentMenuModel> | undefined} models
- * @param {string} selectedModel
- * @returns {AgentMenuModel | undefined}
- */
+/** @typedef {import('./agy.cjs').AgyModel} AgentMenuModel */
+
+/** @param {import('./agent.cjs').Agent} agent @param {ReadonlyArray<AgentMenuModel> | undefined} models @param {string} selectedModel */
 const findAgentModelInfo = (agent, models, selectedModel) => {
-  if (!models?.length) {
-    return undefined;
-  }
-
+  if (!models) return undefined;
   const exact = models.find((item) => item.id === selectedModel);
-  if (exact) {
-    return exact;
-  }
-
-  if (agent.id === 'agy') {
-    const normalized = selectedModel.trim().toLowerCase();
-    const baseModel = models.find(
-      (item) => item.id.toLowerCase() === normalized || item.label.toLowerCase() === normalized,
-    );
-    if (baseModel) {
-      return baseModel;
-    }
-    const matchedVariant = models.find(
-      (item) =>
-        item.variantIds?.some((variantId) => variantId.toLowerCase() === normalized) ||
-        item.variantLabels?.some((variantLabel) => variantLabel.toLowerCase() === normalized),
-    );
-    if (matchedVariant) {
-      return {
-        id: selectedModel,
-        label: selectedModel,
-        reasoningEfforts: [],
-      };
-    }
-  }
-
-  return undefined;
+  if (exact || agent.id !== 'agy') return exact;
+  const model = findAgyModel(models, selectedModel);
+  // A pinned variant already includes its effort, so the CLI rejects a separate --effort.
+  const selected = selectedModel.trim().toLowerCase();
+  return model && selected !== model.id.toLowerCase() && selected !== model.label.toLowerCase()
+    ? { id: selectedModel, label: selectedModel, reasoningEfforts: [] }
+    : model;
 };
 
 /**
@@ -116,19 +77,8 @@ const buildAgentModelMenu = ({
  */
 const resolveModelSelectionReasoningEffort = ({ modelInfo, selectedEffort }) => {
   const effort = selectedEffort.trim();
-  if (!effort) {
-    return '';
-  }
-
-  if (
-    modelInfo &&
-    Array.isArray(modelInfo.reasoningEfforts) &&
-    !modelInfo.reasoningEfforts.includes(effort)
-  ) {
-    return '';
-  }
-
-  return effort;
+  const efforts = modelInfo?.reasoningEfforts;
+  return efforts && !efforts.includes(effort) ? '' : effort;
 };
 
 /**

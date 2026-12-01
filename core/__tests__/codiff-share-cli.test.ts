@@ -57,13 +57,54 @@ const git = (repositoryPath: string, args: ReadonlyArray<string>) =>
     encoding: 'utf8',
   });
 
-test('headless share uploads the canonical snapshot and prints its URL', async () => {
-  await using directory = await createTemporaryDirectory('codiff-headless-share-');
-  const repositoryPath = join(directory.path, 'repo');
-  const walkthroughFile = join(directory.path, 'walkthrough.json');
-  let uploadedBody: UploadedBody | null = null;
-  let uploadHeaders: Record<string, string | Array<string> | undefined> = {};
+const createWalkthrough = async (repositoryPath: string, committed: boolean) => {
+  await mkdir(repositoryPath);
+  await git(repositoryPath, ['init']);
+  await git(repositoryPath, ['config', 'user.email', 'author@cloudflare.com']);
+  await git(repositoryPath, ['config', 'user.name', 'Cloudflare Author']);
+  await writeFile(join(repositoryPath, 'example.txt'), 'before\n');
+  await git(repositoryPath, ['add', 'example.txt']);
+  await git(repositoryPath, ['commit', '-m', 'Initial commit']);
+  await writeFile(join(repositoryPath, 'example.txt'), 'after\n');
 
+  if (committed) {
+    await git(repositoryPath, ['add', 'example.txt']);
+    await git(repositoryPath, ['commit', '-m', 'Update example']);
+  }
+  const state = await readRepositoryState(
+    repositoryPath,
+    committed ? { ref: 'HEAD', type: 'commit' } : undefined,
+  );
+  const file = state.files[0];
+  const hunk = getSectionWalkthroughHunks(file, file.sections[0])[0];
+  return {
+    chapters: [
+      {
+        blurb: 'Review the behavior change.',
+        icon: 'wrench',
+        id: 'change',
+        stops: [
+          {
+            hunkIds: [hunk.id],
+            id: 's1',
+            importance: 'normal',
+            prose: 'The file now contains the updated value.',
+          },
+        ],
+        title: 'Change',
+      },
+    ],
+    focus: 'Update the example value.',
+    kind: 'narrative',
+    title: 'Example update',
+    version: 4,
+  };
+};
+
+const createShareServer = <T>(
+  sharePath: string,
+  onUpload: (body: T, headers: import('node:http').IncomingHttpHeaders) => void,
+) => {
   const server = createServer((request, response) => {
     const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     if (request.method === 'POST' && request.url === '/api/upload-intents') {
@@ -84,13 +125,12 @@ test('headless share uploads the canonical snapshot and prints its URL', async (
       const chunks: Array<Buffer> = [];
       request.on('data', (chunk) => chunks.push(chunk));
       request.on('end', () => {
-        uploadedBody = JSON.parse(Buffer.concat(chunks).toString('utf8')) as UploadedBody;
-        uploadHeaders = request.headers;
+        onUpload(JSON.parse(Buffer.concat(chunks).toString('utf8')) as T, request.headers);
         response.setHeader('content-type', 'application/json');
         response.end(
           JSON.stringify({
             status: 'uploaded',
-            url: `${origin}/w/shared-walkthrough`,
+            url: `${origin}${sharePath}`,
           }),
         );
       });
@@ -100,46 +140,25 @@ test('headless share uploads the canonical snapshot and prints its URL', async (
     response.statusCode = 404;
     response.end();
   });
+  return bindDisposableHttpServer(server);
+};
 
-  await mkdir(repositoryPath);
-  await git(repositoryPath, ['init']);
-  await git(repositoryPath, ['config', 'user.email', 'author@cloudflare.com']);
-  await git(repositoryPath, ['config', 'user.name', 'Cloudflare Author']);
-  await writeFile(join(repositoryPath, 'example.txt'), 'before\n');
-  await git(repositoryPath, ['add', 'example.txt']);
-  await git(repositoryPath, ['commit', '-m', 'Initial commit']);
-  await writeFile(join(repositoryPath, 'example.txt'), 'after\n');
+test('headless share uploads the canonical snapshot and prints its URL', async () => {
+  await using directory = await createTemporaryDirectory('codiff-headless-share-');
+  const repositoryPath = join(directory.path, 'repo');
+  const walkthroughFile = join(directory.path, 'walkthrough.json');
+  let uploadedBody: UploadedBody | null = null;
+  let uploadHeaders: Record<string, string | Array<string> | undefined> = {};
 
-  const state = await readRepositoryState(repositoryPath);
-  const file = state.files[0];
-  const hunk = getSectionWalkthroughHunks(file, file.sections[0])[0];
-  await writeFile(
-    walkthroughFile,
-    JSON.stringify({
-      chapters: [
-        {
-          blurb: 'Review the behavior change.',
-          icon: 'wrench',
-          id: 'change',
-          stops: [
-            {
-              hunkIds: [hunk.id],
-              id: 's1',
-              importance: 'normal',
-              prose: 'The file now contains the updated value.',
-            },
-          ],
-          title: 'Change',
-        },
-      ],
-      focus: 'Update the example value.',
-      kind: 'narrative',
-      title: 'Example update',
-      version: 4,
-    }),
+  await using server = await createShareServer<UploadedBody>(
+    '/w/shared-walkthrough',
+    (body, headers) => {
+      uploadedBody = body;
+      uploadHeaders = headers;
+    },
   );
 
-  await using _server = await bindDisposableHttpServer(server);
+  await writeFile(walkthroughFile, JSON.stringify(await createWalkthrough(repositoryPath, false)));
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const { stdout } = await execFileAsync(
     process.execPath,
@@ -188,45 +207,6 @@ type PlanUploadedBody =
   | PlanSnapshot
   | { snapshot: PlanSnapshot; uploader: { email?: string; name: string } };
 
-const createPlanShareServer = (onUpload: (body: PlanUploadedBody) => void) => {
-  const server = createServer((request, response) => {
-    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    if (request.method === 'POST' && request.url === '/api/upload-intents') {
-      response.setHeader('content-type', 'application/json');
-      response.end(
-        JSON.stringify({
-          claimUrl: `${origin}/connect/CODE?secret=secret`,
-          code: 'CODE',
-          pollUrl: `${origin}/api/upload-intents/CODE?secret=secret`,
-          secret: 'secret',
-          status: 'claimed',
-        }),
-      );
-      return;
-    }
-
-    if (request.method === 'POST' && request.url === '/api/uploads') {
-      const chunks: Array<Buffer> = [];
-      request.on('data', (chunk) => chunks.push(chunk));
-      request.on('end', () => {
-        onUpload(JSON.parse(Buffer.concat(chunks).toString('utf8')) as PlanUploadedBody);
-        response.setHeader('content-type', 'application/json');
-        response.end(
-          JSON.stringify({
-            status: 'uploaded',
-            url: `${origin}/p/shared-plan`,
-          }),
-        );
-      });
-      return;
-    }
-
-    response.statusCode = 404;
-    response.end();
-  });
-  return bindDisposableHttpServer(server);
-};
-
 test('headless plan share works outside Git without invoking it', async () => {
   await using directory = await createTemporaryDirectory('codiff-headless-plan-share-');
   const fakeBin = join(directory.path, 'bin');
@@ -238,7 +218,7 @@ test('headless plan share works outside Git without invoking it', async () => {
   await writeFile(join(fakeBin, 'git'), `#!/bin/sh\nprintf invoked > "${gitMarker}"\nexit 99\n`);
   await chmod(join(fakeBin, 'git'), 0o755);
   await writeFile(planFile, '# Ship plan sharing\n\nKeep walkthroughs stable.\n');
-  await using server = await createPlanShareServer((body) => {
+  await using server = await createShareServer<PlanUploadedBody>('/p/shared-plan', (body) => {
     uploadedBody = body;
   });
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -301,7 +281,7 @@ test.each(['bin/codiff.js', 'bin/share-codiff.mjs'])(
       JSON.stringify({ settings: { agentBackend: 'agy' } }),
     );
     const sources: Array<PlanSnapshot['source']> = [];
-    await using server = await createPlanShareServer((body) =>
+    await using server = await createShareServer<PlanUploadedBody>('/p/shared-plan', (body) =>
       sources.push(('snapshot' in body ? body.snapshot : body).source),
     );
     const env = {
@@ -351,7 +331,9 @@ test('Antigravity shares a plan using the requested repository when its name mat
   await writeFile(join(directory.path, 'plan.md'), '# Test plan');
 
   const uploads: Array<PlanUploadedBody> = [];
-  await using server = await createPlanShareServer((body) => uploads.push(body));
+  await using server = await createShareServer<PlanUploadedBody>('/p/shared-plan', (body) =>
+    uploads.push(body),
+  );
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   await execFileAsync(
     process.execPath,
@@ -437,80 +419,16 @@ test.each(['', 'high', 'ultra'])(
     );
     let uploadedBody: UploadedBody | null = null;
 
-    const server = createServer((request, response) => {
-      const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-      if (request.method === 'POST' && request.url === '/api/upload-intents') {
-        response.setHeader('content-type', 'application/json');
-        response.end(
-          JSON.stringify({
-            claimUrl: `${origin}/connect/CODE?secret=secret`,
-            code: 'CODE',
-            pollUrl: `${origin}/api/upload-intents/CODE?secret=secret`,
-            secret: 'secret',
-            status: 'claimed',
-          }),
-        );
-        return;
-      }
+    await using server = await createShareServer<UploadedBody>(
+      '/w/generated-walkthrough',
+      (body) => {
+        uploadedBody = body;
+      },
+    );
 
-      if (request.method === 'POST' && request.url === '/api/uploads') {
-        const chunks: Array<Buffer> = [];
-        request.on('data', (chunk) => chunks.push(chunk));
-        request.on('end', () => {
-          uploadedBody = JSON.parse(Buffer.concat(chunks).toString('utf8')) as UploadedBody;
-          response.setHeader('content-type', 'application/json');
-          response.end(
-            JSON.stringify({
-              status: 'uploaded',
-              url: `${origin}/w/generated-walkthrough`,
-            }),
-          );
-        });
-        return;
-      }
-
-      response.statusCode = 404;
-      response.end();
-    });
-
-    await mkdir(repositoryPath);
-    await git(repositoryPath, ['init']);
-    await git(repositoryPath, ['config', 'user.email', 'author@cloudflare.com']);
-    await git(repositoryPath, ['config', 'user.name', 'Cloudflare Author']);
-    await writeFile(join(repositoryPath, 'example.txt'), 'before\n');
-    await git(repositoryPath, ['add', 'example.txt']);
-    await git(repositoryPath, ['commit', '-m', 'Initial commit']);
-    await writeFile(join(repositoryPath, 'example.txt'), 'after\n');
-    await git(repositoryPath, ['add', 'example.txt']);
-    await git(repositoryPath, ['commit', '-m', 'Update example']);
+    const generatedWalkthrough = JSON.stringify(await createWalkthrough(repositoryPath, true));
     const { stdout: headOutput } = await git(repositoryPath, ['rev-parse', 'HEAD']);
     const head = headOutput.trim();
-
-    const state = await readRepositoryState(repositoryPath, { ref: 'HEAD', type: 'commit' });
-    const file = state.files[0];
-    const hunk = getSectionWalkthroughHunks(file, file.sections[0])[0];
-    const generatedWalkthrough = JSON.stringify({
-      chapters: [
-        {
-          blurb: 'Review the committed behavior change.',
-          icon: 'wrench',
-          id: 'change',
-          stops: [
-            {
-              hunkIds: [hunk.id],
-              id: 's1',
-              importance: 'normal',
-              prose: 'The committed file now contains the updated value.',
-            },
-          ],
-          title: 'Change',
-        },
-      ],
-      focus: 'Update the example value.',
-      kind: 'narrative',
-      title: 'Example update',
-      version: 4,
-    });
     await writeFile(
       fakeCodexPath,
       `#!/bin/sh
@@ -530,7 +448,6 @@ exit 1
     );
     await chmod(fakeCodexPath, 0o755);
 
-    await using _server = await bindDisposableHttpServer(server);
     const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const { stderr, stdout } = await execFileAsync(
       process.execPath,
@@ -597,81 +514,11 @@ test('Antigravity share fallbacks preserve preferences for executable overrides'
   );
   let uploadedBody: UploadedBody | null = null;
 
-  const server = createServer((request, response) => {
-    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    if (request.method === 'POST' && request.url === '/api/upload-intents') {
-      response.setHeader('content-type', 'application/json');
-      response.end(
-        JSON.stringify({
-          claimUrl: `${origin}/connect/CODE?secret=secret`,
-          code: 'CODE',
-          pollUrl: `${origin}/api/upload-intents/CODE?secret=secret`,
-          secret: 'secret',
-          status: 'claimed',
-        }),
-      );
-      return;
-    }
-
-    if (request.method === 'POST' && request.url === '/api/uploads') {
-      const chunks: Array<Buffer> = [];
-      request.on('data', (chunk) => chunks.push(chunk));
-      request.on('end', () => {
-        uploadedBody = JSON.parse(Buffer.concat(chunks).toString('utf8')) as UploadedBody;
-        response.setHeader('content-type', 'application/json');
-        response.end(
-          JSON.stringify({
-            status: 'uploaded',
-            url: `${origin}/w/agy-walkthrough`,
-          }),
-        );
-      });
-      return;
-    }
-
-    response.statusCode = 404;
-    response.end();
+  await using server = await createShareServer<UploadedBody>('/w/agy-walkthrough', (body) => {
+    uploadedBody = body;
   });
 
-  await mkdir(repositoryPath);
-  await git(repositoryPath, ['init']);
-  await git(repositoryPath, ['config', 'user.email', 'author@cloudflare.com']);
-  await git(repositoryPath, ['config', 'user.name', 'Cloudflare Author']);
-  await writeFile(join(repositoryPath, 'example.txt'), 'before\n');
-  await git(repositoryPath, ['add', 'example.txt']);
-  await git(repositoryPath, ['commit', '-m', 'Initial commit']);
-  await writeFile(join(repositoryPath, 'example.txt'), 'after\n');
-  await git(repositoryPath, ['add', 'example.txt']);
-  await git(repositoryPath, ['commit', '-m', 'Update example']);
-
-  const state = await readRepositoryState(repositoryPath, { ref: 'HEAD', type: 'commit' });
-  const file = state.files[0];
-  const hunk = getSectionWalkthroughHunks(file, file.sections[0])[0];
-  const generatedWalkthrough = {
-    chapters: [
-      {
-        blurb: 'Example update.',
-        icon: 'gear',
-        id: 'chapter-1',
-        stops: [
-          {
-            hunkIds: [hunk.id],
-            id: 's1',
-            importance: 'normal',
-            prose: 'Updates example text.',
-            title: 'Update example text',
-          },
-        ],
-        title: 'Core',
-      },
-    ],
-    commit: null,
-    focus: 'Update example text.',
-    kind: 'narrative',
-    title: 'Example update',
-    version: 4,
-  };
-
+  const generatedWalkthrough = await createWalkthrough(repositoryPath, true);
   await writeFile(
     fakeAgyPath,
     `#!${process.execPath}
@@ -701,7 +548,6 @@ process.stdin.on('end', () => {
   );
   await chmod(fakeAgyPath, 0o755);
 
-  await using _server = await bindDisposableHttpServer(server);
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const share = (override: boolean) =>
     execFileAsync(

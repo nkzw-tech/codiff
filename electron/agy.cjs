@@ -4,7 +4,6 @@ const { mkdtempSync, readFileSync } = require('node:fs');
 const { rm } = require('node:fs/promises');
 const { homedir, tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
-const { StringDecoder } = require('node:string_decoder');
 const { resolveAgentCommandTransport, stopChildProcess } = require('./agent-command.cjs');
 const { getCommandEnvironment } = require('./login-shell-environment.cjs');
 const {
@@ -47,25 +46,9 @@ class AgyModelUnavailableError extends Error {}
 class AgyDefaultEffortUnavailableError extends Error {}
 
 /**
- * @typedef {{
+ * @typedef {import('./agent.cjs').AgentOptions & {
  *   agyExecutablePath?: string;
- *   fallbackModel?: string;
  *   commandTransport?: import('./agent-command.cjs').AgentCommandTransport;
- *   model?: string;
- *   onMetrics?: (metrics: {
- *     transport: 'app-server' | 'exec';
- *     usage?: {
- *       cachedInputTokens: number;
- *       inputTokens: number;
- *       outputTokens: number;
- *       reasoningOutputTokens: number;
- *       totalTokens: number;
- *     };
- *   }) => void;
- *   onModelFallback?: (fallbackModel: string, originalModel: string, fallbackEffort?: string) => Promise<void> | void;
- *   onProgress?: (phase: import('../core/types.ts').WalkthroughProgressPhase) => void;
- *   reasoningEffort?: string;
- *   timeoutMs?: number;
  * }} AgyOptions
  */
 /**
@@ -73,8 +56,7 @@ class AgyDefaultEffortUnavailableError extends Error {}
  *   id: string;
  *   label: string;
  *   reasoningEfforts?: ReadonlyArray<string>;
- *   variantIds?: ReadonlyArray<string>;
- *   variantLabels?: ReadonlyArray<string>;
+ *   variants?: ReadonlyArray<string>;
  * }} AgyModel
  */
 
@@ -249,10 +231,9 @@ const isPlainObject = (value) =>
  * @param {AgyOptions['onProgress']} onProgress
  */
 const createAgyStreamParser = (onProgress) => {
-  const decoder = new StringDecoder('utf8');
   /** @type {Record<string, unknown> | null} */
   let resultEnvelope = null;
-  let lineBuffer = '';
+  let pending = '';
 
   /** @param {unknown} input */
   const handleEvent = (input) => {
@@ -293,27 +274,18 @@ const createAgyStreamParser = (onProgress) => {
     }
   };
 
-  /** @param {Buffer | string} chunk */
-  const push = (chunk) => {
-    lineBuffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
-    let newlineIndex = lineBuffer.indexOf('\n');
-    while (newlineIndex !== -1) {
-      parseLine(lineBuffer.slice(0, newlineIndex));
-      lineBuffer = lineBuffer.slice(newlineIndex + 1);
-      newlineIndex = lineBuffer.indexOf('\n');
-    }
+  return {
+    /** @param {string} chunk */
+    push(chunk) {
+      const lines = (pending + chunk).split('\n');
+      pending = lines.pop() ?? '';
+      for (const line of lines) parseLine(line);
+    },
+    flush() {
+      parseLine(pending);
+      return resultEnvelope;
+    },
   };
-
-  const flush = () => {
-    lineBuffer += decoder.end();
-    if (lineBuffer) {
-      parseLine(lineBuffer);
-      lineBuffer = '';
-    }
-    return resultEnvelope;
-  };
-
-  return { flush, push };
 };
 
 /**
@@ -345,132 +317,101 @@ const runAgy = async (
   /** @param {string} agyModel @param {string} effort @returns {Promise<string>} */
   const invokeAgy = async (agyModel, effort) => {
     const environment = await getAgyEnvironment(options.agyExecutablePath);
-    // The prompt contains the review digest. An empty workspace keeps project hooks out of the run.
+    const commandTransport = resolveAgentCommandTransport(options.commandTransport, () =>
+      getAgyCommand(undefined, environment),
+    );
+    // An empty workspace keeps project hooks out of review runs.
     const cwd = mkdtempSync(join(tmpdir(), 'codiff-agy-review-'));
-    return /** @type {Promise<string>} */ (
-      new Promise((resolve, reject) => {
-        let stderr = '';
-        /** @type {Error | null} */
-        let stdinError = null;
-        let finished = false;
-        const stderrDecoder = new StringDecoder('utf8');
-
-        const commandTransport = resolveAgentCommandTransport(options.commandTransport, () =>
-          getAgyCommand(undefined, environment),
-        );
-        const agyArgs = [
-          '--input-format',
-          'stream-json',
-          '--output-format',
-          'stream-json',
-          '--disable-slash-commands',
-          '--settings',
-          AGY_READONLY_SETTINGS,
-          '--json-schema',
-          JSON.stringify(schema),
-          ...(agyModel === DEFAULT_AGY_MODEL ? [] : ['--model', agyModel]),
-          ...(effort ? ['--effort', effort] : []),
-        ];
-        const child = commandTransport.spawn(commandTransport.command, agyArgs, {
-          cwd,
-          env: environment,
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
-        const streamParser = createAgyStreamParser(options.onProgress);
-
+    try {
+      const agyArgs = [
+        '--input-format',
+        'stream-json',
+        '--output-format',
+        'stream-json',
+        '--disable-slash-commands',
+        '--settings',
+        AGY_READONLY_SETTINGS,
+        '--json-schema',
+        JSON.stringify(schema),
+        ...(agyModel === DEFAULT_AGY_MODEL ? [] : ['--model', agyModel]),
+        ...(effort ? ['--effort', effort] : []),
+      ];
+      const child = commandTransport.spawn(commandTransport.command, agyArgs, {
+        cwd,
+        env: environment,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      const streamParser = createAgyStreamParser(options.onProgress);
+      let stderr = '';
+      /** @type {Error | undefined} */
+      let stdinError;
+      child.stdout.setEncoding('utf8').on('data', streamParser.push);
+      child.stderr.setEncoding('utf8').on('data', (text) => {
+        stderr = (stderr + text).slice(-MAX_DIAGNOSTIC_CHARS);
+      });
+      child.stdin.on('error', (error) => {
+        stdinError = error;
+      });
+      /** @type {Promise<[number | null, NodeJS.Signals | null]>} */
+      const closed = new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
-          if (!finished) {
-            finished = true;
-            stopChildProcess(child);
-            reject(new Error(timeoutMessage));
-          }
+          reject(new Error(timeoutMessage));
+          stopChildProcess(child);
         }, timeoutMs);
-
-        child.stdout.on('data', streamParser.push);
-        child.stderr.on('data', (chunk) => {
-          const text = typeof chunk === 'string' ? chunk : stderrDecoder.write(chunk);
-          stderr = (stderr + text).slice(-MAX_DIAGNOSTIC_CHARS);
-        });
-        child.stdin.on('error', (error) => {
-          stdinError = error;
-        });
-        child.on('error', (error) => {
-          if (finished) {
-            return;
-          }
-          finished = true;
+        child.once('error', (error) => {
           clearTimeout(timer);
-          reject(getAgyLaunchError(error));
+          reject(error);
         });
-        child.on('close', (code, signal) => {
-          if (finished) {
-            return;
-          }
-
-          finished = true;
+        child.once('close', (code, signal) => {
           clearTimeout(timer);
-          if (signal) {
-            reject(new Error(`Antigravity was terminated by ${signal}.`));
-            return;
-          }
-          stderr = (stderr + stderrDecoder.end()).slice(-MAX_DIAGNOSTIC_CHARS);
-
-          const envelope = streamParser.flush();
-          const envelopeError =
-            typeof envelope?.error === 'string' && envelope.error.trim()
-              ? envelope.error.trim()
-              : '';
-
-          const usage = normalizeAgyUsage(envelope?.usage);
-          if (usage && code === 0) {
-            options.onMetrics?.({ transport: 'exec', usage });
-          }
-          if (code !== 0 || envelope?.status !== 'SUCCESS') {
-            const diagnostic = envelopeError || stderr.trim();
-            if (isAgyNotLoggedInError(stderr) || isAgyNotLoggedInError(envelopeError)) {
-              reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
-            } else if (
-              agyModel === DEFAULT_AGY_MODEL &&
-              effort &&
-              /invalid model selection/i.test(diagnostic) &&
-              isAgyEffortError(diagnostic)
-            ) {
-              reject(new AgyDefaultEffortUnavailableError(oneLine(diagnostic)));
-            } else if (isAgyModelAvailabilityError(diagnostic)) {
-              reject(new AgyModelUnavailableError(oneLine(diagnostic)));
-            } else {
-              const fallback =
-                code !== 0
-                  ? `Antigravity exited with code ${code}.`
-                  : envelope
-                    ? 'Antigravity reported an error.'
-                    : 'Antigravity did not return a terminal result.';
-              reject(new Error(oneLine(diagnostic || stdinError?.message, fallback)));
-            }
-            return;
-          }
-
-          if (isPlainObject(envelope.structured_output)) {
-            resolve(JSON.stringify(envelope.structured_output));
-            return;
-          }
-
-          if (typeof envelope.response === 'string' && envelope.response.trim()) {
-            try {
-              resolve(normalizeStructuredOutput(envelope.response, schema, 'Antigravity'));
-            } catch (error) {
-              reject(error);
-            }
-            return;
-          }
-
-          reject(new Error('Antigravity did not produce a final answer.'));
+          resolve([code, signal]);
         });
+        child.stdin.end(JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n');
+      });
+      const [code, signal] = await closed;
+      if (signal) throw new Error(`Antigravity was terminated by ${signal}.`);
+      const envelope = streamParser.flush();
+      const envelopeError = typeof envelope?.error === 'string' ? envelope.error.trim() : '';
 
-        const inputLine = `${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`;
-        child.stdin.end(inputLine, () => {});
-      })
-    ).finally(() => rm(cwd, { force: true, recursive: true, maxRetries: 3 }).catch(() => {}));
+      const usage = normalizeAgyUsage(envelope?.usage);
+      if (usage && code === 0) {
+        options.onMetrics?.({ transport: 'exec', usage });
+      }
+      if (code !== 0 || envelope?.status !== 'SUCCESS') {
+        const diagnostic = envelopeError || stderr.trim();
+        if (isAgyNotLoggedInError(stderr) || isAgyNotLoggedInError(envelopeError)) {
+          throw new Error(AGY_NOT_LOGGED_IN_MESSAGE);
+        } else if (
+          agyModel === DEFAULT_AGY_MODEL &&
+          effort &&
+          /invalid model selection/i.test(diagnostic) &&
+          isAgyEffortError(diagnostic)
+        ) {
+          throw new AgyDefaultEffortUnavailableError(oneLine(diagnostic));
+        } else if (isAgyModelAvailabilityError(diagnostic)) {
+          throw new AgyModelUnavailableError(oneLine(diagnostic));
+        } else {
+          const fallback =
+            code !== 0
+              ? `Antigravity exited with code ${code}.`
+              : envelope
+                ? 'Antigravity reported an error.'
+                : 'Antigravity did not return a terminal result.';
+          throw new Error(oneLine(diagnostic || stdinError?.message, fallback));
+        }
+      }
+
+      if (isPlainObject(envelope.structured_output))
+        return JSON.stringify(envelope.structured_output);
+      if (typeof envelope.response === 'string' && envelope.response.trim()) {
+        return normalizeStructuredOutput(envelope.response, schema, 'Antigravity');
+      }
+      throw new Error('Antigravity did not produce a final answer.');
+    } catch (error) {
+      throw getAgyLaunchError(error);
+    } finally {
+      await rm(cwd, { force: true, recursive: true, maxRetries: 3 }).catch(() => {});
+    }
   };
 
   try {

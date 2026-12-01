@@ -9,7 +9,6 @@ const {
   getAgyEnvironment,
   readAgyConfiguredDefaultModel,
 } = require('./agy.cjs');
-const { oneLine } = require('./agent-shared.cjs');
 
 const ANSI_ESCAPE_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 const MODEL_SLUG_PATTERN = /^[a-z0-9][a-z0-9._:-]*$/i;
@@ -22,75 +21,32 @@ const HEADER_LABEL_TOKENS = new Set(['display name', 'label', 'model', 'name']);
  * @typedef {import('./agy.cjs').AgyModel} AgyModel
  */
 
-/**
- * Window focus reuses the last attempt. An explicit retry can replace a
- * completed failure or empty catalog while concurrent requests share a promise.
- * @param {{
- *   readModels: () => Promise<ReadonlyArray<AgyModel>>;
- *   onModels: (models: ReadonlyArray<AgyModel>, diagnostic?: string) => void;
- * }} options
- */
-const createAgyModelCatalogLoader = ({ readModels, onModels }) => {
-  /** @type {Promise<void> | undefined} */
-  let discovery;
-  let canRetry = false;
-  return ({ retry = false } = {}) => {
-    if (!discovery || (retry && canRetry)) {
-      canRetry = false;
-      discovery = Promise.resolve()
-        .then(readModels)
-        .then(
-          (models) => {
-            canRetry = models.length <= AGY_MODELS.length;
-            onModels(models, canRetry ? 'Antigravity returned no models.' : undefined);
-          },
-          (error) => {
-            canRetry = true;
-            onModels(
-              AGY_MODELS,
-              oneLine(
-                error instanceof Error ? error.message : error,
-                'Antigravity model discovery failed.',
-              ),
-            );
-          },
-        );
-    }
-    return discovery;
-  };
-};
-
-/** @param {Iterable<string>} efforts */
-const sortEfforts = (efforts) => {
-  const unique = new Set(efforts);
-  return AGY_REASONING_EFFORTS.filter((effort) => unique.has(effort));
+/** @param {ReadonlyArray<AgyModel>} models @param {string} value */
+const findAgyModel = (models, value) => {
+  const normalized = value.trim().toLowerCase();
+  /** @param {string} name */
+  const matches = (name) => name.toLowerCase() === normalized;
+  return (
+    models.find((model) => matches(model.id) || matches(model.label)) ??
+    models.find((model) => model.variants?.some(matches))
+  );
 };
 
 /**
  * Resolve `agy-default`'s reasoning efforts against the currently configured
  * Antigravity CLI default model without re-running `agy models`.
  *
- * @param {ReadonlyArray<AgyModel>} models
+ * @param {ReadonlyArray<AgyModel> | undefined} models
  * @param {string} [configuredDefaultModel]
  * @returns {ReadonlyArray<AgyModel>}
  */
-const resolveAgyCatalogWithDefault = (
-  models,
-  configuredDefaultModel = readAgyConfiguredDefaultModel(),
-) => {
+const resolveAgyCatalogWithDefault = (models, configuredDefaultModel) => {
+  if (!models) return AGY_MODELS;
   const discovered = models.filter((model) => model.id !== DEFAULT_AGY_MODEL);
-  const normalizedDefault = configuredDefaultModel.trim().toLowerCase();
-  const matchedDefault = normalizedDefault
-    ? discovered.find(
-        (model) =>
-          model.id.toLowerCase() === normalizedDefault ||
-          model.label.toLowerCase() === normalizedDefault ||
-          model.variantIds?.some((variantId) => variantId.toLowerCase() === normalizedDefault) ||
-          model.variantLabels?.some(
-            (variantLabel) => variantLabel.toLowerCase() === normalizedDefault,
-          ),
-      )
-    : undefined;
+  const matchedDefault = findAgyModel(
+    discovered,
+    configuredDefaultModel ?? readAgyConfiguredDefaultModel(),
+  );
 
   /** @type {AgyModel} */
   const defaultEntry = {
@@ -105,20 +61,12 @@ const resolveAgyCatalogWithDefault = (
 /**
  * Parse `agy models` stdout into grouped base models with their supported
  * reasoning efforts, preserving first-seen model order.
- *
- * `agy models` prints `<slug>\t<display name>` (or space-padded columns on a
- * TTY). Effort variants such as `gemini-4-neon-high` / `Gemini 4 Neon (High)`
- * are grouped under `gemini-4-neon` / `Gemini 4 Neon` with `reasoningEfforts`
- * derived strictly from the rows returned by the CLI. Models without effort
- * tiers (such as `gemini-pro-orchestrator-neon` / `Orchestrator (Neon)`) keep
- * `reasoningEfforts: []`.
- *
  * @param {string} stdout
  * @param {string} [configuredDefaultModel]
  * @returns {ReadonlyArray<AgyModel>}
  */
 const parseAgyModelsOutput = (stdout, configuredDefaultModel = '') => {
-  /** @type {Map<string, {id: string; label: string; efforts: Set<string>; variantIds: Set<string>; variantLabels: Set<string>}>} */
+  /** @type {Map<string, {id: string; label: string; efforts: Set<string>; variants: Set<string>}>} */
   const groups = new Map();
 
   for (const rawLine of stdout.split(/\r?\n/)) {
@@ -128,15 +76,10 @@ const parseAgyModelsOutput = (stdout, configuredDefaultModel = '') => {
     }
 
     const tabDelimited = line.includes('\t');
-    const columns = tabDelimited
-      ? line
-          .split(/\t+/)
-          .map((column) => column.trim())
-          .filter(Boolean)
-      : line
-          .split(/\s{2,}/)
-          .map((column) => column.trim())
-          .filter(Boolean);
+    const columns = line
+      .split(tabDelimited ? /\t+/ : /\s{2,}/)
+      .map((column) => column.trim())
+      .filter(Boolean);
     if (columns.length < 2) {
       continue;
     }
@@ -163,31 +106,26 @@ const parseAgyModelsOutput = (stdout, configuredDefaultModel = '') => {
 
     const id = effort && slugMatch ? slugMatch[1] : slug;
     const baseLabel = effort && labelMatch ? labelMatch[1].trim() : label;
-    const existing = groups.get(id);
-    if (existing) {
-      if (effort) {
-        existing.efforts.add(effort);
-      }
-      existing.variantIds.add(slug);
-      existing.variantLabels.add(label);
-    } else {
-      groups.set(id, {
-        efforts: new Set(effort ? [effort] : []),
-        id,
-        label: baseLabel,
-        variantIds: new Set([slug]),
-        variantLabels: new Set([label]),
-      });
+    const group = groups.get(id) ?? {
+      id,
+      label: baseLabel,
+      efforts: new Set(),
+      variants: new Set(),
+    };
+    if (effort) {
+      group.efforts.add(effort);
     }
+    group.variants.add(slug);
+    group.variants.add(label);
+    groups.set(id, group);
   }
 
   /** @type {Array<AgyModel>} */
   const discovered = [...groups.values()].map((entry) => ({
     id: entry.id,
     label: entry.label,
-    reasoningEfforts: sortEfforts(entry.efforts),
-    variantIds: [...entry.variantIds],
-    variantLabels: [...entry.variantLabels],
+    reasoningEfforts: AGY_REASONING_EFFORTS.filter((effort) => entry.efforts.has(effort)),
+    variants: [...entry.variants],
   }));
 
   return resolveAgyCatalogWithDefault(discovered, configuredDefaultModel);
@@ -220,7 +158,7 @@ const readAgyModels = async (options = {}) => {
 };
 
 module.exports = {
-  createAgyModelCatalogLoader,
+  findAgyModel,
   parseAgyModelsOutput,
   readAgyModels,
   resolveAgyCatalogWithDefault,

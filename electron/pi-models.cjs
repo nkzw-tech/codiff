@@ -4,34 +4,6 @@ const { runModelDiscovery } = require('./model-discovery-command.cjs');
 const { getCommandEnvironment } = require('./login-shell-environment.cjs');
 const { getPiCommand, PI_MODELS } = require('./pi.cjs');
 /**
- * Reuse the last attempt on focus. An explicit retry can replace a failed or default-only catalog.
- * @param {{
- *   readModels: () => Promise<ReadonlyArray<{id: string; label: string}>>;
- *   onModels: (models: ReadonlyArray<{id: string; label: string}>) => void;
- * }} options
- */
-const createPiModelCatalogLoader = ({ readModels, onModels }) => {
-  /** @type {Promise<void> | undefined} */
-  let discovery;
-  let canRetry = false;
-  return ({ retry = false } = {}) => {
-    if (!discovery || (retry && canRetry)) {
-      canRetry = false;
-      discovery = Promise.resolve()
-        .then(readModels)
-        .then((models) => {
-          canRetry = models.length <= PI_MODELS.length;
-          onModels(models);
-        })
-        .catch(() => {
-          canRetry = true;
-        });
-    }
-    return discovery;
-  };
-};
-
-/**
  * Read the installed Pi CLI's model list without starting an inference turn.
  * @param {{
  *   commandTransport?: import('./agent-command.cjs').AgentCommandTransport;
@@ -64,4 +36,4 @@ const readPiModels = async (options = {}) => {
   return [...models.values()];
 };
 
-module.exports = { createPiModelCatalogLoader, readPiModels };
+module.exports = { readPiModels };

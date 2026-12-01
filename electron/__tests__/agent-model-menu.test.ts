@@ -2,281 +2,92 @@ import { createRequire } from 'node:module';
 import { expect, test, vi } from 'vite-plus/test';
 
 const require = createRequire(import.meta.url);
-const { getAgent } = require('../agent.cjs') as {
-  getAgent: (id: 'agy' | 'claude' | 'codex' | 'opencode' | 'pi') => import('../agent.cjs').Agent;
-};
+const { getAgent } = require('../agent.cjs') as typeof import('../agent.cjs');
 const {
   buildAgentModelMenu,
   buildAgentReasoningEffortMenuItem,
   resolveModelSelectionReasoningEffort,
 } = require('../agent-model-menu.cjs') as typeof import('../agent-model-menu.cjs');
 
-const AGY_CATALOG = [
-  {
-    id: 'agy-default',
-    label: 'Antigravity default',
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
-  },
-  {
-    id: 'gemini-4-neon',
-    label: 'Gemini 4 Neon',
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
-    variantIds: [
-      'gemini-4-neon-low',
-      'gemini-4-neon-medium',
-      'gemini-4-neon-high',
-      'gemini-4-neon-xhigh',
-    ],
-    variantLabels: [
-      'Gemini 4 Neon (Low)',
-      'Gemini 4 Neon (Medium)',
-      'Gemini 4 Neon (High)',
-      'Gemini 4 Neon (XHigh)',
-    ],
-  },
-  {
-    id: 'gemini-4-carbon',
-    label: 'Gemini 4 Carbon',
-    reasoningEfforts: ['low', 'medium', 'high'],
-  },
-  {
-    id: 'gemini-pro-orchestrator-neon',
-    label: 'Orchestrator (Neon)',
-    reasoningEfforts: [],
-  },
-  {
-    id: 'gpt-oss-120b',
-    label: 'GPT-OSS 120B',
-    reasoningEfforts: ['medium'],
-  },
-];
+const { parseAgyModelsOutput } = require('../agy-models.cjs') as typeof import('../agy-models.cjs');
+const catalog = parseAgyModelsOutput(
+  'neon-high\tNeon (High)\nneon-low\tNeon (Low)\nfixed\tOrchestrator',
+);
 
-test('Pi model menu exposes a retry action that starts discovery', () => {
-  const retryDiscovery = vi.fn();
+test.each(['pi', 'agy'] as const)('%s model menu retries discovery', (backend) => {
+  const retry = vi.fn();
   const items = buildAgentModelMenu({
-    agent: getAgent('pi'),
-    onRetryModelDiscovery: retryDiscovery,
+    agent: getAgent(backend),
+    modelDiscoveryDiagnostic: 'Sign in first',
+    onRetryModelDiscovery: retry,
     onSelectModel: vi.fn(),
-    selectedModel: 'pi-default',
+    selectedModel: 'neon',
   });
-  const retryItem = items.find((item) => item.label === 'Retry model discovery');
-
-  expect(retryItem?.click).toBeTypeOf('function');
-  retryItem?.click?.({} as never, undefined, {} as never);
-  expect(retryDiscovery).toHaveBeenCalledOnce();
+  expect(items).toContainEqual(expect.objectContaining({ enabled: false, label: 'Sign in first' }));
+  items
+    .find((item) => item.label === 'Retry model discovery')
+    ?.click?.({} as never, undefined, {} as never);
+  expect(retry).toHaveBeenCalledOnce();
 });
 
-test('Antigravity model menu exposes discovered models and retry action when needed', () => {
-  const retryDiscovery = vi.fn();
-  const retryItems = buildAgentModelMenu({
+test('a discovered model can be selected', () => {
+  const select = vi.fn();
+  const items = buildAgentModelMenu({
     agent: getAgent('agy'),
-    modelDiscoveryDiagnostic: 'Please sign in to view available models.',
-    onRetryModelDiscovery: retryDiscovery,
-    onSelectModel: vi.fn(),
-    selectedModel: 'agy-default',
+    models: catalog,
+    selectedModel: 'fixed',
+    onSelectModel: select,
   });
-  expect(retryItems).toContainEqual(
-    expect.objectContaining({
-      enabled: false,
-      label: 'Please sign in to view available models.',
-    }),
-  );
-  const retryItem = retryItems.find((item) => item.label === 'Retry model discovery');
-  expect(retryItem?.click).toBeTypeOf('function');
-  retryItem?.click?.({} as never, undefined, {} as never);
-  expect(retryDiscovery).toHaveBeenCalledOnce();
-
-  const populatedItems = buildAgentModelMenu({
-    agent: getAgent('agy'),
-    models: AGY_CATALOG,
-    onSelectModel: vi.fn(),
-    selectedModel: 'gemini-4-neon',
-  });
-  expect(populatedItems.map((item) => ({ checked: item.checked, label: item.label }))).toEqual([
-    { checked: false, label: 'Antigravity default' },
-    { checked: true, label: 'Gemini 4 Neon' },
-    { checked: false, label: 'Gemini 4 Carbon' },
-    { checked: false, label: 'Orchestrator (Neon)' },
-    { checked: false, label: 'GPT-OSS 120B' },
-  ]);
+  expect(items.find((item) => item.label === 'Orchestrator')?.checked).toBe(true);
+  items.find((item) => item.label === 'Neon')?.click?.({} as never, undefined, {} as never);
+  expect(select).toHaveBeenCalledWith('neon');
 });
 
-test('Reasoning Effort menu updates per Antigravity model capabilities', () => {
-  const onSelectEffort = vi.fn();
-  const neonMenu = buildAgentReasoningEffortMenuItem({
-    agent: getAgent('agy'),
-    models: AGY_CATALOG,
-    onSelectEffort,
-    selectedEffort: 'xhigh',
-    selectedModel: 'gemini-4-neon',
+const effortMenu = (model: string, effort = '', agent = getAgent('agy'), select = vi.fn()) =>
+  buildAgentReasoningEffortMenuItem({
+    agent,
+    models: catalog,
+    selectedModel: model,
+    selectedEffort: effort,
+    onSelectEffort: select,
   });
-  expect((neonMenu?.submenu as Array<{ label: string; checked?: boolean }>) ?? []).toEqual([
-    expect.objectContaining({ checked: false, label: 'Default' }),
-    expect.objectContaining({ checked: false, label: 'low' }),
-    expect.objectContaining({ checked: false, label: 'medium' }),
-    expect.objectContaining({ checked: false, label: 'high' }),
-    expect.objectContaining({ checked: true, label: 'xhigh' }),
-  ]);
 
-  const carbonMenu = buildAgentReasoningEffortMenuItem({
-    agent: getAgent('agy'),
-    models: AGY_CATALOG,
-    onSelectEffort,
-    selectedEffort: '',
-    selectedModel: 'Gemini 4 Carbon',
-  });
-  expect(
-    ((carbonMenu?.submenu as Array<{ label: string }>) ?? []).map((item) => item.label),
-  ).toEqual(['Default', 'low', 'medium', 'high']);
+test.each(['fixed', 'neon-high', 'Neon (High)', 'agy-default'])(
+  '%s allows clearing a stale effort without offering unsupported choices',
+  (model) => {
+    expect(effortMenu(model)).toEqual({ enabled: false, label: 'Reasoning Effort' });
+    const select = vi.fn();
+    const items = effortMenu(model, 'high', getAgent('agy'), select)
+      ?.submenu as Electron.MenuItemConstructorOptions[];
+    expect(items.map((item) => item.label)).toEqual(['Default', 'Custom: high']);
+    expect(items[1]).toMatchObject({ checked: true, enabled: false });
+    items[0].click?.({} as never, undefined, {} as never);
+    expect(select).toHaveBeenCalledWith('');
+  },
+);
 
-  const gptOssMenu = buildAgentReasoningEffortMenuItem({
-    agent: getAgent('agy'),
-    models: AGY_CATALOG,
-    onSelectEffort,
-    selectedEffort: 'medium',
-    selectedModel: 'gpt-oss-120b',
-  });
-  expect(
-    ((gptOssMenu?.submenu as Array<{ label: string }>) ?? []).map((item) => item.label),
-  ).toEqual(['Default', 'medium']);
+test.each([
+  ['agy', 'Neon', ['Default', 'low', 'high']],
+  ['agy', 'custom', ['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'Custom: ultra']],
+  ['codex', 'custom', ['Default', 'low', 'medium', 'high', 'Custom: ultra']],
+] as const)('%s shows the efforts available for %s', (backend, model, expected) => {
+  const selected = model === 'Neon' ? 'high' : 'ultra';
+  const items = effortMenu(model, selected, getAgent(backend))
+    ?.submenu as Electron.MenuItemConstructorOptions[];
+  expect(items.map((item) => item.label)).toEqual(expected);
+  expect(items.filter((item) => item.checked).map((item) => item.label)).toEqual([expected.at(-1)]);
 });
 
-test('disables Reasoning Effort for fixed-effort models without override and allows clearing saved overrides', () => {
-  const onSelectEffort = vi.fn();
-  const disabledMenu = buildAgentReasoningEffortMenuItem({
-    agent: getAgent('agy'),
-    models: AGY_CATALOG,
-    onSelectEffort,
-    selectedEffort: '',
-    selectedModel: 'gemini-pro-orchestrator-neon',
-  });
-  expect(disabledMenu).toEqual({ enabled: false, label: 'Reasoning Effort' });
-
-  const overrideMenu = buildAgentReasoningEffortMenuItem({
-    agent: getAgent('agy'),
-    models: AGY_CATALOG,
-    onSelectEffort,
-    selectedEffort: 'high',
-    selectedModel: 'gemini-pro-orchestrator-neon',
-  });
-  const submenu =
-    (overrideMenu?.submenu as Array<import('electron').MenuItemConstructorOptions>) ?? [];
-  expect(submenu.map(({ checked, enabled, label }) => ({ checked, enabled, label }))).toEqual([
-    { checked: false, enabled: undefined, label: 'Default' },
-    { checked: true, enabled: false, label: 'Custom: high' },
-  ]);
-  submenu[0].click?.({} as never, undefined, {} as never);
-  expect(onSelectEffort).toHaveBeenCalledWith('');
-});
-
-test('treats unresolved agy-default as unknown without offering a speculative union, while keeping custom models editable', () => {
-  const unresolvedCatalog = [
-    { id: 'agy-default', label: 'Antigravity default' },
-    {
-      id: 'gemini-4-neon',
-      label: 'Gemini 4 Neon',
-      reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
-    },
-  ];
-  expect(
-    buildAgentReasoningEffortMenuItem({
-      agent: getAgent('agy'),
-      models: unresolvedCatalog,
-      onSelectEffort: vi.fn(),
-      selectedEffort: '',
-      selectedModel: 'agy-default',
-    }),
-  ).toEqual({ enabled: false, label: 'Reasoning Effort' });
-
-  const customModelMenu = buildAgentReasoningEffortMenuItem({
-    agent: getAgent('agy'),
-    models: unresolvedCatalog,
-    onSelectEffort: vi.fn(),
-    selectedEffort: 'ultra',
-    selectedModel: 'custom-agy-model',
-  });
-  expect(
-    ((customModelMenu?.submenu as Array<{ label: string }>) ?? []).map((item) => item.label),
-  ).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'Custom: ultra']);
-});
-
-test('preserves Codex reasoning effort menu and returns null for agents without reasoning effort', () => {
-  expect(
-    buildAgentReasoningEffortMenuItem({
-      agent: getAgent('claude'),
-      onSelectEffort: vi.fn(),
-      selectedEffort: '',
-      selectedModel: 'sonnet',
-    }),
-  ).toBeNull();
-
-  const codexFallback = buildAgentReasoningEffortMenuItem({
-    agent: getAgent('codex'),
-    models: undefined,
-    onSelectEffort: vi.fn(),
-    selectedEffort: 'xhigh',
-    selectedModel: 'gpt-6.1-sol',
-  });
-  expect(
-    ((codexFallback?.submenu as Array<{ label: string }>) ?? []).map((item) => item.label),
-  ).toEqual(['Default', 'low', 'medium', 'high', 'Custom: xhigh']);
-});
-
-test('clears unsupported effort only when target model capabilities are known', () => {
-  expect(
+test('effort is only cleared for known incompatible models', () => {
+  expect(effortMenu('sonnet', '', getAgent('claude'))).toBeNull();
+  const resolve = (id: string, effort: string) =>
     resolveModelSelectionReasoningEffort({
-      modelInfo: AGY_CATALOG[2], // Carbon: low/medium/high
-      selectedEffort: 'xhigh',
-    }),
-  ).toBe('');
-  expect(
-    resolveModelSelectionReasoningEffort({
-      modelInfo: AGY_CATALOG[2],
-      selectedEffort: 'high',
-    }),
-  ).toBe('high');
-  expect(
-    resolveModelSelectionReasoningEffort({
-      modelInfo: AGY_CATALOG[3], // Orchestrator: []
-      selectedEffort: 'low',
-    }),
-  ).toBe('');
-  expect(
-    resolveModelSelectionReasoningEffort({
-      modelInfo: { id: 'agy-default', label: 'Antigravity default' }, // Unknown
-      selectedEffort: 'high',
-    }),
-  ).toBe('high');
-  expect(
-    resolveModelSelectionReasoningEffort({
-      modelInfo: undefined, // Custom model absent from catalog
-      selectedEffort: 'max',
-    }),
-  ).toBe('max');
-});
-
-test('treats effort-suffixed Antigravity variant ids and labels as pinned fixed-effort models', () => {
-  expect(
-    buildAgentReasoningEffortMenuItem({
-      agent: getAgent('agy'),
-      models: AGY_CATALOG,
-      onSelectEffort: vi.fn(),
-      selectedEffort: '',
-      selectedModel: 'gemini-4-neon-high',
-    }),
-  ).toEqual({ enabled: false, label: 'Reasoning Effort' });
-
-  const variantWithOverride = buildAgentReasoningEffortMenuItem({
-    agent: getAgent('agy'),
-    models: AGY_CATALOG,
-    onSelectEffort: vi.fn(),
-    selectedEffort: 'low',
-    selectedModel: 'Gemini 4 Neon (High)',
-  });
-  const submenu =
-    (variantWithOverride?.submenu as Array<import('electron').MenuItemConstructorOptions>) ?? [];
-  expect(submenu.map(({ checked, enabled, label }) => ({ checked, enabled, label }))).toEqual([
-    { checked: false, enabled: undefined, label: 'Default' },
-    { checked: true, enabled: false, label: 'Custom: low' },
-  ]);
+      modelInfo: catalog.find((model) => model.id === id),
+      selectedEffort: effort,
+    });
+  expect(resolve('neon', 'high')).toBe('high');
+  expect(resolve('neon', 'xhigh')).toBe('');
+  expect(resolve('fixed', 'low')).toBe('');
+  expect(resolve('agy-default', 'high')).toBe('high');
+  expect(resolve('custom', 'max')).toBe('max');
 });

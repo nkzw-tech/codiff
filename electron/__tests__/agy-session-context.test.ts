@@ -8,21 +8,8 @@ import {
 } from '../../core/__tests__/helpers/resources.ts';
 
 const require = createRequire(import.meta.url);
-const { readAgySessionContext } = require('../agy-session-context.cjs') as {
-  readAgySessionContext: (
-    sessionId: string | undefined,
-    dataDir?: string,
-  ) => Promise<{
-    messages?: ReadonlyArray<{ role: 'assistant' | 'user'; text: string }>;
-    risks?: ReadonlyArray<string>;
-    source: {
-      generatedAt: string;
-      threadId?: string;
-      type: string;
-    };
-    version: 1;
-  } | null>;
-};
+const { readAgySessionContext } =
+  require('../agy-session-context.cjs') as typeof import('../agy-session-context.cjs');
 
 const SESSION_ID = '1e807545-aa93-4558-bb39-4014af89e368';
 
@@ -32,78 +19,50 @@ test('returns null for missing, malformed, or path-traversal session ids', async
   await expect(readAgySessionContext(`../${SESSION_ID}`)).resolves.toBeNull();
 });
 
-test('extracts user requests and planner responses from Antigravity transcript logs', async () => {
-  await using directory = await createTemporaryDirectory('codiff-agy-session-');
-  using _env = createTemporaryEnvironment({
-    ANTIGRAVITY_APP_DATA_DIR: undefined,
-    HOME: directory.path,
-  });
-
-  const logDir = join(
-    directory.path,
-    '.gemini',
-    'antigravity-cli',
-    'brain',
-    SESSION_ID,
-    '.system_generated',
-    'logs',
-  );
-  await mkdir(logDir, { recursive: true });
+const writeTranscript = async (root: string, ...events: (object | string)[]) => {
+  const dir = join(root, 'brain', SESSION_ID, '.system_generated', 'logs');
+  await mkdir(dir, { recursive: true });
   await writeFile(
-    join(logDir, 'transcript.jsonl'),
-    [
-      JSON.stringify({
-        content:
-          '<USER_REQUEST>\nAdd Antigravity support to Codiff.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-11-30\n</ADDITIONAL_METADATA>',
-        step_index: 0,
-        type: 'USER_INPUT',
-      }),
-      // Thinking-only planner response with no content should be skipped.
-      JSON.stringify({
-        step_index: 1,
-        thinking: 'Internal reasoning that should not appear.',
-        type: 'PLANNER_RESPONSE',
-      }),
-      JSON.stringify({
-        content: 'Tool output noise.',
-        step_index: 2,
-        type: 'GENERIC',
-      }),
-      JSON.stringify({
-        content: 'Added Antigravity runtime and menu discovery.',
-        step_index: 3,
-        type: 'PLANNER_RESPONSE',
-      }),
-      // Bare invocation noise should be filtered out, while substantive requests stay.
-      JSON.stringify({
-        content: '<USER_REQUEST>\n$codiff\n</USER_REQUEST>',
-        step_index: 4,
-        type: 'USER_INPUT',
-      }),
-      JSON.stringify({
-        content: '<USER_REQUEST>\nOpen Codiff and focus on authentication.\n</USER_REQUEST>',
-        step_index: 5,
-        type: 'USER_INPUT',
-      }),
-      // Malformed lines should not break extraction.
-      '{not valid json',
-    ].join('\n'),
+    join(dir, 'transcript.jsonl'),
+    events.map((event) => (typeof event === 'string' ? event : JSON.stringify(event))).join('\n'),
   );
+};
 
-  const context = await readAgySessionContext(SESSION_ID);
-  expect(context).toMatchObject({
-    messages: [
-      { role: 'user', text: 'Add Antigravity support to Codiff.' },
-      { role: 'assistant', text: 'Added Antigravity runtime and menu discovery.' },
-      { role: 'user', text: 'Open Codiff and focus on authentication.' },
-    ],
-    source: {
-      threadId: SESSION_ID,
-      type: 'agy-session-excerpt',
+test('reads only user requests and visible planner responses, and reports missing transcripts', async () => {
+  await using home = await createTemporaryDirectory('codiff-agy-session-');
+  using _env = createTemporaryEnvironment({ ANTIGRAVITY_APP_DATA_DIR: undefined, HOME: home.path });
+  expect(await readAgySessionContext(SESSION_ID)).toMatchObject({
+    messages: [],
+    risks: [expect.any(String)],
+  });
+  await writeTranscript(
+    join(home.path, '.gemini', 'antigravity-cli'),
+    {
+      type: 'USER_INPUT',
+      content:
+        '<USER_REQUEST>Add support</USER_REQUEST><ADDITIONAL_METADATA>private</ADDITIONAL_METADATA>',
     },
+    { type: 'PLANNER_RESPONSE', thinking: 'Internal reasoning' },
+    { type: 'GENERIC', content: 'tool output' },
+    { type: 'PLANNER_RESPONSE', content: 'Added support' },
+    { type: 'USER_INPUT', content: '$codiff' },
+    {
+      type: 'USER_INPUT',
+      content:
+        'Open Codiff and focus on auth.<USER_SETTINGS_CHANGE>private</USER_SETTINGS_CHANGE><ADDITIONAL_METADATA>private</ADDITIONAL_METADATA>',
+    },
+    '{invalid json',
+  );
+  expect(await readAgySessionContext(SESSION_ID)).toEqual({
+    messages: [
+      { role: 'user', text: 'Add support' },
+      { role: 'assistant', text: 'Added support' },
+      { role: 'user', text: 'Open Codiff and focus on auth.' },
+    ],
+    risks: undefined,
+    source: { generatedAt: expect.any(String), threadId: SESSION_ID, type: 'agy-session-excerpt' },
     version: 1,
   });
-  expect(context?.risks).toBeUndefined();
 });
 
 test('prefers ANTIGRAVITY_APP_DATA_DIR and falls back to ~/.gemini/antigravity when missing there', async () => {
@@ -114,75 +73,20 @@ test('prefers ANTIGRAVITY_APP_DATA_DIR and falls back to ~/.gemini/antigravity w
     HOME: directory.path,
   });
 
-  const appLogDir = join(
-    directory.path,
-    '.gemini',
-    'antigravity',
-    'brain',
-    SESSION_ID,
-    '.system_generated',
-    'logs',
-  );
-  await mkdir(appLogDir, { recursive: true });
-  await writeFile(
-    join(appLogDir, 'transcript.jsonl'),
-    `${JSON.stringify({ content: 'From desktop app data dir', type: 'USER_INPUT' })}\n`,
-  );
-
+  await writeTranscript(join(directory.path, '.gemini', 'antigravity'), {
+    content: 'From desktop app data dir',
+    type: 'USER_INPUT',
+  });
   const fromFallback = await readAgySessionContext(SESSION_ID);
   expect(fromFallback?.messages).toEqual([{ role: 'user', text: 'From desktop app data dir' }]);
 
-  const overrideLogDir = join(overrideRoot, 'brain', SESSION_ID, '.system_generated', 'logs');
-  await mkdir(overrideLogDir, { recursive: true });
-  await writeFile(
-    join(overrideLogDir, 'transcript.jsonl'),
-    `${JSON.stringify({ content: 'From override app data dir', type: 'USER_INPUT' })}\n`,
-  );
-
+  await writeTranscript(overrideRoot, {
+    content: 'From override app data dir',
+    type: 'USER_INPUT',
+  });
   const fromDefaultLaunch = await readAgySessionContext(SESSION_ID, '');
   expect(fromDefaultLaunch?.messages).toEqual(fromFallback?.messages);
   using _primaryEnvironment = createTemporaryEnvironment({ ANTIGRAVITY_APP_DATA_DIR: undefined });
   const fromOverride = await readAgySessionContext(SESSION_ID, overrideRoot);
   expect(fromOverride?.messages).toEqual([{ role: 'user', text: 'From override app data dir' }]);
-});
-
-test('strips metadata wrappers when USER_INPUT lacks USER_REQUEST and reports missing transcripts as a risk', async () => {
-  await using directory = await createTemporaryDirectory('codiff-agy-session-missing-');
-  using _env = createTemporaryEnvironment({
-    ANTIGRAVITY_APP_DATA_DIR: undefined,
-    HOME: directory.path,
-  });
-
-  const missing = await readAgySessionContext(SESSION_ID);
-  expect(missing).toMatchObject({
-    messages: [],
-    risks: ['Codiff could not find recent readable messages for the linked Antigravity session.'],
-    source: {
-      threadId: SESSION_ID,
-      type: 'agy-session-excerpt',
-    },
-    version: 1,
-  });
-
-  const logDir = join(
-    directory.path,
-    '.gemini',
-    'antigravity-cli',
-    'brain',
-    SESSION_ID,
-    '.system_generated',
-    'logs',
-  );
-  await mkdir(logDir, { recursive: true });
-  await writeFile(
-    join(logDir, 'transcript.jsonl'),
-    `${JSON.stringify({
-      content:
-        'Plain prompt text\n<USER_SETTINGS_CHANGE>\nModel changed\n</USER_SETTINGS_CHANGE>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>',
-      type: 'USER_INPUT',
-    })}\n`,
-  );
-
-  const context = await readAgySessionContext(SESSION_ID);
-  expect(context?.messages).toEqual([{ role: 'user', text: 'Plain prompt text' }]);
 });
