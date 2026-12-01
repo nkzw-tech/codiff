@@ -74,8 +74,8 @@ const getFallbackSessionCwd = () => {
   return cwd;
 };
 
-const runCommand = ({ args, command }, forwarded = [], cwd = process.cwd()) => {
-  const result = spawnSync(command, [...args, ...forwarded], { cwd, stdio: 'inherit' });
+const runCommand = ({ args, command }, forwarded = []) => {
+  const result = spawnSync(command, [...args, ...forwarded], { stdio: 'inherit' });
   if (result.error) {
     process.stderr.write(`${result.error.message}\n`);
   } else if (result.signal) {
@@ -202,31 +202,30 @@ if (!walkthroughFile) {
   process.exit(1);
 }
 
-const sessionCwd = getFallbackSessionCwd();
-const walkthroughFilePath = resolve(sessionCwd, walkthroughFile);
+const walkthroughFilePath = resolve(walkthroughFile);
 if (!existsSync(walkthroughFilePath)) {
   process.stderr.write(`open-codiff: walkthrough file not found at ${walkthroughFilePath}.\n`);
   process.exit(1);
 }
 
+const hasRepositoryTarget = forwardedArgs.some(
+  (arg) => !arg.startsWith('-') && existsSync(resolve(arg)),
+);
+const targetArgs = hasRepositoryTarget
+  ? forwardedArgs
+  : [...forwardedArgs, getFallbackSessionCwd()];
+
 if (shareWalkthrough) {
-  runCommand(
-    getShareCommand(),
-    [
-      '--file',
-      walkthroughFilePath,
-      '--agent',
-      'agy',
-      ...(openSharedWalkthrough ? ['--open'] : []),
-      ...forwardedArgs,
-    ],
-    sessionCwd,
-  );
+  runCommand(getShareCommand(), [
+    '--file',
+    walkthroughFilePath,
+    '--agent',
+    'agy',
+    ...(openSharedWalkthrough ? ['--open'] : []),
+    ...targetArgs,
+  ]);
 }
 
-const hasRepositoryTarget = forwardedArgs.some(
-  (arg) => !arg.startsWith('-') && existsSync(resolve(sessionCwd, arg)),
-);
 runCommand(getCodiffCommand(), [
   '-w',
   '--agent',
@@ -234,6 +233,5 @@ runCommand(getCodiffCommand(), [
   '--walkthrough-file',
   walkthroughFilePath,
   ...(envConversationId ? ['--agy-session', envConversationId] : []),
-  ...forwardedArgs,
-  ...(hasRepositoryTarget ? [] : [sessionCwd]),
+  ...targetArgs,
 ]);

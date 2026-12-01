@@ -452,13 +452,18 @@ const runAgy = async (
               ? envelope.error.trim()
               : '';
 
+          if (
+            (code !== 0 || envelope?.status !== 'SUCCESS') &&
+            (isAgyNotLoggedInError(stderr) ||
+              isAgyNotLoggedInError(envelopeError || (!envelope ? stdoutTail : '')))
+          ) {
+            reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
+            return;
+          }
+
           if (code !== 0) {
             const rawMessage =
               envelopeError || stderr.trim() || stdoutTail.trim() || stdinError?.message || '';
-            if (isAgyNotLoggedInError(rawMessage)) {
-              reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
-              return;
-            }
             const message = oneLine(
               rawMessage,
               signal
@@ -470,11 +475,6 @@ const runAgy = async (
           }
 
           if (!envelope) {
-            const fallbackMessage = stderr || stdoutTail;
-            if (isAgyNotLoggedInError(fallbackMessage)) {
-              reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
-              return;
-            }
             reject(new Error(oneLine(stderr, 'Antigravity did not return a terminal result.')));
             return;
           }
@@ -486,10 +486,6 @@ const runAgy = async (
 
           if (envelope.status !== 'SUCCESS') {
             const detail = envelopeError || stderr || '';
-            if (isAgyNotLoggedInError(detail)) {
-              reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
-              return;
-            }
             reject(new Error(oneLine(detail, 'Antigravity reported an error.')));
             return;
           }

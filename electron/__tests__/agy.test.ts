@@ -374,6 +374,33 @@ test('surfaces friendly login guidance on authentication errors without fallback
   expect(calls).toHaveLength(1);
 });
 
+test.each([0, 1])('recognizes sign-in guidance on stderr with exit code %i', async (exitCode) => {
+  const { calls, transport } = createCommandTransport(({ close, stdin, stdout, stderr }) => {
+    stdin.on('finish', () => {
+      stderr("Error: authentication required. Run 'agy' to log in, then retry.");
+      stdout(
+        `${JSON.stringify({
+          event: 'result',
+          result: {
+            error: 'authentication failed or timed out',
+            response: '',
+            status: 'ERROR',
+          },
+        })}\n`,
+      );
+      close(exitCode);
+    });
+  });
+
+  await expect(
+    runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
+      commandTransport: transport,
+      model: 'gemini-4-neon',
+    }),
+  ).rejects.toThrow(/Antigravity CLI is not logged in/);
+  expect(calls).toHaveLength(1);
+});
+
 test('reports a silent Antigravity exit with its code or signal', async () => {
   for (const signal of [null, 'SIGTERM'] as const) {
     const { transport } = createCommandTransport(({ process, stdin, stderr }) => {

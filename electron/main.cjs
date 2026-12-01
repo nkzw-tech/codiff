@@ -455,6 +455,13 @@ const ensureAgentModelsLoaded = (backend) => {
   if (backend === 'pi') void loadPiModels();
 };
 
+const refreshActiveAgentMenu = () => {
+  Menu.setApplicationMenu(buildApplicationMenu());
+  if (initialModelDiscoveryScheduled) {
+    ensureAgentModelsLoaded(getActiveAgent().id);
+  }
+};
+
 /** @param {import('../core/config/types.ts').CodiffAgentBackend} backend */
 const selectAgentBackend = (backend) => {
   const agentBackend = normalizeAgentBackend(backend);
@@ -1174,10 +1181,7 @@ const createWindow = (
   });
   window.on('focus', () => {
     repositoryWatcherCoordinator.focus(webContentsId);
-    Menu.setApplicationMenu(buildApplicationMenu());
-    if (initialModelDiscoveryScheduled) {
-      ensureAgentModelsLoaded(resolveWindowAgent(webContentsId).id);
-    }
+    refreshActiveAgentMenu();
   });
   window.on('hide', () => repositoryWatcherCoordinator.visibilityChanged(webContentsId));
   window.on('leave-full-screen', () => {
@@ -1440,6 +1444,9 @@ const focusOrCreateWindow = (
       }
       if (identity) {
         windowIdentities.set(matchingWebContentsId, identity);
+      }
+      if (matchingWindow.isFocused()) {
+        refreshActiveAgentMenu();
       }
       matchingWindow.reload();
     }
@@ -2113,12 +2120,19 @@ ipcMain.handle('codiff:createWalkthroughCommit', async (event, request) => {
 
 ipcMain.handle('codiff:updateWalkthroughCommitMessage', async (event, request) => {
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
-  const launchOptions = windowLaunchOptions.get(event.sender.id);
-  const state = await readRepositoryStateWithConfig(
-    repositoryPath,
-    request?.source || launchOptions?.source,
-  );
   const agent = resolveWindowAgent(event.sender.id);
+  // Antigravity gets its patch context here, including whitespace changes that will be committed.
+  const state =
+    agent.id === 'agy'
+      ? await readRepositoryState(
+          repositoryPath,
+          { type: 'working-tree' },
+          { showWhitespace: true },
+        )
+      : await readRepositoryStateWithConfig(
+          repositoryPath,
+          request?.source || windowLaunchOptions.get(event.sender.id)?.source,
+        );
   return readCommitMessageReply(state, request, agent, getAgentOptions(agent));
 });
 

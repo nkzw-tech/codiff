@@ -4,11 +4,13 @@
 // reviewer's CURRENT file selection. The walkthrough ships a pre-drafted body
 // describing the whole change; when the reviewer drops files from the staging
 // set, that prose no longer matches what is being committed, so this asks the
-// agent (running in the repo root, with real diff access) to revise it.
+// agent to revise it using the selected changes.
 
 const { parseJSONMessage, truncate } = require('./agent-shared.cjs');
 
 const MAX_OTHER_FILES = 60;
+const MAX_PATCH_CHARS_PER_SECTION = 8_000;
+const MAX_TOTAL_PATCH_CHARS = 60_000;
 
 /**
  * @typedef {import('../core/types.ts').ChangedFile} ChangedFile
@@ -39,9 +41,15 @@ const getFileDigest = (file) => ({
     .filter((summary) => typeof summary === 'string' && summary.trim()),
 });
 
-/** @param {RepositoryState} state @param {Partial<WalkthroughCommitMessageRequest> | null | undefined} request */
-const buildCommitMessageInput = (state, request) => {
+/** @param {RepositoryState} state @param {Partial<WalkthroughCommitMessageRequest> | null | undefined} request @param {boolean} includePatches */
+const buildCommitMessageInput = (state, request, includePatches) => {
   const paths = new Set(Array.isArray(request?.paths) ? request.paths.map(String) : []);
+  const selectedFiles = state.files.filter((file) => paths.has(file.path));
+  const sectionCount = selectedFiles.reduce((count, file) => count + file.sections.length, 0);
+  const patchLimit = Math.min(
+    MAX_PATCH_CHARS_PER_SECTION,
+    Math.floor(MAX_TOTAL_PATCH_CHARS / Math.max(1, sectionCount)),
+  );
   return {
     currentMessage: {
       body: typeof request?.body === 'string' ? request.body : '',
@@ -52,24 +60,36 @@ const buildCommitMessageInput = (state, request) => {
       .slice(0, MAX_OTHER_FILES)
       .map(getFileDigest),
     root: state.root,
-    selectedFiles: state.files.filter((file) => paths.has(file.path)).map(getFileDigest),
+    selectedFiles: selectedFiles.map((file) => ({
+      ...getFileDigest(file),
+      ...(includePatches
+        ? {
+            patches: file.sections
+              .filter((section) => section.patch)
+              .map((section) => ({
+                kind: section.kind,
+                excerpt: truncate(section.patch, patchLimit),
+              })),
+          }
+        : {}),
+    })),
     source: state.source,
   };
 };
 
-/** @param {RepositoryState} state @param {Partial<WalkthroughCommitMessageRequest> | null | undefined} request @param {string} [agentLabel] */
+/** @param {RepositoryState} state @param {Partial<WalkthroughCommitMessageRequest> | null | undefined} request @param {Agent} agent */
 const buildCommitMessagePrompt = (
   state,
   request,
-  agentLabel = 'Codex',
-) => `You are ${agentLabel} inside Codiff, helping a reviewer write a git commit message.
+  agent,
+) => `You are ${agent.label} inside Codiff, helping a reviewer write a git commit message.
 
 The reviewer is committing only a SUBSET of the working tree — the files listed under "selectedFiles" below. They started from a drafted commit message that described the whole change, then narrowed the selection, so the message may now over- or under-describe what is actually being committed.
 
 Rewrite the message so it describes exactly the change represented by the selected files.
 
 Your job:
-- Read the real diff for the selected files in ${state.root} — run \`git diff -- <paths>\` and \`git diff --staged -- <paths>\` for the selectedFiles paths. Use what you read, not just the digest.
+- ${agent.id === 'agy' ? 'Use the supplied patch excerpts and file summaries for the selected files.' : `Read the real diff for the selected files in ${state.root} — run \`git diff -- <paths>\` and \`git diff --staged -- <paths>\` for the selectedFiles paths. Use what you read, not just the digest.`}
 - Return an updated \`subject\` (imperative mood, under 72 characters) and a \`body\` of one to three short paragraphs of prose.
 - The body is prose: describe the change as a whole and why it is made. Do NOT enumerate files or write a bullet list.
 - Do not mention or describe any file under "droppedFiles" — they are NOT in this commit.
@@ -77,7 +97,7 @@ Your job:
 - Do not invent changes, requirements, or files outside the selected set.
 
 Repository change digest:
-${JSON.stringify(buildCommitMessageInput(state, request), null, 2)}
+${JSON.stringify(buildCommitMessageInput(state, request, agent.id === 'agy'), null, 2)}
 `;
 
 /** @param {unknown} value @param {string} [fallback] */
@@ -104,7 +124,7 @@ const readCommitMessageReply = async (state, request, agent, agentOptions) => {
   try {
     const response = await agent.run(
       state.root,
-      buildCommitMessagePrompt(state, request, agent.label),
+      buildCommitMessagePrompt(state, request, agent),
       commitMessageSchema,
       'walkthrough-commit-message.json',
       `${agent.label} commit-message rewrite timed out.`,

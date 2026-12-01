@@ -14,7 +14,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 import {
@@ -965,6 +965,36 @@ test('Antigravity skill opens a packaged walkthrough and waits for the packaged 
     if (flag === '--plan') {
       expect(result.stdout).toContain('CODIFF_PLAN_RESULT {"status":"done"}');
     }
+  }
+});
+
+test('Antigravity resolves walkthrough paths from the invoking skill directory', async () => {
+  await using logger = await createFakeCommandLogger('codiff-agy-relative-file-', 'codiff');
+  const root = await realpath(logger.directory);
+  const skill = join(root, 'agy/skills/codiff');
+  await cp(resolve('agy/skills/codiff'), skill, { recursive: true });
+  await mkdir(join(root, 'bin'));
+  await writeFile(join(root, 'bin/codiff.js'), '');
+  const walkthrough = join(skill, 'walkthrough.json');
+  await writeFile(walkthrough, '{}');
+  const repo = relative(skill, refRepositoryPath);
+  for (const flags of [[], ['--share']]) {
+    await writeFile(logger.env.OPEN_ARGS_FILE, '');
+    await execFileAsync(
+      process.execPath,
+      ['scripts/open-codiff.mjs', ...flags, '--file', relative(skill, walkthrough), repo],
+      {
+        cwd: skill,
+        env: {
+          ...logger.env,
+          CODIFF_COMMAND: logger.commandPath,
+          CODIFF_SHARE_COMMAND: logger.commandPath,
+        },
+      },
+    );
+    const args = await logger.readArgs();
+    expect(args).toContain(walkthrough);
+    expect(args.at(-1)).toBe(repo);
   }
 });
 
