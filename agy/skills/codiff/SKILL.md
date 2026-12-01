@@ -126,7 +126,9 @@ approval document.
 
    **Agent integration:** The launcher passes the invoking session’s
    `ANTIGRAVITY_CONVERSATION_ID` when available to Codiff in desktop mode and
-   identifies shared walkthroughs as authored by Antigravity.
+   identifies shared walkthroughs as authored by Antigravity. When running the launcher
+   from the installed skill directory, pass the repository directory explicitly, including
+   when reviewing a commit or pull request.
 
    If a `hunkId` does not resolve, the command exits non-zero and prints the diff's real ids.
    Fix the document and rerun.

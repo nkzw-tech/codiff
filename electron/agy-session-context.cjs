@@ -70,10 +70,10 @@ const extractUserInputText = (raw) => {
  * Antigravity stores conversation transcripts directly at:
  * `<dataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`.
  * @param {string} sessionId
- * @param {ReadonlyArray<string>} [dataDirs]
+ * @param {ReadonlyArray<string>} dataDirs
  * @returns {Promise<string | null>}
  */
-const findAgySessionFile = async (sessionId, dataDirs = getAgyDataDirs()) => {
+const findAgySessionFile = async (sessionId, dataDirs) => {
   if (!sessionId) {
     return null;
   }
@@ -170,15 +170,22 @@ const readSessionMessages = async (sessionPath) => {
 
 /**
  * @param {string | undefined} agySessionId
+ * @param {string} [dataDir]
  * @returns {Promise<WalkthroughContext | null>}
  */
-const readAgySessionContext = async (agySessionId) => {
+const readAgySessionContext = async (
+  agySessionId,
+  dataDir = process.env.ANTIGRAVITY_APP_DATA_DIR,
+) => {
   const threadId = normalizeAgySessionId(agySessionId);
   if (!threadId) {
     return null;
   }
 
-  const path = await findAgySessionFile(threadId);
+  const path = await findAgySessionFile(
+    threadId,
+    getAgyDataDirs(homedir(), { ANTIGRAVITY_APP_DATA_DIR: dataDir }),
+  );
   const messages = path ? await readSessionMessages(path) : [];
 
   return {

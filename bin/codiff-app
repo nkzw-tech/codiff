@@ -751,6 +751,13 @@ open_codiff() {
     return 0
   fi
 
+  if [ -n "$agy_session_id" ] && [ -n "${ANTIGRAVITY_APP_DATA_DIR:-}" ]; then
+    case "$ANTIGRAVITY_APP_DATA_DIR" in
+      /*) agy_data_dir="$ANTIGRAVITY_APP_DATA_DIR" ;;
+      *) agy_data_dir="$PWD/$ANTIGRAVITY_APP_DATA_DIR" ;;
+    esac
+    set -- --agy-data-dir "$agy_data_dir" "$@"
+  fi
   open -n "$app_path" --args "$@"
 }
 

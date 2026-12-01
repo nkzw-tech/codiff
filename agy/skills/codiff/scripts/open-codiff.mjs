@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 
 const skillRoot = resolve(import.meta.dirname, '..');
@@ -61,17 +61,7 @@ const getShareCommand = () =>
 
 const isPathInside = (parent, child) => {
   const rel = relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
-};
-
-const getFallbackSessionCwd = () => {
-  const cwd = process.cwd();
-  const isRunningFromSourceSkill = isPathInside(skillRoot, cwd);
-  if (isRunningFromSourceSkill && existsSync(join(codiffRoot, 'bin/codiff.js'))) {
-    return codiffRoot;
-  }
-
-  return cwd;
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };
 
 const runCommand = ({ args, command }, forwarded = []) => {
@@ -163,6 +153,23 @@ for (let index = 0; index < rawArgs.length; index += 1) {
   forwardedArgs.push(arg);
 }
 
+// Handoffs launched inside the installed skill need the reviewing project's directory.
+if (isPathInside(skillRoot, realpathSync(process.cwd()))) {
+  const { parseArguments } = await import('../../../../bin/arguments.js');
+  const { requestedPath } = parseArguments(
+    planFile && !shareWalkthrough ? ['--plan', planFile, ...forwardedArgs] : forwardedArgs,
+  );
+  if (
+    !statSync(requestedPath, { throwIfNoEntry: false })?.isDirectory() ||
+    isPathInside(skillRoot, realpathSync(requestedPath))
+  ) {
+    process.stderr.write(
+      'open-codiff: pass the repository directory when running from the skill directory.\n',
+    );
+    process.exit(1);
+  }
+}
+
 if (planFile) {
   const planFilePath = resolve(planFile);
   if (!existsSync(planFilePath) || !/\.md$/i.test(planFilePath)) {
@@ -170,22 +177,6 @@ if (planFile) {
     process.exit(1);
   }
 
-  if (isPathInside(skillRoot, realpathSync(process.cwd()))) {
-    // The share destination depends on the Git identity of the target repository.
-    const { parseArguments } = await import('../../../../bin/arguments.js');
-    const { requestedPath } = parseArguments(
-      shareWalkthrough ? forwardedArgs : ['--plan', planFilePath, ...forwardedArgs],
-    );
-    if (
-      !statSync(requestedPath, { throwIfNoEntry: false })?.isDirectory() ||
-      isPathInside(skillRoot, realpathSync(requestedPath))
-    ) {
-      process.stderr.write(
-        'open-codiff: pass the repository directory when opening a plan from the skill directory.\n',
-      );
-      process.exit(1);
-    }
-  }
   runCommand(shareWalkthrough ? getShareCommand() : getCodiffCommand(), [
     '--plan',
     planFilePath,
@@ -208,13 +199,6 @@ if (!existsSync(walkthroughFilePath)) {
   process.exit(1);
 }
 
-const hasRepositoryTarget = forwardedArgs.some(
-  (arg) => !arg.startsWith('-') && existsSync(resolve(arg)),
-);
-const targetArgs = hasRepositoryTarget
-  ? forwardedArgs
-  : [...forwardedArgs, getFallbackSessionCwd()];
-
 if (shareWalkthrough) {
   runCommand(getShareCommand(), [
     '--file',
@@ -222,7 +206,7 @@ if (shareWalkthrough) {
     '--agent',
     'agy',
     ...(openSharedWalkthrough ? ['--open'] : []),
-    ...targetArgs,
+    ...forwardedArgs,
   ]);
 }
 
@@ -233,5 +217,5 @@ runCommand(getCodiffCommand(), [
   '--walkthrough-file',
   walkthroughFilePath,
   ...(envConversationId ? ['--agy-session', envConversationId] : []),
-  ...targetArgs,
+  ...forwardedArgs,
 ]);

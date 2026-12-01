@@ -56,7 +56,7 @@ const { readPiSessionContext } = require('./pi-session-context.cjs');
  *     timeoutMessage?: string,
  *     options?: AgentOptions,
  *   ) => Promise<string>;
- *   readSessionContext: (sessionId: string | undefined) => Promise<WalkthroughContext | null> | WalkthroughContext | null;
+ *   readSessionContext: (sessionId: string | undefined, agyDataDir?: string) => Promise<WalkthroughContext | null> | WalkthroughContext | null;
  *   sessionLaunchOptionKey: 'agySessionId' | 'codexSessionId' | 'claudeSessionId' | 'opencodeSessionId' | 'piSessionId';
  * }} Agent
  */
@@ -229,7 +229,23 @@ const getAgentMenuModels = (agent, selectedModel, models = agent.models) =>
 const detectInitialAgentBackend = (isAvailable = (agent) => agent.isAvailable()) =>
   listAgents().find(isAvailable)?.id ?? DEFAULT_AGENT_BACKEND;
 
+/** Preserve the open review when an agent is selected by a second invocation.
+ * @param {import('../core/types.ts').CodiffLaunchOptions} current
+ * @param {import('../core/types.ts').CodiffLaunchOptions} launchOptions
+ */
+const applyAgentLaunchOverride = (current, launchOptions) => {
+  if (!launchOptions.agentBackend) return current;
+  const agent = getAgent(launchOptions.agentBackend);
+  return {
+    ...current,
+    agentBackend: agent.id,
+    [agent.sessionLaunchOptionKey]: launchOptions[agent.sessionLaunchOptionKey],
+    ...(agent.id === 'agy' ? { agyDataDir: launchOptions.agyDataDir } : {}),
+  };
+};
+
 module.exports = {
+  applyAgentLaunchOverride,
   detectInitialAgentBackend,
   getAgentMenuModels,
   getAgent,

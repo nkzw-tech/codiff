@@ -43,6 +43,36 @@ test('normalizes unknown agent backends to the default', () => {
   expect(normalizeAgentBackend(undefined)).toBe('codex');
 });
 
+test('applies a second launch to the existing review and replaces its agent session', () => {
+  const { applyAgentLaunchOverride } = require('../agent.cjs') as typeof import('../agent.cjs');
+  const review = {
+    agentBackend: 'codex' as const,
+    codexSessionId: 'codex-session',
+    repositoryPathProvided: true,
+    source: { type: 'commit' as const, ref: 'HEAD' },
+    walkthrough: true,
+    walkthroughFile: '/review.json',
+  };
+  const launch = { repositoryPathProvided: true, walkthrough: false };
+  expect(applyAgentLaunchOverride(review, launch)).toBe(review);
+  const switched = applyAgentLaunchOverride(review, {
+    ...launch,
+    agentBackend: 'agy',
+    agySessionId: 'new-session',
+    agyDataDir: '/custom/profile',
+  });
+  expect(switched).toEqual({
+    ...review,
+    agentBackend: 'agy',
+    agySessionId: 'new-session',
+    agyDataDir: '/custom/profile',
+  });
+  expect(applyAgentLaunchOverride(switched, { ...launch, agentBackend: 'agy' })).toMatchObject({
+    agySessionId: undefined,
+    agyDataDir: undefined,
+  });
+});
+
 test('lists all agent backends', () => {
   expect(listAgents().map((agent) => agent.id)).toEqual([
     'codex',

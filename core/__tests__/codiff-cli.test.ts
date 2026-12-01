@@ -970,27 +970,35 @@ test('Antigravity skill opens a packaged walkthrough and waits for the packaged 
 
 test('Antigravity resolves walkthrough paths from the invoking skill directory', async () => {
   await using logger = await createFakeCommandLogger('codiff-agy-relative-file-', 'codiff');
-  const root = await realpath(logger.directory);
-  const skill = join(root, 'agy/skills/codiff');
-  await cp(resolve('agy/skills/codiff'), skill, { recursive: true });
-  await mkdir(join(root, 'bin'));
-  await writeFile(join(root, 'bin/codiff.js'), '');
-  const walkthrough = join(skill, 'walkthrough.json');
+  const skill = resolve('agy/skills/codiff');
+  const walkthrough = join(await realpath(logger.directory), 'walkthrough.json');
   await writeFile(walkthrough, '{}');
   const repo = relative(skill, refRepositoryPath);
   for (const flags of [[], ['--share']]) {
     await writeFile(logger.env.OPEN_ARGS_FILE, '');
+    const options = {
+      cwd: skill,
+      env: {
+        ...logger.env,
+        CODIFF_COMMAND: logger.commandPath,
+        CODIFF_SHARE_COMMAND: logger.commandPath,
+      },
+    };
+    await expect(
+      execFileAsync(
+        process.execPath,
+        ['scripts/open-codiff.mjs', ...flags, '--file', relative(skill, walkthrough), 'HEAD'],
+        options,
+      ),
+    ).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining('pass the repository directory'),
+    });
+    expect(await readFile(logger.env.OPEN_ARGS_FILE, 'utf8')).toBe('');
     await execFileAsync(
       process.execPath,
       ['scripts/open-codiff.mjs', ...flags, '--file', relative(skill, walkthrough), repo],
-      {
-        cwd: skill,
-        env: {
-          ...logger.env,
-          CODIFF_COMMAND: logger.commandPath,
-          CODIFF_SHARE_COMMAND: logger.commandPath,
-        },
-      },
+      options,
     );
     const args = await logger.readArgs();
     expect(args).toContain(walkthrough);
@@ -1735,7 +1743,7 @@ test('packaged terminal helper forwards the Antigravity session to Electron', as
     resolve('bin/codiff-app'),
     ['-w', '--agent', 'agy', '--agy-session', sessionId, repositoryPath],
     {
-      env: logger.env,
+      env: { ...logger.env, ANTIGRAVITY_APP_DATA_DIR: join(logger.directory, 'custom data') },
     },
   );
 
@@ -1743,6 +1751,8 @@ test('packaged terminal helper forwards the Antigravity session to Electron', as
     '-n',
     resolve('bin/../../../..'),
     '--args',
+    '--agy-data-dir',
+    join(logger.directory, 'custom data'),
     '--agy-session',
     sessionId,
     '--agent',

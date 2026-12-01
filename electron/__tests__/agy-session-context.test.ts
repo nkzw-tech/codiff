@@ -9,7 +9,10 @@ import {
 
 const require = createRequire(import.meta.url);
 const { readAgySessionContext } = require('../agy-session-context.cjs') as {
-  readAgySessionContext: (sessionId: string | undefined) => Promise<{
+  readAgySessionContext: (
+    sessionId: string | undefined,
+    dataDir?: string,
+  ) => Promise<{
     messages?: ReadonlyArray<{ role: 'assistant' | 'user'; text: string }>;
     risks?: ReadonlyArray<string>;
     source: {
@@ -136,7 +139,10 @@ test('prefers ANTIGRAVITY_APP_DATA_DIR and falls back to ~/.gemini/antigravity w
     `${JSON.stringify({ content: 'From override app data dir', type: 'USER_INPUT' })}\n`,
   );
 
-  const fromOverride = await readAgySessionContext(SESSION_ID);
+  const fromDefaultLaunch = await readAgySessionContext(SESSION_ID, '');
+  expect(fromDefaultLaunch?.messages).toEqual(fromFallback?.messages);
+  using _primaryEnvironment = createTemporaryEnvironment({ ANTIGRAVITY_APP_DATA_DIR: undefined });
+  const fromOverride = await readAgySessionContext(SESSION_ID, overrideRoot);
   expect(fromOverride?.messages).toEqual([{ role: 'user', text: 'From override app data dir' }]);
 });
 

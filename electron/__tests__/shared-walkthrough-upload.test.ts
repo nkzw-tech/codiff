@@ -43,7 +43,15 @@ test('uploads git identity separately from the walkthrough snapshot', async () =
     });
   });
 
-  const snapshot = { kind: 'codiff-walkthrough-share', version: 1 };
+  const walkthrough = { title: 'Review' };
+  const snapshot = {
+    kind: 'codiff-walkthrough-share',
+    version: 1,
+    walkthrough: Object.freeze({
+      ...walkthrough,
+      context: { messages: [{ role: 'user', text: 'Private request' }] },
+    }),
+  };
   await expect(
     uploadSharedWalkthrough({
       authenticate,
@@ -58,7 +66,7 @@ test('uploads git identity separately from the walkthrough snapshot', async () =
   expect(authenticate).toHaveBeenCalledOnce();
   expect(requests.every(({ credentials }) => credentials === 'include')).toBe(true);
   expect(JSON.parse(requests.at(-1)?.body ?? '')).toEqual({
-    snapshot,
+    snapshot: { ...snapshot, walkthrough },
     uploader: { email: 'ada@example.com', name: 'Ada Lovelace' },
   });
 });
@@ -84,7 +92,15 @@ test('keeps the public upload payload backward compatible', async () => {
       url: 'https://codiff.example/w/share',
     });
   });
-  const snapshot = { kind: 'codiff-walkthrough-share', version: 1 };
+  const walkthrough = { title: 'Review' };
+  const snapshot = {
+    kind: 'codiff-walkthrough-share',
+    version: 1,
+    walkthrough: Object.freeze({
+      ...walkthrough,
+      context: { messages: [{ role: 'user', text: 'Private request' }] },
+    }),
+  };
 
   await uploadSharedWalkthrough({
     authenticate: async () => {},
@@ -94,7 +110,7 @@ test('keeps the public upload payload backward compatible', async () => {
     snapshot,
   });
 
-  expect(JSON.parse(requests.at(-1)?.body ?? '')).toEqual(snapshot);
+  expect(JSON.parse(requests.at(-1)?.body ?? '')).toEqual({ ...snapshot, walkthrough });
 });
 
 test('skips the claim page for an immediately claimed headless upload', async () => {

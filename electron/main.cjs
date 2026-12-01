@@ -53,6 +53,7 @@ const {
   resolveModelSelectionReasoningEffort,
 } = require('./agent-model-menu.cjs');
 const {
+  applyAgentLaunchOverride,
   detectInitialAgentBackend,
   getAgent,
   listAgents,
@@ -1449,6 +1450,19 @@ const focusOrCreateWindow = (
         refreshActiveAgentMenu();
       }
       matchingWindow.reload();
+    } else if (launchOptions.agentBackend) {
+      const current = windowLaunchOptions.get(matchingWebContentsId) ?? launchOptions;
+      windowLaunchOptions.set(
+        matchingWebContentsId,
+        applyAgentLaunchOverride(current, launchOptions),
+      );
+      matchingWindow.webContents.send(
+        'codiff:configChanged',
+        getWindowConfig(matchingWebContentsId),
+      );
+      if (matchingWindow.isFocused()) {
+        refreshActiveAgentMenu();
+      }
     }
     focusWindow(matchingWindow);
     return matchingWindow;
@@ -1890,14 +1904,17 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
 
   try {
     const agent = resolveWindowAgent(event.sender.id);
+    const readSessionContext = () =>
+      agent.readSessionContext(
+        launchOptions?.[agent.sessionLaunchOptionKey],
+        launchOptions?.agyDataDir ?? '',
+      );
     const initialWalkthrough = walkthroughLaunchController.takeInitialWalkthrough(
       event.sender.id,
       source,
     );
     if (initialWalkthrough) {
-      const sessionContext = await Promise.resolve(
-        agent.readSessionContext(launchOptions?.[agent.sessionLaunchOptionKey]),
-      ).catch(() => null);
+      const sessionContext = await Promise.resolve(readSessionContext()).catch(() => null);
       return {
         status: 'ready',
         walkthrough: {
@@ -1926,9 +1943,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
         };
       }
 
-      const sessionContext = await Promise.resolve(
-        agent.readSessionContext(launchOptions?.[agent.sessionLaunchOptionKey]),
-      ).catch(() => null);
+      const sessionContext = await Promise.resolve(readSessionContext()).catch(() => null);
       try {
         input = JSON.parse(contents);
       } catch (error) {
@@ -1971,7 +1986,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
 
     const walkthroughContext = mergeWalkthroughContexts(
       launchOptions?.walkthroughContext,
-      await agent.readSessionContext(launchOptions?.[agent.sessionLaunchOptionKey]),
+      await readSessionContext(),
     );
     const agentOptions = getAgentOptions(agent);
     const walkthroughModel = resolveNarrativeWalkthroughModel(

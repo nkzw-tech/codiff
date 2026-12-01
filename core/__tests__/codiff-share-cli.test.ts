@@ -491,6 +491,15 @@ test('codiff --share with Antigravity retries a missing model and persists its d
   const fakeAgyPath = join(directory.path, 'agy');
   const agyArgsPath = join(directory.path, 'agy-args.txt');
   const homePath = join(directory.path, 'home');
+  const sessionId = '1e807545-aa93-4558-bb39-4014af89e368';
+  const dataDir = join(directory.path, 'agy-profile');
+  const logsDir = join(dataDir, 'brain', sessionId, '.system_generated', 'logs');
+  const privateMessage = 'Private conversation excerpt for generation';
+  await mkdir(logsDir, { recursive: true });
+  await writeFile(
+    join(logsDir, 'transcript.jsonl'),
+    JSON.stringify({ content: privateMessage, type: 'USER_INPUT' }),
+  );
   await mkdir(join(homePath, '.codiff'), { recursive: true });
   await writeFile(
     join(homePath, '.codiff', 'codiff.jsonc'),
@@ -585,8 +594,12 @@ test('codiff --share with Antigravity retries a missing model and persists its d
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.AGY_ARGS_FILE, JSON.stringify(args) + '\\n');
-process.stdin.resume();
+let input = '';
+process.stdin.setEncoding('utf8').on('data', chunk => { input += chunk; });
 process.stdin.on('end', () => {
+  if (!JSON.parse(input).message.content.includes(${JSON.stringify(privateMessage)})) {
+    throw new Error('Expected the linked conversation in the generation prompt');
+  }
   if (args.includes('--model')) {
     process.stderr.write('unknown model');
     process.exitCode = 1;
@@ -608,12 +621,13 @@ process.stdin.on('end', () => {
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const { stderr, stdout } = await execFileAsync(
     process.execPath,
-    [resolve('bin/codiff.js'), '--share', repositoryPath],
+    [resolve('bin/codiff.js'), '--share', '--agy-session', sessionId, repositoryPath],
     {
       encoding: 'utf8',
       env: {
         ...process.env,
         AGY_ARGS_FILE: agyArgsPath,
+        ANTIGRAVITY_APP_DATA_DIR: dataDir,
         CODIFF_AGY_PATH: fakeAgyPath,
         CODIFF_SHARE_SERVER_URL: origin,
         HOME: homePath,
@@ -635,6 +649,8 @@ process.stdin.on('end', () => {
   expect(agyArgs[agyArgs.indexOf('--effort') + 1]).toBe('xhigh');
   expect(stderr).toBe('');
   expect(stdout).toBe(`${origin}/w/agy-walkthrough\n`);
+  expect(body.snapshot.walkthrough).not.toHaveProperty('context');
+  expect(JSON.stringify(body)).not.toContain(privateMessage);
   expect(body.snapshot.walkthrough).toMatchObject({
     agent: 'agy',
     title: 'Example update',
