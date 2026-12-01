@@ -109,8 +109,17 @@ const getPullRequestSourceKey = (source) => {
 };
 
 /** @param {string} repositoryRoot @param {ReviewSource} [source] */
-const getSourceKey = (repositoryRoot, source = { type: 'working-tree' }) => {
-  if (source.type === 'range' || source.type === 'working-tree') {
+const getSourceKey = async (repositoryRoot, source = { type: 'working-tree' }) => {
+  if (source.type === 'range') {
+    const range = await resolveRangeRefs(
+      repositoryRoot,
+      source.base,
+      source.head,
+      source.symmetric,
+    ).catch(() => undefined);
+    return getResolvedSourceKey(source, range);
+  }
+  if (source.type === 'working-tree') {
     return getResolvedSourceKey(source);
   }
 
@@ -157,10 +166,12 @@ const getSourceKey = (repositoryRoot, source = { type: 'working-tree' }) => {
   return null;
 };
 
-/** @param {ReviewSource} source */
-const getResolvedSourceKey = (source) => {
+/** @param {ReviewSource} source @param {import('../core/types.ts').RepositoryState['resolvedRange']} [range] */
+const getResolvedSourceKey = (source, range) => {
   if (source.type === 'range') {
-    return `range:${JSON.stringify([source.base, source.head, source.symmetric])}`;
+    return range
+      ? `range:${JSON.stringify([source.base, source.head, source.symmetric, range.oldRef, range.newRef])}`
+      : null;
   }
   if (source.type === 'working-tree') {
     return 'working-tree';
@@ -181,7 +192,7 @@ const getResolvedSourceKey = (source) => {
 };
 
 /** @param {string} repositoryPath @param {Partial<CodiffLaunchOptions>} [launchOptions] */
-const getWindowIdentity = (repositoryPath, launchOptions = {}) => {
+const getWindowIdentity = async (repositoryPath, launchOptions = {}) => {
   if (launchOptions.planFile) {
     const planPath = getRealPath(launchOptions.planFile);
     const resultPath = launchOptions.planResultFile
@@ -204,7 +215,7 @@ const getWindowIdentity = (repositoryPath, launchOptions = {}) => {
       : null;
   const sourceKey = implicitWalkthroughHead
     ? `commit:${implicitWalkthroughHead}`
-    : getSourceKey(repositoryRoot, launchOptions.source);
+    : await getSourceKey(repositoryRoot, launchOptions.source);
   return sourceKey
     ? {
         key: `${repositoryRoot}\0${sourceKey}`,
@@ -218,10 +229,10 @@ const getWindowIdentity = (repositoryPath, launchOptions = {}) => {
 const getWindowIdentityForSource = (repositoryPath, source) =>
   getWindowIdentity(repositoryPath, { source });
 
-/** @param {{root: string; source: ReviewSource}} state */
+/** @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source' | 'resolvedRange'>} state */
 const getWindowIdentityForRepositoryState = (state) => {
   const repositoryRoot = getRealPath(state.root);
-  const sourceKey = getResolvedSourceKey(state.source);
+  const sourceKey = getResolvedSourceKey(state.source, state.resolvedRange);
   return sourceKey
     ? {
         key: `${repositoryRoot}\0${sourceKey}`,
@@ -236,13 +247,9 @@ const getWindowIdentityForRepositoryState = (state) => {
  * it came from, or to the commit when HEAD is detached.
  * @param {WindowIdentity | null} identity
  * @param {string | null} [branch] Branch captured when the review was read.
- * @param {import('../core/types.ts').RepositoryState['resolvedRange']} [range]
  */
-const getReviewHandoffKey = (identity, branch, range) => {
+const getReviewHandoffKey = (identity, branch) => {
   if (!identity) return undefined;
-  if (identity.sourceKey.startsWith('range:')) {
-    return range ? `${identity.key}\0${range.oldRef}..${range.newRef}` : undefined;
-  }
   if (
     identity.sourceKey !== 'working-tree' &&
     !identity.sourceKey.startsWith('branch-working-tree:')
@@ -286,23 +293,7 @@ const findMatchingWindowIdentity = (identity, existingIdentities) => {
   return null;
 };
 
-// A session-only launch reuses the window without loading a repository snapshot.
-/** @param {WindowIdentity | null} identity @param {ReviewSource} [source] */
-const getLaunchReviewHandoffKey = async (identity, source) => {
-  const range =
-    identity && source?.type === 'range'
-      ? await resolveRangeRefs(
-          identity.repositoryRoot,
-          source.base,
-          source.head,
-          source.symmetric,
-        ).catch(() => undefined)
-      : undefined;
-  return getReviewHandoffKey(identity, undefined, range);
-};
-
 module.exports = {
-  getLaunchReviewHandoffKey,
   findMatchingWindowIdentity,
   getReviewHandoffKey,
   getWindowIdentity,

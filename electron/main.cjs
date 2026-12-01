@@ -87,7 +87,6 @@ const {
 } = require('./window-title.cjs');
 const {
   findMatchingWindowIdentity,
-  getLaunchReviewHandoffKey,
   getReviewHandoffKey,
   getWindowIdentity,
   getWindowIdentityForRepositoryState,
@@ -311,12 +310,7 @@ const setInitialRepositoryState = (id, options, state) => {
   windowInitialRepositoryStates.set(id, state);
   if (options.agySessionId || options.walkthroughFile) {
     const key = state.then(
-      (review) =>
-        getReviewHandoffKey(
-          getWindowIdentityForRepositoryState(review),
-          review.branch,
-          review.resolvedRange,
-        ),
+      (review) => getReviewHandoffKey(getWindowIdentityForRepositoryState(review), review.branch),
       () => undefined,
     );
     windowHandoffKeys.set(id, {
@@ -1174,7 +1168,7 @@ ipcMain.on(
 const createWindow = (
   repositoryPath,
   launchOptions = { repositoryPathProvided: true, walkthrough: false },
-  identity = getWindowIdentity(repositoryPath, launchOptions),
+  identity = null,
   preloadedRepositoryState = undefined,
 ) => {
   const savedState = readWindowState();
@@ -1506,12 +1500,15 @@ const shareSnapshot = async (context, snapshot) => {
  * @param {CodiffLaunchOptions} [launchOptions]
  * @param {Promise<RepositoryState>} [preloadedRepositoryState]
  */
-const focusOrCreateWindow = (
+const focusOrCreateWindow = async (
   repositoryPath,
   launchOptions = { repositoryPathProvided: true, walkthrough: false },
   preloadedRepositoryState = undefined,
 ) => {
-  const identity = getWindowIdentity(repositoryPath, launchOptions);
+  const identity =
+    preloadedRepositoryState && launchOptions.source?.type === 'range'
+      ? getWindowIdentityForRepositoryState(await preloadedRepositoryState)
+      : await getWindowIdentity(repositoryPath, launchOptions);
   const matchedId = findMatchingWindowIdentity(identity, windowIdentities);
   const matchingWindow =
     matchedId == null
@@ -1551,7 +1548,7 @@ const focusOrCreateWindow = (
         if (launchOptions.agySessionId && next.agySessionId === launchOptions.agySessionId) {
           windowHandoffKeys.set(matchingWebContentsId, {
             ...windowHandoffKeys.get(matchingWebContentsId),
-            session: getLaunchReviewHandoffKey(identity, launchOptions.source),
+            session: Promise.resolve(getReviewHandoffKey(identity)),
           });
         }
         matchingWindow.webContents.send(

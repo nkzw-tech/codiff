@@ -56,7 +56,7 @@ test(
     const realPlanFile = await realpath(planFile);
 
     expect(
-      getWindowIdentity(directory.path, {
+      await getWindowIdentity(directory.path, {
         planFile,
         planResultFile: join(directory.path, 'result.json'),
       }),
@@ -78,7 +78,7 @@ test('desktop plan shares use the invoking repository identity for an external p
   await git(repo.path, ['config', 'user.email', 'reviewer@cloudflare.com']);
   const planFile = join(docs.path, 'plan.md');
   await writeFile(planFile, '# Plan');
-  const identity = getWindowIdentity(repo.path, { planFile })!;
+  const identity = (await getWindowIdentity(repo.path, { planFile }))!;
   expect(identity.planDirectory).toBe(await realpath(docs.path));
   expect(resolvePlanShareTarget(await readGitIdentity(identity.repositoryRoot))).toMatchObject({
     internal: true,
@@ -91,21 +91,28 @@ test('a range handoff matches the loaded review and distinguishes two-dot and th
   await initRepository(repo.path);
   await git(repo.path, ['commit', '--allow-empty', '-m', 'next']);
   const source = { base: 'HEAD~1', head: 'HEAD', symmetric: false, type: 'range' as const };
-  const loaded = getWindowIdentityForRepositoryState({ root: repo.path, source })!;
+  const { readRepositoryState } = require('../git-state.cjs') as typeof import('../git-state.cjs');
+  const loaded = getWindowIdentityForRepositoryState(await readRepositoryState(repo.path, source))!;
   const windows = new Map([[42, loaded]]);
-  expect(findMatchingWindowIdentity(getWindowIdentity(repo.path, { source }), windows)).toBe(42);
+  expect(findMatchingWindowIdentity(await getWindowIdentity(repo.path, { source }), windows)).toBe(
+    42,
+  );
   expect(
     findMatchingWindowIdentity(
-      getWindowIdentity(repo.path, { source: { ...source, symmetric: true } }),
+      await getWindowIdentity(repo.path, { source: { ...source, symmetric: true } }),
       windows,
     ),
+  ).toBeNull();
+  await git(repo.path, ['commit', '--allow-empty', '-m', 'advance the range']);
+  expect(
+    findMatchingWindowIdentity(await getWindowIdentity(repo.path, { source }), windows),
   ).toBeNull();
 });
 
 test.each([true, false])(
   'range handoffs follow the compared commits (symmetric=%s)',
   async (symmetric) => {
-    const { getLaunchReviewHandoffKey } =
+    const { getReviewHandoffKey } =
       require('../window-identity.cjs') as typeof import('../window-identity.cjs');
     const { getAgent, getReviewHandoffOptions } =
       require('../agent.cjs') as typeof import('../agent.cjs');
@@ -115,7 +122,7 @@ test.each([true, false])(
     await initRepository(repo.path);
     await git(repo.path, ['commit', '--allow-empty', '-m', 'second']);
     const source = { base: 'HEAD~1', head: 'HEAD', symmetric, type: 'range' as const };
-    const key = await getLaunchReviewHandoffKey(getWindowIdentity(repo.path, { source }), source);
+    const key = getReviewHandoffKey(await getWindowIdentity(repo.path, { source }));
     const keys = { file: Promise.resolve(key), session: Promise.resolve(key) };
     const options = {
       agySessionId: 'session',
@@ -146,7 +153,7 @@ test('working-tree handoffs follow a branch through edits and commits, and disti
   await using repo = await createTemporaryDirectory('codiff-working-tree-handoff-');
   await initRepository(repo.path);
   await git(repo.path, ['checkout', '-b', 'feature-a']);
-  const identity = getWindowIdentity(repo.path);
+  const identity = await getWindowIdentity(repo.path);
   const keys = { session: Promise.resolve(getReviewHandoffKey(identity)) };
   const options = { agySessionId: 'session-a', walkthrough: false, repositoryPathProvided: true };
   const state = { branch: 'feature-a', root: repo.path, source: { type: 'working-tree' as const } };
@@ -182,7 +189,9 @@ test('window identities match working-tree launches inside the same repository',
   const nestedPath = join(directory.path, 'src');
   await mkdir(nestedPath);
 
-  expect(getWindowIdentity(nestedPath)?.key).toBe(getWindowIdentity(directory.path)?.key);
+  expect((await getWindowIdentity(nestedPath))?.key).toBe(
+    (await getWindowIdentity(directory.path))?.key,
+  );
 });
 
 test('window identities resolve commit refs to the same commit sha', async () => {
@@ -192,18 +201,24 @@ test('window identities resolve commit refs to the same commit sha', async () =>
   const head = await git(directory.path, ['rev-parse', 'HEAD']);
 
   expect(
-    getWindowIdentity(directory.path, {
-      source: { ref: 'HEAD', type: 'commit' },
-    })?.sourceKey,
+    (
+      await getWindowIdentity(directory.path, {
+        source: { ref: 'HEAD', type: 'commit' },
+      })
+    )?.sourceKey,
   ).toBe(`commit:${head}`);
   expect(
-    getWindowIdentity(directory.path, {
-      source: { ref: head.slice(0, 8), type: 'commit' },
-    })?.key,
+    (
+      await getWindowIdentity(directory.path, {
+        source: { ref: head.slice(0, 8), type: 'commit' },
+      })
+    )?.key,
   ).toBe(
-    getWindowIdentity(directory.path, {
-      source: { ref: 'HEAD', type: 'commit' },
-    })?.key,
+    (
+      await getWindowIdentity(directory.path, {
+        source: { ref: 'HEAD', type: 'commit' },
+      })
+    )?.key,
   );
 });
 
@@ -243,20 +258,26 @@ test('implicit walkthrough identities use HEAD only when the working tree is cle
   await using directory = await createTemporaryDirectory('codiff-window-identity-');
   await initRepository(directory.path);
 
-  const headIdentity = getWindowIdentity(directory.path, {
+  const headIdentity = await getWindowIdentity(directory.path, {
     source: { ref: 'HEAD', type: 'commit' },
   });
-  expect(getWindowIdentity(directory.path, { walkthrough: true })?.key).toBe(headIdentity?.key);
+  expect((await getWindowIdentity(directory.path, { walkthrough: true }))?.key).toBe(
+    headIdentity?.key,
+  );
 
   await writeFile(join(directory.path, 'local.txt'), 'change\n');
-  expect(getWindowIdentity(directory.path, { walkthrough: true })?.sourceKey).toBe('working-tree');
+  expect((await getWindowIdentity(directory.path, { walkthrough: true }))?.sourceKey).toBe(
+    'working-tree',
+  );
 
   await rm(join(directory.path, 'local.txt'));
   expect(
-    getWindowIdentity(directory.path, {
-      walkthrough: true,
-      walkthroughFile: '/tmp/walkthrough.json',
-    })?.sourceKey,
+    (
+      await getWindowIdentity(directory.path, {
+        walkthrough: true,
+        walkthroughFile: '/tmp/walkthrough.json',
+      })
+    )?.sourceKey,
   ).toBe('working-tree');
 });
 
@@ -268,18 +289,22 @@ test('window identities distinguish branch history launches', async () => {
   const head = (await git(directory.path, ['rev-parse', 'HEAD'])).trim().toLowerCase();
 
   expect(
-    getWindowIdentity(directory.path, {
-      source: { ref: 'feature', type: 'branch' },
-    })?.sourceKey,
+    (
+      await getWindowIdentity(directory.path, {
+        source: { ref: 'feature', type: 'branch' },
+      })
+    )?.sourceKey,
   ).toBe(`branch-diff:feature:${head}:${head}`);
 
   await git(directory.path, ['commit', '--allow-empty', '-m', 'feature update']);
   const nextHead = (await git(directory.path, ['rev-parse', 'HEAD'])).trim().toLowerCase();
 
   expect(
-    getWindowIdentity(directory.path, {
-      source: { baseRef: head, headRef: nextHead, ref: 'feature', type: 'branch-diff' },
-    })?.sourceKey,
+    (
+      await getWindowIdentity(directory.path, {
+        source: { baseRef: head, headRef: nextHead, ref: 'feature', type: 'branch-diff' },
+      })
+    )?.sourceKey,
   ).toBe(`branch-diff:feature:${head}:${nextHead}`);
 });
 
@@ -288,30 +313,36 @@ test('window identities normalize GitHub pull request sources', async () => {
   await initRepository(directory.path);
 
   expect(
-    getWindowIdentity(directory.path, {
-      source: {
-        type: 'pull-request',
-        url: 'https://github.com/NKZW-Tech/Codiff/pull/8',
-      },
-    })?.sourceKey,
+    (
+      await getWindowIdentity(directory.path, {
+        source: {
+          type: 'pull-request',
+          url: 'https://github.com/NKZW-Tech/Codiff/pull/8',
+        },
+      })
+    )?.sourceKey,
   ).toBe('pull-request:nkzw-tech/codiff#8');
   expect(
-    getWindowIdentity(directory.path, {
-      source: {
-        number: 8,
-        owner: 'nkzw-tech',
-        repo: 'codiff',
-        type: 'pull-request',
-        url: 'https://github.com/nkzw-tech/codiff/pull/8',
-      },
-    })?.key,
+    (
+      await getWindowIdentity(directory.path, {
+        source: {
+          number: 8,
+          owner: 'nkzw-tech',
+          repo: 'codiff',
+          type: 'pull-request',
+          url: 'https://github.com/nkzw-tech/codiff/pull/8',
+        },
+      })
+    )?.key,
   ).toBe(
-    getWindowIdentity(directory.path, {
-      source: {
-        type: 'pull-request',
-        url: 'https://github.com/NKZW-Tech/Codiff/pull/8',
-      },
-    })?.key,
+    (
+      await getWindowIdentity(directory.path, {
+        source: {
+          type: 'pull-request',
+          url: 'https://github.com/NKZW-Tech/Codiff/pull/8',
+        },
+      })
+    )?.key,
   );
 });
 
@@ -320,20 +351,24 @@ test('window identities normalize pull request URLs copied from a review tab', a
   await initRepository(directory.path);
 
   expect(
-    getWindowIdentity(directory.path, {
-      source: {
-        type: 'pull-request',
-        url: 'https://github.com/NKZW-Tech/Codiff/pull/8/changes#r4821',
-      },
-    })?.sourceKey,
+    (
+      await getWindowIdentity(directory.path, {
+        source: {
+          type: 'pull-request',
+          url: 'https://github.com/NKZW-Tech/Codiff/pull/8/changes#r4821',
+        },
+      })
+    )?.sourceKey,
   ).toBe('pull-request:nkzw-tech/codiff#8');
   expect(
-    getWindowIdentity(directory.path, {
-      source: {
-        type: 'pull-request',
-        url: 'https://gitlab.example.com/group/subgroup/project/-/merge_requests/8/diffs',
-      },
-    })?.sourceKey,
+    (
+      await getWindowIdentity(directory.path, {
+        source: {
+          type: 'pull-request',
+          url: 'https://gitlab.example.com/group/subgroup/project/-/merge_requests/8/diffs',
+        },
+      })
+    )?.sourceKey,
   ).toBe('pull-request:gitlab:gitlab.example.com/group/subgroup/project#8');
 });
 
@@ -342,12 +377,14 @@ test('window identities normalize GitLab merge request sources', async () => {
   await initRepository(directory.path);
 
   expect(
-    getWindowIdentity(directory.path, {
-      source: {
-        type: 'pull-request',
-        url: 'https://gitlab.example.com/group/subgroup/project/-/merge_requests/8',
-      },
-    })?.sourceKey,
+    (
+      await getWindowIdentity(directory.path, {
+        source: {
+          type: 'pull-request',
+          url: 'https://gitlab.example.com/group/subgroup/project/-/merge_requests/8',
+        },
+      })
+    )?.sourceKey,
   ).toBe('pull-request:gitlab:gitlab.example.com/group/subgroup/project#8');
 });
 

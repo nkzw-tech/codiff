@@ -316,11 +316,7 @@ const getReviewHandoffOptions = async (agent, launchOptions, keys, state) => {
   if (!launchOptions) return undefined;
   const linkedSession = agent.id === 'agy' && launchOptions.agySessionId;
   if (!linkedSession && !launchOptions.walkthroughFile) return launchOptions;
-  const reviewKey = getReviewHandoffKey(
-    getWindowIdentityForRepositoryState(state),
-    state.branch,
-    state.resolvedRange,
-  );
+  const reviewKey = getReviewHandoffKey(getWindowIdentityForRepositoryState(state), state.branch);
   const options = { ...launchOptions };
   if (linkedSession && (!reviewKey || reviewKey !== (await keys?.session))) {
     delete options.agySessionId;
