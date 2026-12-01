@@ -122,7 +122,8 @@ test.each([true, false])(
     await initRepository(repo.path);
     await git(repo.path, ['commit', '--allow-empty', '-m', 'second']);
     const source = { base: 'HEAD~1', head: 'HEAD', symmetric, type: 'range' as const };
-    const key = getReviewHandoffKey(await getWindowIdentity(repo.path, { source }));
+    const identity = await getWindowIdentity(repo.path, { source });
+    const key = getReviewHandoffKey(identity);
     const keys = { file: Promise.resolve(key), session: Promise.resolve(key) };
     const options = {
       agySessionId: 'session',
@@ -130,8 +131,8 @@ test.each([true, false])(
       repositoryPathProvided: true,
       walkthrough: true,
     };
-    const original = await readRepositoryState(repo.path, source);
     await git(repo.path, ['commit', '--allow-empty', '-m', 'third']);
+    const original = await readRepositoryState(repo.path, identity?.range);
     const agent = getAgent('agy');
     expect(await getReviewHandoffOptions(agent, options, keys, original)).toEqual(options);
     const moved = await getReviewHandoffOptions(

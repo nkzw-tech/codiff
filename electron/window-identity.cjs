@@ -9,7 +9,7 @@ const { parseReviewUrl } = require('./review-source.cjs');
 /**
  * @typedef {import('../core/types.ts').ReviewSource} ReviewSource
  * @typedef {import('../core/types.ts').CodiffLaunchOptions} CodiffLaunchOptions
- * @typedef {{key: string; repositoryRoot: string; sourceKey: string; planDirectory?: string}} WindowIdentity
+ * @typedef {{key: string; repositoryRoot: string; sourceKey: string; planDirectory?: string; range?: Extract<ReviewSource, {type: 'range'}>}} WindowIdentity
  * @typedef {{number: number; owner: string; repo: string}} ParsedPullRequest
  */
 
@@ -109,11 +109,7 @@ const getPullRequestSourceKey = (source) => {
 };
 
 /** @param {string} repositoryRoot @param {ReviewSource} [source] */
-const getSourceKey = async (repositoryRoot, source = { type: 'working-tree' }) => {
-  if (source.type === 'range') {
-    const resolved = await resolveRangeRefs(repositoryRoot, source).catch(() => undefined);
-    return getResolvedSourceKey({ ...source, resolved });
-  }
+const getSourceKey = (repositoryRoot, source = { type: 'working-tree' }) => {
   if (source.type === 'working-tree') {
     return getResolvedSourceKey(source);
   }
@@ -186,7 +182,11 @@ const getResolvedSourceKey = (source) => {
   return null;
 };
 
-/** @param {string} repositoryPath @param {Partial<CodiffLaunchOptions>} [launchOptions] */
+/**
+ * @param {string} repositoryPath
+ * @param {Partial<CodiffLaunchOptions>} [launchOptions]
+ * @returns {Promise<WindowIdentity | null>}
+ */
 const getWindowIdentity = async (repositoryPath, launchOptions = {}) => {
   if (launchOptions.planFile) {
     const planPath = getRealPath(launchOptions.planFile);
@@ -201,6 +201,14 @@ const getWindowIdentity = async (repositoryPath, launchOptions = {}) => {
     };
   }
   const repositoryRoot = resolveRepositoryRoot(repositoryPath);
+  const source = launchOptions.source;
+  if (source?.type === 'range') {
+    const resolved = await resolveRangeRefs(repositoryRoot, source).catch(() => undefined);
+    if (!resolved) return null;
+    const range = { ...source, resolved };
+    const identity = getWindowIdentityForRepositoryState({ root: repositoryRoot, source: range });
+    return identity && { ...identity, range };
+  }
   const implicitWalkthroughHead =
     launchOptions.walkthrough &&
     !launchOptions.walkthroughFile &&
@@ -210,7 +218,7 @@ const getWindowIdentity = async (repositoryPath, launchOptions = {}) => {
       : null;
   const sourceKey = implicitWalkthroughHead
     ? `commit:${implicitWalkthroughHead}`
-    : await getSourceKey(repositoryRoot, launchOptions.source);
+    : getSourceKey(repositoryRoot, source);
   return sourceKey
     ? {
         key: `${repositoryRoot}\0${sourceKey}`,
@@ -224,7 +232,10 @@ const getWindowIdentity = async (repositoryPath, launchOptions = {}) => {
 const getWindowIdentityForSource = (repositoryPath, source) =>
   getWindowIdentity(repositoryPath, { source });
 
-/** @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source'>} state */
+/**
+ * @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source'>} state
+ * @returns {WindowIdentity | null}
+ */
 const getWindowIdentityForRepositoryState = (state) => {
   const repositoryRoot = getRealPath(state.root);
   const sourceKey = getResolvedSourceKey(state.source);

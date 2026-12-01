@@ -1470,6 +1470,8 @@ const shareSnapshot = async (context, snapshot) => {
   }
 };
 
+let firstRangeWindowReady = Promise.resolve();
+
 /**
  * @param {string} repositoryPath
  * @param {CodiffLaunchOptions} [launchOptions]
@@ -1480,10 +1482,28 @@ const focusOrCreateWindow = async (
   launchOptions = { repositoryPathProvided: true, walkthrough: false },
   preloadedRepositoryState = undefined,
 ) => {
+  if (launchOptions.source?.type === 'range' && !launchOptions.planFile) {
+    if (!openWindows.size) {
+      // Open the first window while Git reads the range. A second launch can match it once loaded.
+      const state =
+        preloadedRepositoryState ??
+        readInitialRepositoryStateWithConfig(repositoryPath, launchOptions);
+      const window = createWindow(repositoryPath, launchOptions, null, state);
+      firstRangeWindowReady = state.then(
+        () => {},
+        () => {},
+      );
+      return window;
+    }
+    await firstRangeWindowReady;
+  }
   const identity =
     preloadedRepositoryState && launchOptions.source?.type === 'range'
       ? getWindowIdentityForRepositoryState(await preloadedRepositoryState)
       : await getWindowIdentity(repositoryPath, launchOptions);
+  if (identity?.range) {
+    launchOptions = { ...launchOptions, source: identity.range };
+  }
   const matchedId = findMatchingWindowIdentity(identity, windowIdentities);
   const matchingWindow =
     matchedId == null
