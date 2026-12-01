@@ -50,7 +50,11 @@ const isReviewSource = (value: unknown): value is ReviewSource => {
     return (
       typeof value.base === 'string' &&
       typeof value.head === 'string' &&
-      typeof value.symmetric === 'boolean'
+      typeof value.symmetric === 'boolean' &&
+      (value.resolved === undefined ||
+        (isObject(value.resolved) &&
+          typeof value.resolved.oldRef === 'string' &&
+          typeof value.resolved.newRef === 'string'))
     );
   }
 

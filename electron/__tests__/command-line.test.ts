@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from 'vite-plus/test';
 import { getGitTestEnvironment } from '../../core/__tests__/helpers/git.ts';
@@ -75,6 +75,51 @@ const defaultLaunchOptions = {
 test('parses the apply-update launch flag', () => {
   expect(getCommandLineLaunchOptions(['codiff', '--apply-update']).applyUpdate).toBe(true);
   expect(getCommandLineLaunchOptions(['codiff', '/repo']).applyUpdate).toBeUndefined();
+});
+
+test('parses the Antigravity agent override and session id', () => {
+  expect(
+    readCommandLine([
+      'codiff',
+      '--agent',
+      'agy',
+      '--agy-session',
+      '1e807545-aa93-4558-bb39-4014af89e368',
+      '/repo',
+    ]),
+  ).toMatchObject({
+    launchOptions: {
+      agentBackend: 'agy',
+      agySessionId: '1e807545-aa93-4558-bb39-4014af89e368',
+      repositoryPathProvided: true,
+    },
+  });
+});
+
+test('captures the invoking Antigravity data directory for a second instance', () => {
+  using _env = createTemporaryEnvironment({
+    ANTIGRAVITY_APP_DATA_DIR: '/custom/profile',
+    CODIFF_AGY_PATH: 'env bin/agy',
+    CODIFF_AGY_SESSION_ID: '1e807545-aa93-4558-bb39-4014af89e368',
+  });
+  expect(getCommandLineLaunchOptions(process.argv)).toMatchObject({
+    agyDataDir: resolve('/custom/profile'),
+    agyExecutablePath: resolve('env bin/agy'),
+  });
+  expect(
+    getCommandLineLaunchOptions([
+      'codiff',
+      '--agy-session',
+      'id',
+      '--agy-data-dir',
+      'profile',
+      '--agy-executable-path',
+      '/bin/agy',
+    ]),
+  ).toMatchObject({
+    agyDataDir: resolve('profile'),
+    agyExecutablePath: resolve('/bin/agy'),
+  });
 });
 
 test('parses the OpenCode agent override', () => {

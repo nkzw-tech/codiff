@@ -222,7 +222,9 @@ export function useAppWalkthrough({
 
       setSidebarMode('walkthrough');
       setWalkthroughUnread(false);
-      if (narrativeWalkthrough || walkthroughError || walkthroughLoading || !state) {
+      const errorStillApplies =
+        walkthroughError && !walkthroughError.code && !walkthroughError.agentId;
+      if (narrativeWalkthrough || errorStillApplies || walkthroughLoading || !state) {
         return;
       }
       if (state.files.length === 0) {

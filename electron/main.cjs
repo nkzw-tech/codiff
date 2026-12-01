@@ -30,27 +30,39 @@ const {
 } = require('./git-state.cjs');
 const { attachExternalLinkHandling } = require('./external-links.cjs');
 const { listReviewRequests, readReviewProjects } = require('./git-state/review-requests.cjs');
+const { AGY_MODELS, DEFAULT_AGY_MODEL } = require('./agy.cjs');
+const { readAgyModels, resolveAgyCatalogWithDefault } = require('./agy-models.cjs');
 const { normalizeOpenAIModel } = require('./codex.cjs');
 const { readCodexModels } = require('./codex-models.cjs');
-const { createPiModelCatalogLoader, readPiModels } = require('./pi-models.cjs');
-const { normalizeClaudeModel } = require('./claude.cjs');
-const { normalizeOpenCodeModel, renderOpenCodeCommand } = require('./opencode.cjs');
+const { readPiModels } = require('./pi-models.cjs');
+const { createModelCatalog } = require('./model-discovery-command.cjs');
+const { renderOpenCodeCommand } = require('./opencode.cjs');
 const { createWalkthroughCommit } = require('./walkthrough-commit.cjs');
 const { readKeyboardLayout, watchKeyboardLayout } = require('./keyboard-layout.cjs');
 const { diagnoseWalkthroughMismatch } = require('./walkthrough-diagnosis.cjs');
 const { readCommitMessageReply } = require('./walkthrough-commit-message.cjs');
-const { normalizePiModel } = require('./pi.cjs');
-const { buildAgentModelMenu } = require('./agent-model-menu.cjs');
+const { PI_MODELS } = require('./pi.cjs');
 const {
+  buildAgentModelMenu,
+  buildAgentReasoningEffortMenuItem,
+  findAgentModelInfo,
+  resolveModelSelectionReasoningEffort,
+} = require('./agent-model-menu.cjs');
+const {
+  applyAgentLaunchOverride,
+  applyAgentPreference,
   detectInitialAgentBackend,
   getAgent,
+  getReviewHandoffOptions,
   listAgents,
   normalizeAgentBackend,
 } = require('./agent.cjs');
 const { buildInstallSkillMenuItem, listAgentSkills } = require('./agent-skills.cjs');
 const {
+  beginInitialAgentDetection,
   configToPreferences,
   createDefaultConfig,
+  finishInitialAgentDetection,
   getConfigPath,
   initConfig,
   migrateFromPreferences,
@@ -71,6 +83,7 @@ const {
 } = require('./window-title.cjs');
 const {
   findMatchingWindowIdentity,
+  getReviewHandoffKey,
   getWindowIdentity,
   getWindowIdentityForRepositoryState,
 } = require('./window-identity.cjs');
@@ -79,7 +92,7 @@ const {
   getCommandLineLaunchOptions,
   getCommandLineRepositoryPath,
   getInitialRepositoryPath,
-  getLaunchOptions,
+  takeLaunchOptions,
   getLaunchPath,
 } = require('./main/command-line.cjs');
 const { createSkillInstaller } = require('./main/agent-skill.cjs');
@@ -131,7 +144,8 @@ const { createWalkthroughProgressReporter } = require('./walkthrough-progress.cj
  * @typedef {import('../core/types.ts').CodiffLaunchOptions} CodiffLaunchOptions
  * @typedef {import('../core/types.ts').CodiffTheme} CodiffTheme
  * @typedef {import('../core/types.ts').ReviewSource} ReviewSource
- * @typedef {{key: string; repositoryRoot: string; sourceKey: string}} WindowIdentity
+ * @typedef {import('../core/types.ts').RepositoryState} RepositoryState
+ * @typedef {import('./window-identity.cjs').WindowIdentity} WindowIdentity
  * @typedef {{direction: string; name: string; owner: string; repo: string}} GitHubRemote
  * @typedef {{repositoryPath?: string; launchOptions?: CodiffLaunchOptions}} SingleInstanceAdditionalData
  * @typedef {{args: Array<string>; command: string}} EditorCommand
@@ -149,6 +163,9 @@ const windowRepositories = new Map();
 const windowLaunchOptions = new Map();
 /** @type {Map<number, Promise<RepositoryState>>} */
 const windowInitialRepositoryStates = new Map();
+/** @type {Map<number, import('./agent.cjs').ReviewHandoffKeys>} */
+const windowHandoffKeys = new Map();
+
 /** @type {Map<number, symbol>} */
 const windowRepositoryRequests = new Map();
 /** @type {Map<number, number>} */
@@ -166,15 +183,16 @@ const openWindows = new Set();
 const pendingCommentsClipboardController = createPendingCommentsClipboardController({ clipboard });
 /** @type {CodiffConfig} */
 let config = createDefaultConfig();
+/** @type {Promise<void> | undefined} */
+let initialAgentDetection;
+/** @type {Map<string, ReturnType<typeof createAgyCatalog>>} */
+const agyCatalogs = new Map();
+const modelDiscoveryAbort = new AbortController();
+let initialModelDiscoveryScheduled = false;
 /** @type {ReadonlyArray<import('./codex-models.cjs').CodexModel> | undefined} */
 let codexModels;
 /** @type {Promise<void> | undefined} */
 let codexModelDiscovery;
-const codexModelDiscoveryAbort = new AbortController();
-/** @type {ReadonlyArray<{id: string; label: string}> | undefined} */
-let piModels;
-const piModelDiscoveryAbort = new AbortController();
-
 /**
  * @type {Map<string, ReturnType<typeof createSkillInstaller>>}
  */
@@ -204,7 +222,12 @@ const refreshInstalledAgentFiles = () => {
   }
 };
 
-const getActiveAgent = () => getAgent(config.settings.agentBackend);
+const getActiveAgent = () => {
+  const focusedWindow = BrowserWindow.getFocusedWindow();
+  return focusedWindow && !focusedWindow.isDestroyed()
+    ? resolveWindowAgent(focusedWindow.webContents.id)
+    : getAgent(config.settings.agentBackend);
+};
 
 /** @param {string} repositoryPath @param {ReviewSource} [source] */
 const readRepositoryStateWithConfig = (repositoryPath, source) =>
@@ -222,15 +245,22 @@ const readInitialRepositoryStateWithConfig = (repositoryPath, launchOptions) =>
 
 /** @param {number} webContentsId */
 const resolveWindowAgent = (webContentsId) => {
-  const override = windowLaunchOptions.get(webContentsId)?.agentBackend;
+  const launchOptions = windowLaunchOptions.get(webContentsId);
   return getAgent(
-    override === 'codex' || override === 'claude' || override === 'opencode' || override === 'pi'
-      ? override
-      : config.settings.agentBackend,
+    launchOptions?.agentBackend ?? config.settings.agentBackend,
+    launchOptions?.agyExecutablePath,
   );
 };
 
-/** @param {'codex' | 'claude' | 'opencode' | 'pi'} agentId */
+/** @param {number} webContentsId */
+const resolveRequestAgent = async (webContentsId) => {
+  if (!windowLaunchOptions.get(webContentsId)?.agentBackend) {
+    await initialAgentDetection;
+  }
+  return resolveWindowAgent(webContentsId);
+};
+
+/** @param {import('../core/config/types.ts').CodiffAgentBackend} agentId */
 const skillInstallerFor = (agentId) => skillInstallers.get(agentId);
 const { getTerminalHelperStatus, installTerminalHelper } = createTerminalHelper({
   app,
@@ -249,16 +279,44 @@ const openConfigFile = async () => {
 };
 
 /** @param {number} webContentsId */
-const getWindowRepositoryRoot = (webContentsId) =>
-  windowIdentities.get(webContentsId)?.repositoryRoot ||
-  windowRepositories.get(webContentsId) ||
-  getLaunchPath();
+const getWindowRepositoryRoot = (webContentsId) => {
+  const identity = windowIdentities.get(webContentsId);
+  // Relative file actions in a plan window are scoped to the document's directory.
+  return (
+    identity?.planDirectory ||
+    identity?.repositoryRoot ||
+    windowRepositories.get(webContentsId) ||
+    getLaunchPath()
+  );
+};
 
 /** @param {number} webContentsId */
 const getMarkdownDocumentContext = (webContentsId) => ({
   planFile: windowLaunchOptions.get(webContentsId)?.planFile,
   repositoryRoot: getWindowRepositoryRoot(webContentsId),
 });
+
+/** @param {CodiffLaunchOptions} options */
+const hasSessionHandoff = (options) =>
+  options.walkthroughContext || listAgents().some((agent) => options[agent.sessionLaunchOptionKey]);
+
+/** @param {number} id @param {CodiffLaunchOptions} options @param {Promise<RepositoryState>} state */
+const setInitialRepositoryState = (id, options, state) => {
+  windowInitialRepositoryStates.set(id, state);
+  const hasSession = hasSessionHandoff(options);
+  if (hasSession || options.walkthroughFile) {
+    const key = state.then(
+      (review) => getReviewHandoffKey(getWindowIdentityForRepositoryState(review), review.branch),
+      () => undefined,
+    );
+    windowHandoffKeys.set(id, {
+      file: options.walkthroughFile ? key : undefined,
+      session: hasSession ? key : undefined,
+    });
+  } else {
+    windowHandoffKeys.delete(id);
+  }
+};
 
 /** @param {number} webContentsId @param {RepositoryState} state */
 const storeResolvedRepositoryState = (webContentsId, state) => {
@@ -369,41 +427,43 @@ const writePlanResult = (webContentsId, status, review) => {
   }
 };
 
+/** @param {number} webContentsId */
+const getWindowConfig = (webContentsId) => ({
+  ...config,
+  settings: { ...config.settings, agentBackend: resolveWindowAgent(webContentsId).id },
+});
+
 const sendConfigChanged = () => {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      window.webContents.send('codiff:configChanged', config);
+      window.webContents.send('codiff:configChanged', getWindowConfig(window.webContents.id));
     }
   }
+};
+
+/** @param {CodiffConfig['settings']} current @param {Partial<CodiffConfig['settings']>} [changes] */
+const normalizeSettings = (current, changes = {}) => {
+  const settings = { ...current, ...changes };
+  for (const { modelSettingKey, normalizeModel } of listAgents()) {
+    settings[modelSettingKey] = normalizeModel(
+      changes[modelSettingKey] ?? current[modelSettingKey],
+    );
+  }
+  settings.agentBackend = normalizeAgentBackend(changes.agentBackend ?? current.agentBackend);
+  const effort = changes.agyReasoningEffort ?? current.agyReasoningEffort;
+  settings.agyReasoningEffort = typeof effort === 'string' ? effort.trim() : '';
+  settings.codeFontFamily = normalizeCodeFontFamily(
+    changes.codeFontFamily ?? current.codeFontFamily,
+  );
+  settings.codeFontSize = normalizeCodeFontSize(changes.codeFontSize ?? current.codeFontSize);
+  return settings;
 };
 
 /** @param {Partial<CodiffConfig>} nextConfig */
 const updateConfig = (nextConfig) => {
   config = {
     keymap: { ...config.keymap, ...nextConfig.keymap },
-    settings: {
-      ...config.settings,
-      ...nextConfig.settings,
-      agentBackend: normalizeAgentBackend(
-        nextConfig.settings?.agentBackend ?? config.settings.agentBackend,
-      ),
-      claudeModel: normalizeClaudeModel(
-        nextConfig.settings?.claudeModel ?? config.settings.claudeModel,
-      ),
-      codeFontFamily: normalizeCodeFontFamily(
-        nextConfig.settings?.codeFontFamily ?? config.settings.codeFontFamily,
-      ),
-      codeFontSize: normalizeCodeFontSize(
-        nextConfig.settings?.codeFontSize ?? config.settings.codeFontSize,
-      ),
-      openAIModel: normalizeOpenAIModel(
-        nextConfig.settings?.openAIModel ?? config.settings.openAIModel,
-      ),
-      opencodeModel: normalizeOpenCodeModel(
-        nextConfig.settings?.opencodeModel ?? config.settings.opencodeModel,
-      ),
-      piModel: normalizePiModel(nextConfig.settings?.piModel ?? config.settings.piModel),
-    },
+    settings: normalizeSettings(config.settings, nextConfig.settings),
   };
   nativeTheme.themeSource = config.settings.theme;
   writeConfig(config);
@@ -412,17 +472,66 @@ const updateConfig = (nextConfig) => {
   Menu.setApplicationMenu(buildApplicationMenu());
 };
 
-/** @param {'codex' | 'claude' | 'opencode' | 'pi'} backend */
+const ensureActiveAgentModelsLoaded = () => {
+  const agent = getActiveAgent();
+  if (agent.id === 'agy') void getAgyCatalog(agent.agyExecutablePath).load();
+  if (agent.id === 'codex') void loadCodexModels();
+  if (agent.id === 'pi') void piCatalog.load();
+};
+
+const refreshActiveAgentMenu = () => {
+  Menu.setApplicationMenu(buildApplicationMenu());
+  if (initialModelDiscoveryScheduled) {
+    ensureActiveAgentModelsLoaded();
+  }
+};
+
+/**
+ * @param {import('../core/config/types.ts').CodiffAgentBackend} previous
+ * @param {import('../core/config/types.ts').CodiffAgentBackend} next
+ * @param {number} [clearOverrideId]
+ */
+const updateWindowAgentPreferences = (previous, next, clearOverrideId) => {
+  for (const [id, launchOptions] of windowLaunchOptions) {
+    windowLaunchOptions.set(
+      id,
+      applyAgentPreference(launchOptions, previous, next, id === clearOverrideId),
+    );
+  }
+};
+
+/** @param {import('../core/config/types.ts').CodiffAgentBackend} backend */
 const selectAgentBackend = (backend) => {
+  // An explicit selection wins even if the user picks the provisional default.
+  const wasDetecting = Boolean(initialAgentDetection);
+  initialAgentDetection = undefined;
   const agentBackend = normalizeAgentBackend(backend);
-  if (config.settings.agentBackend === agentBackend) {
+  const id = BrowserWindow.getFocusedWindow()?.webContents.id;
+  const clearedWindowOverride = id != null && windowLaunchOptions.get(id)?.agentBackend;
+  updateWindowAgentPreferences(config.settings.agentBackend, agentBackend, id);
+
+  if (wasDetecting || config.settings.agentBackend !== agentBackend) {
+    updateConfig({ settings: { ...config.settings, agentBackend } });
+    if (wasDetecting) finishInitialAgentDetection();
+  } else if (clearedWindowOverride) {
+    sendConfigChanged();
+    Menu.setApplicationMenu(buildApplicationMenu());
+  } else {
     return;
   }
 
-  updateConfig({ settings: { ...config.settings, agentBackend } });
-  if (agentBackend === 'codex') void loadCodexModels();
-  if (agentBackend === 'pi') void loadPiModels();
+  ensureActiveAgentModelsLoaded();
 };
+
+/** @param {import('./agent.cjs').Agent} agent */
+const getDiscoveredModelsForAgent = (agent) =>
+  agent.id === 'codex'
+    ? codexModels
+    : agent.id === 'agy'
+      ? resolveAgyCatalogWithDefault(getAgyCatalog(agent.agyExecutablePath).models)
+      : agent.id === 'pi'
+        ? piCatalog.models
+        : undefined;
 
 /** @param {import('./agent.cjs').Agent} agent @param {string} model */
 const selectAgentModel = (agent, model) => {
@@ -431,34 +540,64 @@ const selectAgentModel = (agent, model) => {
     return;
   }
 
-  const modelInfo =
-    agent.id === 'codex' ? codexModels?.find((item) => item.id === normalized) : undefined;
-  const effort = config.settings.openAIReasoningEffort;
+  const effortSettingKey = agent.reasoningEffortSettingKey;
+  const discoveredModels = getDiscoveredModelsForAgent(agent);
+  const modelInfo = findAgentModelInfo(agent, discoveredModels, normalized);
+  const nextEffort = effortSettingKey
+    ? resolveModelSelectionReasoningEffort({
+        modelInfo,
+        selectedEffort: config.settings[effortSettingKey],
+      })
+    : undefined;
   updateConfig({
     settings: {
       ...config.settings,
       [agent.modelSettingKey]: normalized,
-      ...(modelInfo && effort && !modelInfo.reasoningEfforts.includes(effort)
-        ? { openAIReasoningEffort: '' }
+      ...(effortSettingKey && nextEffort !== config.settings[effortSettingKey]
+        ? { [effortSettingKey]: nextEffort }
         : {}),
     },
   });
 };
 
 /** @param {import('./agent.cjs').Agent} agent */
-const getAgentOptions = (agent) => ({
-  fallbackModel: agent.fallbackModel,
-  model: config.settings[agent.modelSettingKey],
-  ...(agent.id === 'codex'
-    ? { reasoningEffort: config.settings.openAIReasoningEffort || undefined }
-    : {}),
-  /** @param {string} fallbackModel @param {string} originalModel */
-  onModelFallback: async (fallbackModel, originalModel) => {
-    if (config.settings[agent.modelSettingKey] === originalModel) {
-      updateConfig({ settings: { ...config.settings, [agent.modelSettingKey]: fallbackModel } });
+const getAgentOptions = (agent) => {
+  const effortKey = agent.reasoningEffortSettingKey;
+  const model = config.settings[agent.modelSettingKey];
+  let reasoningEffort = effortKey ? config.settings[effortKey] : undefined;
+  if (agent.id === 'agy' && model === DEFAULT_AGY_MODEL && config.settings.agyReasoningEffort) {
+    const modelInfo = findAgentModelInfo(agent, getDiscoveredModelsForAgent(agent), model);
+    reasoningEffort = resolveModelSelectionReasoningEffort({
+      modelInfo,
+      selectedEffort: config.settings.agyReasoningEffort,
+    });
+    if (!reasoningEffort && !agent.agyExecutablePath) {
+      updateConfig({ settings: { ...config.settings, agyReasoningEffort: '' } });
     }
-  },
-});
+  }
+  const originalEffort = effortKey ? config.settings[effortKey] : undefined;
+  return {
+    fallbackModel: agent.fallbackModel,
+    model,
+    reasoningEffort: reasoningEffort || undefined,
+    /** @param {string} fallbackModel @param {string} originalModel @param {string} [fallbackEffort] */
+    onModelFallback: async (fallbackModel, originalModel, fallbackEffort) => {
+      if (
+        !agent.agyExecutablePath &&
+        config.settings[agent.modelSettingKey] === originalModel &&
+        (!effortKey || config.settings[effortKey] === originalEffort)
+      ) {
+        updateConfig({
+          settings: {
+            ...config.settings,
+            [agent.modelSettingKey]: fallbackModel,
+            ...(effortKey && fallbackEffort !== undefined ? { [effortKey]: fallbackEffort } : {}),
+          },
+        });
+      }
+    },
+  };
+};
 
 /** @param {CodiffTheme} theme */
 const updateTheme = (theme) => {
@@ -579,35 +718,69 @@ const openRepositoryFolder = async (browserWindow) => {
 };
 
 /** @returns {Array<import('electron').MenuItemConstructorOptions>} */
-const buildAgentSubmenu = () =>
-  listAgents().map((agent) => ({
-    checked: config.settings.agentBackend === agent.id,
+const buildAgentSubmenu = () => {
+  const activeAgentId = getActiveAgent().id;
+  return listAgents().map((agent) => ({
+    checked: activeAgentId === agent.id,
     click: () => selectAgentBackend(agent.id),
     label: agent.label,
     type: 'radio',
   }));
+};
 
 /** @returns {Array<import('electron').MenuItemConstructorOptions>} */
 const buildModelSubmenu = () => {
   const agent = getActiveAgent();
   const selectedModel = config.settings[agent.modelSettingKey];
-  const models = agent.id === 'codex' ? codexModels : agent.id === 'pi' ? piModels : undefined;
+  const models = getDiscoveredModelsForAgent(agent);
+  const catalog =
+    agent.id === 'agy'
+      ? getAgyCatalog(agent.agyExecutablePath)
+      : agent.id === 'pi'
+        ? piCatalog
+        : undefined;
+  const onRetryModelDiscovery =
+    catalog && (models?.length ?? 0) <= agent.models.length
+      ? () => void catalog.load({ retry: true })
+      : undefined;
   return buildAgentModelMenu({
     agent,
     models,
-    onRetryPiModelDiscovery:
-      agent.id === 'pi' && (piModels?.length ?? 0) <= agent.models.length
-        ? () => void loadPiModels()
-        : undefined,
+    modelDiscoveryDiagnostic: agent.id === 'agy' ? catalog?.diagnostic : undefined,
+    onRetryModelDiscovery,
     onSelectModel: (model) => selectAgentModel(agent, model),
     selectedModel,
   });
 };
 
+const refreshModelMenu = () => {
+  if (!modelDiscoveryAbort.signal.aborted) Menu.setApplicationMenu(buildApplicationMenu());
+};
+
+/** @param {string} executablePath */
+const createAgyCatalog = (executablePath) =>
+  createModelCatalog({
+    name: 'Antigravity',
+    defaults: AGY_MODELS,
+    onChange: refreshModelMenu,
+    readModels: () =>
+      readAgyModels({ agyExecutablePath: executablePath, signal: modelDiscoveryAbort.signal }),
+  });
+
+/** @param {string} [executablePath] */
+const getAgyCatalog = (executablePath = '') => {
+  let catalog = agyCatalogs.get(executablePath);
+  if (!catalog) {
+    catalog = createAgyCatalog(executablePath);
+    agyCatalogs.set(executablePath, catalog);
+  }
+  return catalog;
+};
+
 const loadCodexModels = () => {
-  codexModelDiscovery ??= readCodexModels({ signal: codexModelDiscoveryAbort.signal })
+  codexModelDiscovery ??= readCodexModels({ signal: modelDiscoveryAbort.signal })
     .then((models) => {
-      if (models.length && !codexModelDiscoveryAbort.signal.aborted) {
+      if (models.length && !modelDiscoveryAbort.signal.aborted) {
         codexModels = models;
         Menu.setApplicationMenu(buildApplicationMenu());
       }
@@ -618,28 +791,29 @@ const loadCodexModels = () => {
   return codexModelDiscovery;
 };
 
-const loadPiModels = createPiModelCatalogLoader({
-  readModels: () => readPiModels({ signal: piModelDiscoveryAbort.signal }),
-  onModels: (models) => {
-    if (!piModelDiscoveryAbort.signal.aborted) {
-      piModels = models.length ? models : undefined;
-      Menu.setApplicationMenu(buildApplicationMenu());
-    }
-  },
+const piCatalog = createModelCatalog({
+  name: 'Pi',
+  defaults: PI_MODELS,
+  onChange: refreshModelMenu,
+  readModels: () => readPiModels({ signal: modelDiscoveryAbort.signal }),
 });
 
-/** @returns {Array<import('electron').MenuItemConstructorOptions>} */
-const buildReasoningEffortSubmenu = () => {
-  const selected = config.settings.openAIReasoningEffort;
-  const model = codexModels?.find((item) => item.id === config.settings.openAIModel);
-  const advertised = model ? model.reasoningEfforts : ['low', 'medium', 'high'];
-  const efforts = [...new Set(['', ...advertised, ...(selected ? [selected] : [])])];
-  return efforts.map((effort) => ({
-    checked: selected === effort,
-    click: () => updateConfig({ settings: { ...config.settings, openAIReasoningEffort: effort } }),
-    label: !effort ? 'Default' : advertised.includes(effort) ? effort : `Custom: ${effort}`,
-    type: 'radio',
-  }));
+/** @returns {import('electron').MenuItemConstructorOptions | null} */
+const getReasoningEffortMenuItem = () => {
+  const agent = getActiveAgent();
+  const effortSettingKey = agent.reasoningEffortSettingKey;
+  if (!effortSettingKey) {
+    return null;
+  }
+
+  return buildAgentReasoningEffortMenuItem({
+    agent,
+    models: getDiscoveredModelsForAgent(agent),
+    onSelectEffort: (effort) =>
+      updateConfig({ settings: { ...config.settings, [effortSettingKey]: effort } }),
+    selectedEffort: config.settings[effortSettingKey],
+    selectedModel: config.settings[agent.modelSettingKey],
+  });
 };
 
 const getInstallSkillMenuItem = () =>
@@ -659,8 +833,9 @@ const requestOpenReviewSource = (browserWindow, kind) => {
   }
 };
 /** @returns {import('electron').Menu} */
-const buildApplicationMenu = () =>
-  Menu.buildFromTemplate(
+const buildApplicationMenu = () => {
+  const reasoningEffortMenuItem = getReasoningEffortMenuItem();
+  return Menu.buildFromTemplate(
     /** @type {Array<import('electron').MenuItemConstructorOptions>} */ ([
       ...(process.platform === 'darwin'
         ? [
@@ -699,9 +874,7 @@ const buildApplicationMenu = () =>
                   label: 'Model',
                   submenu: buildModelSubmenu(),
                 },
-                ...(getActiveAgent().id === 'codex'
-                  ? [{ label: 'Reasoning Effort', submenu: buildReasoningEffortSubmenu() }]
-                  : []),
+                ...(reasoningEffortMenuItem ? [reasoningEffortMenuItem] : []),
                 { type: 'separator' },
                 {
                   click: () => {
@@ -742,9 +915,7 @@ const buildApplicationMenu = () =>
                   label: 'Model',
                   submenu: buildModelSubmenu(),
                 },
-                ...(getActiveAgent().id === 'codex'
-                  ? [{ label: 'Reasoning Effort', submenu: buildReasoningEffortSubmenu() }]
-                  : []),
+                ...(reasoningEffortMenuItem ? [reasoningEffortMenuItem] : []),
                 { type: 'separator' },
                 {
                   click: () => {
@@ -951,6 +1122,7 @@ const buildApplicationMenu = () =>
       },
     ]),
   );
+};
 
 let copyingPendingCommentsBeforeQuit = false;
 let quitting = false;
@@ -971,7 +1143,7 @@ ipcMain.on(
 const createWindow = (
   repositoryPath,
   launchOptions = { repositoryPathProvided: true, walkthrough: false },
-  identity = getWindowIdentity(repositoryPath, launchOptions),
+  identity = null,
   preloadedRepositoryState = undefined,
 ) => {
   const savedState = readWindowState();
@@ -1045,10 +1217,10 @@ const createWindow = (
   });
   initialRepositoryState?.catch(() => {});
   if (initialRepositoryState) {
-    windowInitialRepositoryStates.set(webContentsId, initialRepositoryState);
+    setInitialRepositoryState(webContentsId, launchOptions, initialRepositoryState);
   }
   if (
-    !launchOptions.planFile &&
+    initialRepositoryState &&
     (!launchOptions.source ||
       launchOptions.source.type === 'branch' ||
       launchOptions.source.type === 'branch-working-tree')
@@ -1068,7 +1240,10 @@ const createWindow = (
   window.on('enter-full-screen', () => {
     window.webContents.send('codiff:windowFullScreenChanged', true);
   });
-  window.on('focus', () => repositoryWatcherCoordinator.focus(webContentsId));
+  window.on('focus', () => {
+    repositoryWatcherCoordinator.focus(webContentsId);
+    refreshActiveAgentMenu();
+  });
   window.on('hide', () => repositoryWatcherCoordinator.visibilityChanged(webContentsId));
   window.on('leave-full-screen', () => {
     window.webContents.send('codiff:windowFullScreenChanged', false);
@@ -1153,6 +1328,10 @@ const createWindow = (
     windowRepositories.delete(webContentsId);
     windowRepositoryRequests.delete(webContentsId);
     windowLaunchOptions.delete(webContentsId);
+    windowHandoffKeys.delete(webContentsId);
+    if (!quitting) {
+      Menu.setApplicationMenu(buildApplicationMenu());
+    }
   });
   window.webContents.on('render-process-gone', () => {
     definitionSearchCoordinator.cancel(webContentsId);
@@ -1291,25 +1470,48 @@ const shareSnapshot = async (context, snapshot) => {
   }
 };
 
+let firstRangeWindowReady = Promise.resolve();
+
 /**
  * @param {string} repositoryPath
  * @param {CodiffLaunchOptions} [launchOptions]
+ * @param {Promise<RepositoryState>} [preloadedRepositoryState]
  */
-const focusOrCreateWindow = (
+const focusOrCreateWindow = async (
   repositoryPath,
   launchOptions = { repositoryPathProvided: true, walkthrough: false },
   preloadedRepositoryState = undefined,
 ) => {
-  const identity = getWindowIdentity(repositoryPath, launchOptions);
-  const matchingWebContentsId = findMatchingWindowIdentity(identity, windowIdentities);
+  if (launchOptions.source?.type === 'range' && !launchOptions.planFile) {
+    if (!openWindows.size) {
+      // Open the first window while Git reads the range. A second launch can match it once loaded.
+      const state =
+        preloadedRepositoryState ??
+        readInitialRepositoryStateWithConfig(repositoryPath, launchOptions);
+      const window = createWindow(repositoryPath, launchOptions, null, state);
+      firstRangeWindowReady = state.then(
+        () => {},
+        () => {},
+      );
+      return window;
+    }
+    await firstRangeWindowReady;
+  }
+  const identity =
+    preloadedRepositoryState && launchOptions.source?.type === 'range'
+      ? getWindowIdentityForRepositoryState(await preloadedRepositoryState)
+      : await getWindowIdentity(repositoryPath, launchOptions);
+  if (identity?.range) {
+    launchOptions = { ...launchOptions, source: identity.range };
+  }
+  const matchedId = findMatchingWindowIdentity(identity, windowIdentities);
   const matchingWindow =
-    matchingWebContentsId == null
+    matchedId == null
       ? null
-      : BrowserWindow.getAllWindows().find(
-          (window) => window.webContents.id === matchingWebContentsId,
-        );
+      : BrowserWindow.getAllWindows().find((window) => window.webContents.id === matchedId);
 
   if (matchingWindow) {
+    const matchingWebContentsId = matchingWindow.webContents.id;
     if (launchOptions.planFile || launchOptions.walkthrough || launchOptions.walkthroughFile) {
       walkthroughLaunchController.clear(matchingWebContentsId);
       windowRepositories.set(matchingWebContentsId, identity?.repositoryRoot || repositoryPath);
@@ -1319,8 +1521,9 @@ const focusOrCreateWindow = (
         readyPlanWindows.delete(matchingWebContentsId);
         windowInitialRepositoryStates.delete(matchingWebContentsId);
       } else {
-        windowInitialRepositoryStates.set(
+        setInitialRepositoryState(
           matchingWebContentsId,
+          launchOptions,
           preloadedRepositoryState ||
             readInitialRepositoryStateWithConfig(repositoryPath, launchOptions),
         );
@@ -1328,7 +1531,28 @@ const focusOrCreateWindow = (
       if (identity) {
         windowIdentities.set(matchingWebContentsId, identity);
       }
+      if (matchingWindow.isFocused()) {
+        refreshActiveAgentMenu();
+      }
       matchingWindow.reload();
+    } else {
+      const current = windowLaunchOptions.get(matchingWebContentsId) ?? launchOptions;
+      const next = applyAgentLaunchOverride(current, launchOptions, config.settings.agentBackend);
+      if (next !== current) {
+        windowLaunchOptions.set(matchingWebContentsId, next);
+        const sessionKey = resolveWindowAgent(matchingWebContentsId).sessionLaunchOptionKey;
+        if (launchOptions[sessionKey] || launchOptions.walkthroughContext) {
+          windowHandoffKeys.set(matchingWebContentsId, {
+            ...windowHandoffKeys.get(matchingWebContentsId),
+            session: Promise.resolve(getReviewHandoffKey(identity)),
+          });
+        }
+        matchingWindow.webContents.send(
+          'codiff:configChanged',
+          getWindowConfig(matchingWebContentsId),
+        );
+        if (matchingWindow.isFocused()) refreshActiveAgentMenu();
+      }
     }
     focusWindow(matchingWindow);
     return matchingWindow;
@@ -1418,47 +1642,40 @@ const checkForUpdatesFromMenu = async () => {
   }
 };
 
+const initialLaunchOptions = squirrelStartup ? undefined : takeLaunchOptions();
 const lock =
-  !squirrelStartup &&
+  initialLaunchOptions &&
   app.requestSingleInstanceLock({
-    launchOptions: getLaunchOptions(),
+    launchOptions: initialLaunchOptions,
     repositoryPath: getLaunchPath(),
   });
 
-if (squirrelStartup || !lock) {
+if (!initialLaunchOptions || !lock) {
   app.quit();
 } else {
   app.setName('Codiff');
 
-  app.on('second-instance', (event, commandLine, workingDirectory, additionalData) => {
-    const data = /** @type {SingleInstanceAdditionalData} */ (additionalData || {});
-    const launchOptions =
-      data.launchOptions || getCommandLineLaunchOptions(commandLine, workingDirectory);
-    const launchPath = resolve(
-      data.repositoryPath || getCommandLineRepositoryPath(commandLine) || workingDirectory,
-    );
-    void walkthroughLaunchController.open(
-      getInitialRepositoryPath(launchPath, launchOptions, config.settings.lastRepositoryPath),
-      launchOptions,
-    );
-    if (launchOptions.applyUpdate) {
-      void updater?.applyLatest().catch(() => {});
-    }
-  });
-
-  app.on('ready', () => {
+  const startup = app.whenReady().then(() => {
     migrateFromPreferences(app.getPath('userData'), normalizeOpenAIModel);
-    const shouldDetectInitialAgent = !existsSync(getConfigPath());
     config = readConfig();
-    config.settings.openAIModel = normalizeOpenAIModel(config.settings.openAIModel);
-    config.settings.opencodeModel = normalizeOpenCodeModel(config.settings.opencodeModel);
-    config.settings.claudeModel = normalizeClaudeModel(config.settings.claudeModel);
-    config.settings.piModel = normalizePiModel(config.settings.piModel);
-    config.settings.agentBackend = shouldDetectInitialAgent
-      ? detectInitialAgentBackend()
-      : normalizeAgentBackend(config.settings.agentBackend);
-    if (shouldDetectInitialAgent) {
-      writeConfig(config);
+    config.settings = normalizeSettings(config.settings);
+    if (beginInitialAgentDetection(config)) {
+      // Agent-dependent requests can wait for a login-shell lookup. Opening the diff can proceed.
+      initialAgentDetection = detectInitialAgentBackend(
+        undefined,
+        initialLaunchOptions.agyExecutablePath,
+      )
+        .then((agentBackend) => {
+          if (!initialAgentDetection || quitting) return;
+          const latest = readConfig();
+          if (latest.settings.agentBackend === config.settings.agentBackend) {
+            updateConfig({ ...latest, settings: { ...latest.settings, agentBackend } });
+          }
+          finishInitialAgentDetection();
+          initialAgentDetection = undefined;
+          if (initialModelDiscoveryScheduled) ensureActiveAgentModelsLoaded();
+        })
+        .catch((error) => console.warn('Initial agent detection failed.', error));
     }
     refreshInstalledAgentFiles();
     nativeTheme.themeSource = config.settings.theme;
@@ -1476,7 +1693,7 @@ if (squirrelStartup || !lock) {
     setTimeout(runScheduledUpdateCheck, INITIAL_UPDATE_CHECK_DELAY_MS);
     setInterval(runScheduledUpdateCheck, UPDATE_CHECK_TIMER_INTERVAL_MS);
 
-    const launchOptions = getLaunchOptions();
+    const launchOptions = initialLaunchOptions;
     void walkthroughLaunchController.open(
       getInitialRepositoryPath(getLaunchPath(), launchOptions, config.settings.lastRepositoryPath),
       launchOptions,
@@ -1489,44 +1706,61 @@ if (squirrelStartup || !lock) {
     // of the initial review's CPU and disk work.
     setTimeout(() => {
       if (!quitting) {
-        if (getActiveAgent().id === 'codex') void loadCodexModels();
-        if (getActiveAgent().id === 'pi') void loadPiModels();
+        initialModelDiscoveryScheduled = true;
+        ensureActiveAgentModelsLoaded();
       }
     }, 1000).unref();
 
     watchConfig((nextConfig) => {
       const previousAgent = config.settings.agentBackend;
-      config = {
-        ...nextConfig,
-        settings: {
-          ...nextConfig.settings,
-          agentBackend: normalizeAgentBackend(nextConfig.settings.agentBackend),
-          claudeModel: normalizeClaudeModel(nextConfig.settings.claudeModel),
-          codeFontFamily: normalizeCodeFontFamily(nextConfig.settings.codeFontFamily),
-          codeFontSize: normalizeCodeFontSize(nextConfig.settings.codeFontSize),
-          openAIModel: normalizeOpenAIModel(nextConfig.settings.openAIModel),
-          opencodeModel: normalizeOpenCodeModel(nextConfig.settings.opencodeModel),
-          piModel: normalizePiModel(nextConfig.settings.piModel),
-        },
-      };
+      config = { ...nextConfig, settings: normalizeSettings(nextConfig.settings) };
+      if (initialAgentDetection && previousAgent !== config.settings.agentBackend) {
+        initialAgentDetection = undefined;
+        finishInitialAgentDetection();
+      }
+      updateWindowAgentPreferences(previousAgent, config.settings.agentBackend);
       updater?.setUpdatesEnabled(config.settings.checkForUpdates);
       refreshInstalledAgentFiles();
       nativeTheme.themeSource = config.settings.theme;
       sendConfigChanged();
       Menu.setApplicationMenu(buildApplicationMenu());
-      if (previousAgent !== 'codex' && getActiveAgent().id === 'codex') void loadCodexModels();
-      if (previousAgent !== 'pi' && getActiveAgent().id === 'pi') void loadPiModels();
+      if (previousAgent !== getActiveAgent().id) {
+        ensureActiveAgentModelsLoaded();
+      }
     });
   });
 
-  app.on('will-quit', () => {
-    codexModelDiscoveryAbort.abort();
-    piModelDiscoveryAbort.abort();
+  app.on('second-instance', async (event, commandLine, workingDirectory, additionalData) => {
+    await startup;
+    const data = /** @type {SingleInstanceAdditionalData} */ (additionalData || {});
+    const launchOptions =
+      data.launchOptions || getCommandLineLaunchOptions(commandLine, workingDirectory);
+    if (
+      !launchOptions.agentBackend &&
+      (launchOptions.agyExecutablePath || hasSessionHandoff(launchOptions))
+    ) {
+      await initialAgentDetection;
+    }
+    const launchPath = resolve(
+      data.repositoryPath || getCommandLineRepositoryPath(commandLine) || workingDirectory,
+    );
+    void walkthroughLaunchController.open(
+      getInitialRepositoryPath(launchPath, launchOptions, config.settings.lastRepositoryPath),
+      launchOptions,
+    );
+    if (launchOptions.applyUpdate) {
+      void updater?.applyLatest().catch(() => {});
+    }
   });
 
-  app.on('activate', () => {
+  app.on('will-quit', () => {
+    modelDiscoveryAbort.abort();
+  });
+
+  app.on('activate', async () => {
+    await startup;
     if (BrowserWindow.getAllWindows().length === 0 && !walkthroughLaunchController.hasPending()) {
-      const launchOptions = getLaunchOptions();
+      const launchOptions = initialLaunchOptions;
       focusOrCreateWindow(
         getInitialRepositoryPath(
           getLaunchPath(),
@@ -1729,13 +1963,13 @@ ipcMain.handle(
     },
 );
 
-ipcMain.handle('codiff:getAgentSkillStatus', (event) => {
-  const installer = skillInstallerFor(resolveWindowAgent(event.sender.id).id);
+ipcMain.handle('codiff:getAgentSkillStatus', async (event) => {
+  const installer = skillInstallerFor((await resolveRequestAgent(event.sender.id)).id);
   return installer ? installer.getStatus() : { installed: false, path: '' };
 });
 
 ipcMain.handle('codiff:installAgentSkill', async (event) => {
-  const installer = skillInstallerFor(resolveWindowAgent(event.sender.id).id);
+  const installer = skillInstallerFor((await resolveRequestAgent(event.sender.id)).id);
   if (!installer) {
     return { installed: false, path: '' };
   }
@@ -1752,7 +1986,6 @@ ipcMain.handle('codiff:installTerminalHelper', async (event) => {
 });
 
 ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) => {
-  const launchOptions = windowLaunchOptions.get(event.sender.id);
   const progressGeneration = (walkthroughProgressGenerations.get(event.sender.id) || 0) + 1;
   walkthroughProgressGenerations.set(event.sender.id, progressGeneration);
   const reportProgress = createWalkthroughProgressReporter(
@@ -1761,56 +1994,49 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
   );
 
   try {
-    const agent = resolveWindowAgent(event.sender.id);
+    const agent = await resolveRequestAgent(event.sender.id);
+    const launchOptions = windowLaunchOptions.get(event.sender.id);
+    const handoffKeys = windowHandoffKeys.get(event.sender.id);
+    /** @param {CodiffLaunchOptions | undefined} sessionOptions */
+    const readSessionContext = (sessionOptions) =>
+      agent.readSessionContext(
+        sessionOptions?.[agent.sessionLaunchOptionKey],
+        sessionOptions?.agyDataDir ?? '',
+      );
     const initialWalkthrough = walkthroughLaunchController.takeInitialWalkthrough(
       event.sender.id,
       source,
     );
+    const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
+    const state =
+      initialWalkthrough?.state ??
+      (await readRepositoryStateWithConfig(repositoryPath, source || launchOptions?.source));
+    const sessionOptions = await getReviewHandoffOptions(agent, launchOptions, handoffKeys, state);
     if (initialWalkthrough) {
-      const sessionContext = await Promise.resolve(
-        agent.readSessionContext(launchOptions?.[agent.sessionLaunchOptionKey]),
-      ).catch(() => null);
+      const sessionContext = await Promise.resolve(readSessionContext(sessionOptions)).catch(
+        () => null,
+      );
       return {
         status: 'ready',
         walkthrough: {
-          ...initialWalkthrough,
+          ...initialWalkthrough.walkthrough,
           agent: agent.id,
           ...(sessionContext ? { context: sessionContext } : {}),
         },
       };
     }
-    const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
-    const state = await readRepositoryStateWithConfig(
-      repositoryPath,
-      source || launchOptions?.source,
-    );
-    const walkthroughFile = launchOptions?.walkthroughFile;
+    const walkthroughFile = sessionOptions?.walkthroughFile;
     if (walkthroughFile) {
-      let contents;
       let input;
       try {
-        contents = readFileSync(walkthroughFile, 'utf8');
+        input = JSON.parse(readFileSync(walkthroughFile, 'utf8'));
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        return {
-          reason: `Could not read walkthrough file: ${detail}`,
-          status: 'unavailable',
-        };
+        return { reason: `Could not read walkthrough file: ${detail}`, status: 'unavailable' };
       }
-
-      const sessionContext = await Promise.resolve(
-        agent.readSessionContext(launchOptions?.[agent.sessionLaunchOptionKey]),
-      ).catch(() => null);
-      try {
-        input = JSON.parse(contents);
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        return {
-          reason: `Could not read walkthrough file: ${detail}`,
-          status: 'unavailable',
-        };
-      }
-
+      const sessionContext = await Promise.resolve(readSessionContext(sessionOptions)).catch(
+        () => null,
+      );
       try {
         assertWalkthroughHunkIdsResolve(input, state.files);
         return {
@@ -1842,8 +2068,8 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
     }
 
     const walkthroughContext = mergeWalkthroughContexts(
-      launchOptions?.walkthroughContext,
-      await agent.readSessionContext(launchOptions?.[agent.sessionLaunchOptionKey]),
+      sessionOptions?.walkthroughContext,
+      await readSessionContext(sessionOptions),
     );
     const agentOptions = getAgentOptions(agent);
     const walkthroughModel = resolveNarrativeWalkthroughModel(
@@ -1881,6 +2107,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
     }
 
     let generatedModel = walkthroughModel;
+    let generatedEffort = agentOptions.reasoningEffort;
     const onModelFallback = agentOptions.onModelFallback;
     const result = await readNarrativeWalkthrough(
       state,
@@ -1888,9 +2115,10 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       {
         ...agentOptions,
         model: walkthroughModel,
-        onModelFallback: async (fallbackModel, originalModel) => {
+        onModelFallback: async (fallbackModel, originalModel, fallbackEffort) => {
+          generatedEffort = fallbackEffort ?? generatedEffort;
           generatedModel = fallbackModel;
-          await onModelFallback(fallbackModel, originalModel);
+          await onModelFallback(fallbackModel, originalModel, fallbackEffort);
         },
         onProgress: reportProgress,
       },
@@ -1905,7 +2133,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
         generatedModel,
         walkthroughContext,
         walkthroughPrompt,
-        agentOptions.reasoningEffort,
+        generatedEffort,
       );
       try {
         const cacheableWalkthrough = { ...result.walkthrough };
@@ -1940,7 +2168,7 @@ ipcMain.handle('codiff:sharePlan', async (event, review) => {
     { kind: 'plan', path: launchOptions.planFile },
     getMarkdownDocumentContext(event.sender.id),
   );
-  const agent = resolveWindowAgent(event.sender.id);
+  const agent = await resolveRequestAgent(event.sender.id);
   const sessionId = launchOptions[agent.sessionLaunchOptionKey];
   return shareSnapshot(
     getPlanShareContext(event.sender.id),
@@ -1965,14 +2193,24 @@ ipcMain.handle('codiff:getFeatureFlags', async (event) => {
 });
 
 ipcMain.handle('codiff:askReviewAssistant', async (event, request) => {
+  const agent = await resolveRequestAgent(event.sender.id);
+  const agentOptions = getAgentOptions(agent);
+  const handoffKeys = windowHandoffKeys.get(event.sender.id);
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
   const launchOptions = windowLaunchOptions.get(event.sender.id);
   const state = await readRepositoryStateWithConfig(
     repositoryPath,
     request?.source || launchOptions?.source,
   );
-  const agent = resolveWindowAgent(event.sender.id);
-  return readReviewAssistantReply(state, request, agent, getAgentOptions(agent));
+  const sessionOptions = await getReviewHandoffOptions(agent, launchOptions, handoffKeys, state);
+  const result = await readReviewAssistantReply(
+    state,
+    request,
+    agent,
+    agentOptions,
+    sessionOptions,
+  );
+  return { ...result, agentId: agent.id };
 });
 
 ipcMain.handle('codiff:createWalkthroughCommit', async (event, request) => {
@@ -1990,12 +2228,19 @@ ipcMain.handle('codiff:createWalkthroughCommit', async (event, request) => {
 
 ipcMain.handle('codiff:updateWalkthroughCommitMessage', async (event, request) => {
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
-  const launchOptions = windowLaunchOptions.get(event.sender.id);
-  const state = await readRepositoryStateWithConfig(
-    repositoryPath,
-    request?.source || launchOptions?.source,
-  );
-  const agent = resolveWindowAgent(event.sender.id);
+  const agent = await resolveRequestAgent(event.sender.id);
+  // Antigravity gets its patch context here, including whitespace changes that will be committed.
+  const state =
+    agent.id === 'agy'
+      ? await readRepositoryState(
+          repositoryPath,
+          { type: 'working-tree' },
+          { showWhitespace: true },
+        )
+      : await readRepositoryStateWithConfig(
+          repositoryPath,
+          request?.source || windowLaunchOptions.get(event.sender.id)?.source,
+        );
   return readCommitMessageReply(state, request, agent, getAgentOptions(agent));
 });
 
@@ -2045,9 +2290,11 @@ ipcMain.handle('codiff:getGitIdentity', async (event) => {
   return readGitIdentity(repositoryPath);
 });
 
-ipcMain.handle('codiff:getPreferences', () => configToPreferences(config));
+ipcMain.handle('codiff:getPreferences', (event) =>
+  configToPreferences(getWindowConfig(event.sender.id)),
+);
 
-ipcMain.handle('codiff:getConfig', () => config);
+ipcMain.handle('codiff:getConfig', (event) => getWindowConfig(event.sender.id));
 
 ipcMain.handle('codiff:getKeyboardLayout', () => readKeyboardLayout());
 

@@ -6,7 +6,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import packageJson from '../package.json' with { type: 'json' };
 import {
@@ -170,6 +170,7 @@ const run = async () => {
 
   const {
     agentBackend,
+    agySessionId,
     branchRef,
     claudeSessionId,
     codexSessionId,
@@ -213,14 +214,6 @@ const run = async () => {
   if (share) {
     if (planFilePath) {
       const { sharePlanFile } = require('../electron/headless-plan-share.cjs');
-      const sessionId =
-        agentBackend === 'claude'
-          ? claudeSessionId
-          : agentBackend === 'opencode'
-            ? opencodeSessionId
-            : agentBackend === 'pi'
-              ? piSessionId
-              : codexSessionId;
       try {
         const url = await sharePlanFile({
           agent: agentBackend ?? undefined,
@@ -230,7 +223,7 @@ const run = async () => {
           planFile: planFilePath,
           repositoryPath: requestedPath,
           serviceUrlOverride: process.env.CODIFF_SHARE_SERVER_URL,
-          sessionId: sessionId ?? undefined,
+          sessionIds: parsedArguments,
         });
         process.stdout.write(`${url}\n`);
       } catch (error) {
@@ -269,6 +262,7 @@ const run = async () => {
           })
         : await generateAndShareWalkthrough({
             ...commonOptions,
+            agySessionId,
             claudeSessionId,
             codexSessionId,
             opencodeSessionId,
@@ -284,10 +278,20 @@ const run = async () => {
     }
   }
 
+  // Windows and Linux releases put the native executable next to resources/app.
+  const resources = dirname(root);
+  const nativeExecutable = join(
+    dirname(resources),
+    process.platform === 'win32' ? 'codiff.exe' : 'codiff',
+  );
+  const packaged =
+    basename(root) === 'app' && basename(resources) === 'resources' && existsSync(nativeExecutable);
+
   // Prefer an explicit ELECTRON_RENDERER_URL; otherwise auto-use Codiff's dev
   // server when it is actually running and identifies as Codiff.
-  const rendererURL =
-    process.env.ELECTRON_RENDERER_URL || (await detectDevServer(DEV_SERVER_URL)) || '';
+  const rendererURL = packaged
+    ? ''
+    : process.env.ELECTRON_RENDERER_URL || (await detectDevServer(DEV_SERVER_URL)) || '';
 
   if (!rendererURL && !existsSync(resolve(root, 'dist/index.html'))) {
     console.error('Codiff has not been built yet. Run `pnpm build` first, or start `pnpm dev`.');
@@ -309,6 +313,7 @@ const run = async () => {
   const childEnv = {
     ...process.env,
     CODIFF_AGENT_BACKEND: agentBackend ?? '',
+    CODIFF_AGY_SESSION_ID: agySessionId ?? '',
     CODIFF_BRANCH_REF: branchRef ?? '',
     CODIFF_CLAUDE_SESSION_ID: claudeSessionId ?? '',
     CODIFF_COMMIT_REF: commitRef ?? '',
@@ -340,9 +345,8 @@ const run = async () => {
     process.stderr.write(`${updateNotice}\n`);
   }
 
-  const { default: electron } = await import('electron');
-
-  const child = spawn(electron, [root], {
+  const executable = packaged ? nativeExecutable : (await import('electron')).default;
+  const child = spawn(executable, packaged ? [] : [root], {
     detached: true,
     env: childEnv,
     stdio: 'ignore',

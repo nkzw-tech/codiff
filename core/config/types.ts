@@ -1,9 +1,11 @@
 export type CodiffDiffStyle = 'split' | 'unified';
 export type CodiffTheme = 'system' | 'light' | 'dark';
-export type CodiffAgentBackend = 'codex' | 'claude' | 'opencode' | 'pi';
+export type CodiffAgentBackend = 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
 
 export type CodiffSettings = {
   agentBackend: CodiffAgentBackend;
+  agyModel: string;
+  agyReasoningEffort: string;
   checkForUpdates: boolean;
   claudeModel: string;
   codeFontFamily: string;

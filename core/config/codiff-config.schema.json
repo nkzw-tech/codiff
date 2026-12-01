@@ -16,9 +16,20 @@
       "properties": {
         "agentBackend": {
           "type": "string",
-          "enum": ["codex", "claude", "opencode", "pi"],
+          "enum": ["codex", "claude", "opencode", "pi", "agy"],
           "default": "codex",
-          "description": "Which agent CLI powers review assistance and walkthroughs. 'codex' uses the OpenAI Codex CLI; 'claude' uses the Claude Code CLI; 'opencode' uses the OpenCode CLI; 'pi' uses the Pi CLI."
+          "description": "Which agent CLI powers review assistance and walkthroughs. 'codex' uses the OpenAI Codex CLI; 'claude' uses the Claude Code CLI; 'opencode' uses the OpenCode CLI; 'pi' uses the Pi CLI; 'agy' uses the Antigravity CLI."
+        },
+        "agyModel": {
+          "type": "string",
+          "default": "agy-default",
+          "description": "The Antigravity model to use for review assistance and walkthroughs when agentBackend is 'agy'. Use 'agy-default' to preserve Antigravity's configured default, or a model slug such as 'gemini-4-neon' or 'claude-opus-5-5'."
+        },
+        "agyReasoningEffort": {
+          "type": "string",
+          "default": "",
+          "examples": ["low", "medium", "high", "xhigh", "max"],
+          "description": "Antigravity reasoning effort for review assistance and walkthroughs. Supported values depend on the selected model and installed Antigravity CLI. Leave empty to use the model's default effort."
         },
         "checkForUpdates": {
           "type": "boolean",

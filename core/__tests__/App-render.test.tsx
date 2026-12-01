@@ -146,6 +146,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
     phase: 'idle' as const,
   })),
   askReviewAssistant: vi.fn(async () => ({
+    agentId: 'codex' as const,
     reason: 'Unavailable in tests.',
     status: 'unavailable' as const,
   })),
@@ -203,6 +204,8 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
   getPlanReview: vi.fn(async () => null),
   getPreferences: vi.fn(async () => ({
     agentBackend: 'codex' as const,
+    agyModel: defaultSettings.agyModel,
+    agyReasoningEffort: defaultSettings.agyReasoningEffort,
     claudeModel: defaultSettings.claudeModel,
     codeFontFamily: defaultSettings.codeFontFamily,
     codeFontSize: defaultSettings.codeFontSize,
@@ -4183,7 +4186,10 @@ test('history filter matches commits by author name', async () => {
 });
 
 test('Pi not-found walkthrough errors show the agent recovery panel', async () => {
+  const config = createDefaultConfig();
+  config.settings.agentBackend = 'pi';
   window.codiff = createCodiffMock({
+    getConfig: vi.fn(async () => config),
     getLaunchOptions: vi.fn(async () => ({
       agentBackend: 'pi' as const,
       repositoryPathProvided: true,
@@ -4221,6 +4227,131 @@ test('Pi not-found walkthrough errors show the agent recovery panel', async () =
   });
   expect(container.textContent).toContain('Pi CLI was not found.');
   expect(container.textContent).toContain('Review Files');
+});
+
+test('the reviewer follows backend changes after a window launched with --agent', async () => {
+  const config = createDefaultConfig();
+  config.settings.agentBackend = 'agy';
+  let notifyConfig: ((nextConfig: typeof config) => void) | undefined;
+  window.codiff = createCodiffMock({
+    getAgentSkillStatus: vi.fn(async () => ({ installed: false, path: '' })),
+    getRepositoryState: vi.fn(async () => {
+      throw new Error('not a git repository');
+    }),
+    getTerminalHelperStatus: vi.fn(async () => ({ command: 'codiff', installed: false, path: '' })),
+    onConfigChanged: (callback) => {
+      notifyConfig = callback;
+      return () => {};
+    },
+  });
+  const rootElement = document.createElement('div');
+  const root = createRoot(rootElement);
+  try {
+    await act(async () =>
+      root.render(
+        <App
+          initialConfig={config}
+          initialLaunchOptions={{
+            agentBackend: 'agy',
+            repositoryPathProvided: false,
+            walkthrough: false,
+          }}
+        />,
+      ),
+    );
+    expect(rootElement.textContent).toContain('Install Antigravity Skill');
+    await act(async () => notifyConfig?.(createDefaultConfig()));
+    expect(rootElement.textContent).toContain('Install Codex Skill');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test.each([
+  { backend: 'agy', missingCli: false },
+  { backend: 'agy', missingCli: true },
+  { backend: 'codex', missingCli: true },
+])('retries $backend walkthrough (missing CLI: $missingCli)', async ({ backend, missingCli }) => {
+  const config = createDefaultConfig();
+  config.settings.agentBackend = 'agy';
+  let notifyConfig: ((nextConfig: typeof config) => void) | undefined;
+  const getNarrativeWalkthrough = vi
+    .fn<Window['codiff']['getNarrativeWalkthrough']>()
+    .mockResolvedValueOnce({
+      agentId: 'agy',
+      ...(missingCli ? { code: 'AGY_NOT_FOUND' as const } : {}),
+      reason: missingCli ? 'Antigravity CLI was not found.' : 'Antigravity CLI is not logged in.',
+      status: 'unavailable',
+    })
+    .mockResolvedValue({
+      status: 'ready',
+      walkthrough: createNarrativeWalkthroughFixture([
+        { added: 1, path: 'src/app.ts', status: 'modified' },
+      ]),
+    });
+  window.codiff = createCodiffMock({
+    getConfig: vi.fn(async () => config),
+    getLaunchOptions: vi.fn(async () => ({
+      agentBackend: 'agy' as const,
+      repositoryPathProvided: true,
+      walkthrough: true,
+    })),
+    getNarrativeWalkthrough,
+    getRepositoryState: vi.fn(async () => ({
+      ...repositoryState,
+      files: [createChangedFile('src/app.ts')],
+    })),
+    onConfigChanged: (callback) => {
+      notifyConfig = callback;
+      return () => {};
+    },
+  });
+
+  const container = document.createElement('div');
+  document.body.append(container);
+  let root: Root | null = null;
+
+  await using _resource = {
+    async [Symbol.asyncDispose]() {
+      if (root) {
+        await act(async () => root?.unmount());
+      }
+      container.remove();
+    },
+  };
+  await act(async () => {
+    root = createRoot(container);
+    root.render(<App />);
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain(
+      missingCli ? 'Antigravity CLI not found' : 'Antigravity CLI is not logged in.',
+    );
+  });
+  if (backend === 'agy') {
+    const retry = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Retry Walkthrough',
+    );
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+  } else {
+    await act(async () => notifyConfig?.(createDefaultConfig()));
+    expect(container.textContent).toContain('Antigravity CLI not found');
+    expect(container.textContent).not.toContain('Codex CLI not found');
+    expect(container.textContent).toContain('Antigravity CLI was not found.');
+    const reviewFiles = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Review Files',
+    );
+    expect(reviewFiles).toBeDefined();
+    await act(async () => reviewFiles!.click());
+    const walkthroughTab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (tab) => tab.textContent === 'Walkthrough',
+    );
+    expect(walkthroughTab).toBeDefined();
+    await act(async () => walkthroughTab!.click());
+  }
+  expect(getNarrativeWalkthrough).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toContain('Implementation path');
 });
 
 test('commit viewed progress synchronizes tree, walkthrough, and uncovered support without persistence', async () => {

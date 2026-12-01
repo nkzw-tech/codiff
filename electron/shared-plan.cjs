@@ -19,7 +19,7 @@ const getPlanTitle = (content, filePath) => {
 
 /**
  * @param {{
- *   agent?: 'claude' | 'codex' | 'opencode' | 'pi';
+ *   agent?: 'agy' | 'claude' | 'codex' | 'opencode' | 'pi';
  *   codiffVersion: string;
  *   content: string;
  *   filePath: string;

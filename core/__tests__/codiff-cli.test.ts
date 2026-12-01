@@ -2,15 +2,19 @@ import { execFile } from 'node:child_process';
 import {
   appendFile,
   chmod,
+  cp,
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
   realpath,
+  symlink,
   truncate,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 import {
@@ -370,6 +374,22 @@ test('parseArguments recognizes Claude walkthrough seed options and the agent ov
   ).toMatchObject({
     agentBackend: 'claude',
     claudeSessionId: '019e5e57-e7d6-7392-9ad1-ad959319d2fb',
+    walkthrough: true,
+  });
+});
+
+test('parseArguments recognizes the Antigravity agent override and session id', () => {
+  expect(
+    parseArguments([
+      '-w',
+      '--agent',
+      'agy',
+      '--agy-session',
+      '1e807545-aa93-4558-bb39-4014af89e368',
+    ]),
+  ).toMatchObject({
+    agentBackend: 'agy',
+    agySessionId: '1e807545-aa93-4558-bb39-4014af89e368',
     walkthrough: true,
   });
 });
@@ -888,6 +908,156 @@ for (const executableName of ['codiff.exe', 'codiff']) {
     ]);
   });
 }
+
+test('Antigravity skill opens a packaged walkthrough and waits for the packaged plan result', async () => {
+  const executableName = process.platform === 'win32' ? 'codiff.exe' : 'codiff';
+  await using install = await createPackagedInstall(executableName, '');
+  const executable = join(install.directory, executableName);
+  if (process.platform === 'win32') {
+    await copyFile(process.execPath, executable);
+  } else {
+    await unlink(executable);
+    await symlink(process.execPath, executable);
+  }
+  // Stand in for the packaged GUI and complete its blocking handoffs.
+  const entry = join(install.directory, 'fake-app.cjs');
+  await writeFile(
+    entry,
+    `
+    const fs = require('node:fs');
+    if (process.env.CODIFF_AGENT_BACKEND === 'agy') {
+      if (process.argv.length !== 1) process.exit(1);
+      if (process.env.CODIFF_PLAN_RESULT_FILE) {
+        fs.writeFileSync(process.env.CODIFF_PLAN_RESULT_FILE, '{"status":"done"}');
+      } else {
+        fs.writeFileSync(process.env.CODIFF_WALKTHROUGH_RESULT_FILE, 'ready');
+      }
+      process.exit(0);
+    }
+  `,
+  );
+  const root = resolve(install.binPath, '..');
+  for (const dir of ['agy', 'bin', 'config']) {
+    await cp(resolve(dir), join(root, dir), { recursive: true });
+  }
+  await mkdir(join(root, 'electron'));
+  for (const file of ['config.cjs', 'config-dir.cjs', 'review-source.cjs', 'update-check.cjs']) {
+    await cp(resolve('electron', file), join(root, 'electron', file));
+  }
+  await mkdir(join(root, 'dist'));
+  await writeFile(join(root, 'dist/index.html'), '');
+  const launcher = join(root, 'agy/skills/codiff/scripts/open-codiff.mjs');
+  for (const [flag, name] of [
+    ['--file', 'walkthrough.json'],
+    ['--plan', 'plan.md'],
+  ]) {
+    const file = join(install.directory, name);
+    await writeFile(file, '');
+    const result = await execFileAsync(process.execPath, [launcher, flag, file], {
+      cwd: install.directory,
+      env: {
+        ...install.env,
+        CODIFF_AGENT_BACKEND: undefined,
+        CODIFF_COMMAND: undefined,
+        NODE_OPTIONS: `--require "${entry}"`,
+      },
+    });
+    if (flag === '--plan') {
+      expect(result.stdout).toContain('CODIFF_PLAN_RESULT {"status":"done"}');
+    }
+  }
+});
+
+test('Antigravity resolves walkthrough paths from the invoking skill directory', async () => {
+  await using logger = await createFakeCommandLogger('codiff-agy-relative-file-', 'codiff');
+  const skill = resolve('agy/skills/codiff');
+  const walkthrough = join(await realpath(logger.directory), 'walkthrough.json');
+  await writeFile(walkthrough, '{}');
+  const repo = relative(skill, refRepositoryPath);
+  for (const flags of [[], ['--share']]) {
+    await writeFile(logger.env.OPEN_ARGS_FILE, '');
+    const options = {
+      cwd: skill,
+      env: {
+        ...logger.env,
+        CODIFF_COMMAND: logger.commandPath,
+        CODIFF_SHARE_COMMAND: logger.commandPath,
+      },
+    };
+    await expect(
+      execFileAsync(
+        process.execPath,
+        ['scripts/open-codiff.mjs', ...flags, '--file', relative(skill, walkthrough), 'HEAD'],
+        options,
+      ),
+    ).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining('pass the repository directory'),
+    });
+    expect(await readFile(logger.env.OPEN_ARGS_FILE, 'utf8')).toBe('');
+    await execFileAsync(
+      process.execPath,
+      ['scripts/open-codiff.mjs', ...flags, '--file', relative(skill, walkthrough), repo],
+      options,
+    );
+    const args = await logger.readArgs();
+    expect(args).toContain(walkthrough);
+    expect(args.at(-1)).toBe(repo);
+  }
+});
+
+test('Antigravity plan sharing from the skill directory requires the invoking repository', async () => {
+  await using logger = await createFakeCommandLogger('codiff-agy-plan-share-', 'share');
+  const planPath = join(logger.directory, 'plan.md');
+  await writeFile(planPath, '# Plan');
+  const args = ['scripts/open-codiff.mjs', '--plan', planPath, '--share'];
+  const options = {
+    cwd: resolve('agy/skills/codiff'),
+    env: { ...logger.env, CODIFF_SHARE_COMMAND: logger.commandPath },
+  };
+
+  await expect(execFileAsync(process.execPath, args, options)).rejects.toMatchObject({
+    code: 1,
+    stderr: expect.stringContaining('pass the repository directory'),
+  });
+  await expect(logger.readArgs()).rejects.toMatchObject({ code: 'ENOENT' });
+  await execFileAsync(process.execPath, [...args, refRepositoryPath], options);
+  expect(await logger.readArgs()).toContain(refRepositoryPath);
+});
+
+test.skipIf(process.platform === 'win32')(
+  'Antigravity reports interrupted desktop and share handoffs',
+  async () => {
+    await using logger = await createFakeCommandLogger('codiff-agy-interrupted-', 'interrupt');
+    await writeFile(logger.commandPath, '#!/bin/sh\nkill -TERM $$\n');
+    const plan = join(logger.directory, 'plan.md');
+    const walkthrough = join(logger.directory, 'walkthrough.json');
+    await writeFile(plan, '# Plan');
+    await writeFile(walkthrough, '{}');
+    const launcher = resolve('agy/skills/codiff/scripts/open-codiff.mjs');
+    const options = {
+      cwd: logger.directory,
+      env: {
+        ...logger.env,
+        CODIFF_COMMAND: logger.commandPath,
+        CODIFF_SHARE_COMMAND: logger.commandPath,
+      },
+    };
+    for (const args of [
+      ['--plan', plan],
+      ['--plan', plan, '--share'],
+      ['--file', walkthrough],
+      ['--file', walkthrough, '--share'],
+    ]) {
+      await expect(
+        execFileAsync(process.execPath, [launcher, ...args], options),
+      ).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining('SIGTERM'),
+      });
+    }
+  },
+);
 
 test('packaged terminal helper launches with a cached update notice', async () => {
   await using install = await createPackagedInstall('codiff', fakePackagedExecutable);
@@ -1562,6 +1732,92 @@ test('packaged terminal helper forwards the agent and Claude session to Electron
   ]);
 });
 
+test('packaged terminal helper forwards the Antigravity session to Electron', async () => {
+  await using logger = await createFakeOpenLogger();
+  const repositoryPath = join(logger.directory, 'repo');
+  const sessionId = '1e807545-aa93-4558-bb39-4014af89e368';
+
+  await mkdir(repositoryPath);
+
+  await execFileAsync(
+    resolve('bin/codiff-app'),
+    ['-w', '--agent', 'agy', '--agy-session', sessionId, repositoryPath],
+    {
+      env: {
+        ...logger.env,
+        ANTIGRAVITY_APP_DATA_DIR: join(logger.directory, 'custom data'),
+        CODIFF_AGY_PATH: 'custom tools/agy',
+      },
+    },
+  );
+
+  expect(await logger.readArgs()).toEqual([
+    '-n',
+    resolve('bin/../../../..'),
+    '--args',
+    '--agy-executable-path',
+    join(process.cwd(), 'custom tools/agy'),
+    '--agy-data-dir',
+    join(logger.directory, 'custom data'),
+    '--agy-session',
+    sessionId,
+    '--agent',
+    'agy',
+    '--walkthrough',
+    repositoryPath,
+  ]);
+});
+
+test.each(['1e807545-aa93-4558-bb39-4014af89e368', 'not-a-uuid'])(
+  'Antigravity only attaches a valid invoking conversation (%s)',
+  async (id) => {
+    await using logger = await createFakeCommandLogger('codiff-agy-launcher-env-', 'codiff');
+    const homePath = join(logger.directory, 'home');
+    const repoPath = join(logger.directory, 'repo');
+    const nestedDir = join(repoPath, 'packages', 'sub');
+    const walkthroughFile = join(logger.directory, 'walkthrough.json');
+    const cachedSessionId = '3f6cdf00-947a-4f81-9f8f-c61d98129780';
+
+    await mkdir(nestedDir, { recursive: true });
+    await mkdir(join(homePath, '.gemini', 'antigravity-cli', 'cache'), { recursive: true });
+    await writeFile(walkthroughFile, '{}\n');
+    await writeFile(
+      join(homePath, '.gemini', 'antigravity-cli', 'cache', 'last_conversations.json'),
+      JSON.stringify({ [homePath]: cachedSessionId, [repoPath]: cachedSessionId }),
+    );
+
+    await execFileAsync(
+      process.execPath,
+      [
+        resolve('agy/skills/codiff/scripts/open-codiff.mjs'),
+        '--file',
+        walkthroughFile,
+        'HEAD',
+        homePath,
+      ],
+      {
+        cwd: nestedDir,
+        env: {
+          ...logger.env,
+          ANTIGRAVITY_CONVERSATION_ID: id,
+          CODIFF_COMMAND: logger.commandPath,
+          HOME: homePath,
+        },
+      },
+    );
+    expect(await logger.readArgs()).toEqual([
+      '-w',
+      '--agent',
+      'agy',
+      '--walkthrough-file',
+      walkthroughFile,
+      ...(id !== 'not-a-uuid' ? ['--agy-session', id] : []),
+      'HEAD',
+      homePath,
+    ]);
+  },
+);
+
 test('packaged terminal helper forwards the OpenCode session to Electron', async () => {
   await using logger = await createFakeOpenLogger();
   const repositoryPath = join(logger.directory, 'repo');
@@ -1661,8 +1917,9 @@ test('codiff-app prints help text and exits 0', async () => {
   expect(stdout).toContain('codiff v');
   expect(stdout).toContain('Usage:');
   expect(stdout).toContain('--help');
+  expect(stdout).toContain('--agy-session <id>');
   expect(stdout).toContain('--opencode-session <id>');
-  expect(stdout).not.toContain('--agent <codex|claude|opencode|pi>Override');
+  expect(stdout).not.toContain('--agent <codex|claude|opencode|pi|agy>Override');
   expect(stdout).toContain('\u001b[1;34mUsage:\u001b[0m');
   expect(stdout).toContain('\u001b[90mShow this help message and exit.\u001b[0m');
 });

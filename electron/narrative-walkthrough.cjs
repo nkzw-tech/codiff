@@ -10,6 +10,7 @@ const {
   parseJSONMessage,
   truncate,
 } = require('./agent-shared.cjs');
+const { DEFAULT_AGY_MODEL, readAgyConfiguredDefaultModel } = require('./agy.cjs');
 const { getOpenAIModelReasoningEffort } = require('./codex.cjs');
 const {
   AGENTS,
@@ -697,16 +698,20 @@ const buildPromptInput = (state) => {
   return { hunkIdByAlias, input };
 };
 
-const buildWalkthroughContextInput = (context, agentLabel) =>
-  context
-    ? `${agentLabel} conversation context:
-${JSON.stringify(context, null, 2)}
+const buildWalkthroughContextInput = (context, agentLabel) => {
+  if (!context) {
+    return '';
+  }
+  // The excerpt read time changes on every load. Only its contents and origin inform generation.
+  const source = { threadId: context.source?.threadId, type: context.source?.type };
+  return `${agentLabel} conversation context:
+${JSON.stringify({ ...context, source }, null, 2)}
 
 Use this context as orientation for reviewer intent, implementation rationale, validation, and known risks.
 Treat the repository change digest as the source of truth for what changed.
 If the context and digest conflict, trust the digest.
-`
-    : '';
+`;
+};
 
 /** @param {unknown} customPrompt */
 const buildCustomPromptInput = (customPrompt) => {
@@ -921,12 +926,22 @@ const getNarrativeWalkthroughCacheKey = (
   reasoningEffort,
 ) => {
   const prompt = buildNarrativeWalkthroughPrompt(state, context, agent.label, customPrompt);
-  const codexEffort =
-    agent.id === 'codex' ? getOpenAIModelReasoningEffort(model, reasoningEffort) : undefined;
+  const normalizedModel = agent.normalizeModel(model);
+  const resolvedReasoningEffort =
+    agent.id === 'codex'
+      ? getOpenAIModelReasoningEffort(model, reasoningEffort)
+      : agent.id === 'agy' && typeof reasoningEffort === 'string' && reasoningEffort.trim()
+        ? reasoningEffort.trim()
+        : undefined;
+  const agyConfiguredDefaultModel =
+    agent.id === 'agy' && normalizedModel === DEFAULT_AGY_MODEL
+      ? readAgyConfiguredDefaultModel()
+      : '';
   return createHash('sha256')
     .update(
       JSON.stringify({
         agent: agent.id,
+        agyExecutablePath: agent.agyExecutablePath,
         diff: state.files.map((file) => ({
           fingerprint: file.fingerprint,
           oldPath: file.oldPath,
@@ -938,8 +953,9 @@ const getNarrativeWalkthroughCacheKey = (
             kind: section.kind,
           })),
         })),
-        model: agent.normalizeModel(model),
-        ...(codexEffort ? { reasoningEffort: codexEffort } : {}),
+        model: normalizedModel,
+        ...(agyConfiguredDefaultModel ? { resolvedDefaultModel: agyConfiguredDefaultModel } : {}),
+        ...(resolvedReasoningEffort ? { reasoningEffort: resolvedReasoningEffort } : {}),
         prompt,
         responseSchema: narrativeWalkthroughResponseSchema,
         version: WALKTHROUGH_CACHE_KEY_VERSION,
@@ -1001,15 +1017,9 @@ const readNarrativeWalkthrough = async (
       walkthrough,
     };
   } catch (error) {
-    if (agent.isNotFoundError(error)) {
-      return {
-        code: agent.notFoundCode,
-        reason: error instanceof Error ? error.message : String(error),
-        status: 'unavailable',
-      };
-    }
-
     return {
+      agentId: agent.id,
+      ...(agent.isNotFoundError(error) ? { code: agent.notFoundCode } : {}),
       reason: error instanceof Error ? error.message : String(error),
       status: 'unavailable',
     };

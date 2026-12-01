@@ -8,6 +8,7 @@ const { readReviewAssistantReply } = require('../review-assist.cjs') as {
     request: unknown,
     agent: unknown,
     agentOptions: unknown,
+    launchOptions?: unknown,
   ) => Promise<{ reply?: string; status: string }>;
 };
 
@@ -48,6 +49,7 @@ const readReply = async (
 };
 
 const createPullRequestAssistantState = (description: string) => ({
+  branch: null,
   files: [
     {
       path: 'src/state.ts',
@@ -66,8 +68,8 @@ const createPullRequestAssistantState = (description: string) => ({
   source: {
     description,
     number: 42,
-    provider: 'github',
-    type: 'pull-request',
+    provider: 'github' as const,
+    type: 'pull-request' as const,
     url: 'https://github.com/nkzw-tech/codiff/pull/42',
   },
 });
@@ -232,3 +234,186 @@ test('normalizes malformed review assistant replies without exposing raw payload
     status: 'ready',
   });
 });
+
+test('forwards Antigravity reasoning effort and preserves AGY_NOT_FOUND errors', async () => {
+  const run = vi.fn<import('../agent.cjs').Agent['run']>(async () =>
+    JSON.stringify({ reply: 'Check nullability.', version: 1 }),
+  );
+  const agent = {
+    isNotFoundError: (error: unknown) =>
+      Boolean(
+        error && typeof error === 'object' && 'code' in error && error.code === 'AGY_NOT_FOUND',
+      ),
+    label: 'Antigravity',
+    notFoundCode: 'AGY_NOT_FOUND',
+    run,
+  };
+  const ready = await readReviewAssistantReply(
+    createPullRequestAssistantState(''),
+    pullRequestAssistantRequest,
+    agent,
+    { model: 'gemini-4-neon', reasoningEffort: 'high' },
+  );
+  expect(ready).toEqual({ reply: 'Check nullability.', status: 'ready' });
+  expect(run.mock.calls[0]?.[5]).toEqual({ model: 'gemini-4-neon', reasoningEffort: 'high' });
+
+  const missingRun = vi.fn<import('../agent.cjs').Agent['run']>(async () => {
+    throw Object.assign(new Error('Antigravity CLI was not found.'), { code: 'AGY_NOT_FOUND' });
+  });
+  const unavailable = await readReviewAssistantReply(
+    createPullRequestAssistantState(''),
+    pullRequestAssistantRequest,
+    { ...agent, run: missingRun },
+    {},
+  );
+  expect(unavailable).toEqual({
+    code: 'AGY_NOT_FOUND',
+    reason: 'Antigravity CLI was not found.',
+    status: 'unavailable',
+  });
+});
+
+test('inline replies use only messages from the active Antigravity handoff', async () => {
+  const messages = [{ role: 'user', text: 'We kept the cache local for offline use.' }];
+  const readSessionContext = vi
+    .fn()
+    .mockResolvedValue({ messages, source: { threadId: 'private-thread-id' } });
+  const run = vi.fn<import('../agent.cjs').Agent['run']>(async () =>
+    JSON.stringify({ reply: 'Done.', version: 1 }),
+  );
+  const agent = {
+    id: 'agy',
+    label: 'Antigravity',
+    isNotFoundError: () => false,
+    readSessionContext,
+    run,
+  };
+  const options = { agySessionId: 'active-session', agyDataDir: '/active/profile' };
+  const state = createPullRequestAssistantState('');
+  await readReviewAssistantReply(state, pullRequestAssistantRequest, agent, {}, options);
+  expect(readSessionContext).toHaveBeenCalledWith('active-session', '/active/profile');
+  expect(run.mock.calls[0][1]).toContain(messages[0].text);
+  expect(run.mock.calls[0][1]).not.toContain('private-thread-id');
+
+  await readReviewAssistantReply(state, pullRequestAssistantRequest, agent, {});
+  await readReviewAssistantReply(
+    state,
+    pullRequestAssistantRequest,
+    { ...agent, id: 'codex' },
+    {},
+    options,
+  );
+  expect(readSessionContext).toHaveBeenCalledTimes(1);
+  for (const [, prompt] of run.mock.calls.slice(1)) {
+    expect(prompt).not.toContain(messages[0].text);
+  }
+});
+
+test('a linked transcript follows its review across navigation and refresh', async () => {
+  const { getAgent, getReviewHandoffOptions } =
+    require('../agent.cjs') as typeof import('../agent.cjs');
+  const { getWindowIdentityForRepositoryState } =
+    require('../window-identity.cjs') as typeof import('../window-identity.cjs');
+  const agent = getAgent('agy');
+  const original = createPullRequestAssistantState('Original description');
+  const keys = { session: Promise.resolve(getWindowIdentityForRepositoryState(original)?.key) };
+  const options = {
+    agySessionId: 'private-session',
+    walkthrough: true,
+    repositoryPathProvided: true,
+  };
+  const readSessionContext = vi
+    .fn()
+    .mockResolvedValue({ messages: [{ role: 'user', text: 'Private conversation' }] });
+  const run = vi.fn<typeof agent.run>(async () => '{"reply":"ok"}');
+  const other = {
+    ...original,
+    source: { ...original.source, url: 'https://github.com/nkzw-tech/codiff/pull/43', number: 43 },
+  };
+  for (const review of [original, other, createPullRequestAssistantState('Updated description')]) {
+    const session = await getReviewHandoffOptions(agent, options, keys, review);
+    await readReviewAssistantReply(
+      review,
+      pullRequestAssistantRequest,
+      { ...agent, readSessionContext, run },
+      {},
+      session,
+    );
+  }
+  expect(readSessionContext).toHaveBeenCalledTimes(2);
+  expect(run.mock.calls.map(([, prompt]) => prompt.includes('Private conversation'))).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  expect(
+    (await getReviewHandoffOptions(agent, options, undefined, original))?.agySessionId,
+  ).toBeUndefined();
+});
+
+test('relinking a conversation on a second review keeps the authored file on its original review', async () => {
+  const { applyAgentLaunchOverride, getAgent, getReviewHandoffOptions } =
+    require('../agent.cjs') as typeof import('../agent.cjs');
+  const { getWindowIdentityForRepositoryState } =
+    require('../window-identity.cjs') as typeof import('../window-identity.cjs');
+  const first = createPullRequestAssistantState('First review');
+  const second = {
+    ...first,
+    source: { ...first.source, number: 43, url: 'https://github.com/nkzw-tech/codiff/pull/43' },
+  };
+  const agent = getAgent('agy');
+  const options = applyAgentLaunchOverride(
+    {
+      agentBackend: 'agy',
+      agySessionId: 'a',
+      repositoryPathProvided: true,
+      walkthrough: true,
+      walkthroughFile: '/tmp/a.json',
+      source: second.source,
+    },
+    { agySessionId: 'b', repositoryPathProvided: true, walkthrough: false, source: second.source },
+  );
+  const keys = {
+    file: Promise.resolve(getWindowIdentityForRepositoryState(first)?.key),
+    session: Promise.resolve(getWindowIdentityForRepositoryState(second)?.key),
+  };
+  const onSecond = await getReviewHandoffOptions(agent, options, keys, second);
+  expect(onSecond?.agySessionId).toBe('b');
+  expect(onSecond?.walkthroughFile).toBeUndefined();
+  const onFirst = await getReviewHandoffOptions(agent, options, keys, first);
+  expect(onFirst?.walkthroughFile).toBe('/tmp/a.json');
+  expect(onFirst?.agySessionId).toBeUndefined();
+});
+
+test.each(['agy', 'claude', 'codex', 'opencode', 'pi'] as const)(
+  '%s scopes both a linked session and standalone context to the originating review',
+  async (backend) => {
+    const { getAgent, getReviewHandoffOptions } =
+      require('../agent.cjs') as typeof import('../agent.cjs');
+    const { getWindowIdentityForRepositoryState } =
+      require('../window-identity.cjs') as typeof import('../window-identity.cjs');
+    const agent = getAgent(backend);
+    const first = createPullRequestAssistantState('First review');
+    const second = {
+      ...first,
+      source: { ...first.source, number: 43, url: 'https://github.com/nkzw-tech/codiff/pull/43' },
+    };
+    const session = Promise.resolve(getWindowIdentityForRepositoryState(first)?.key);
+    for (const handoff of [
+      { [agent.sessionLaunchOptionKey]: 'session' },
+      {
+        walkthroughContext: {
+          decisions: ['Review-specific decision'],
+          source: { generatedAt: '2026-11-01T00:00:00Z', type: `${backend}-session` },
+          version: 1,
+        } as const,
+      },
+    ]) {
+      const options = { ...handoff, repositoryPathProvided: true, walkthrough: true };
+      expect(await getReviewHandoffOptions(agent, options, { session }, first)).toEqual(options);
+      const filtered = await getReviewHandoffOptions(agent, options, { session }, second);
+      expect(filtered?.[agent.sessionLaunchOptionKey]).toBeUndefined();
+      expect(filtered?.walkthroughContext).toBeUndefined();
+    }
+  },
+);

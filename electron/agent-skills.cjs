@@ -1,7 +1,7 @@
 // @ts-check
 
 /**
- * @typedef {'codex' | 'claude' | 'opencode' | 'pi'} AgentSkillId
+ * @typedef {'codex' | 'claude' | 'opencode' | 'pi' | 'agy'} AgentSkillId
  * @typedef {{
  *   legacyManagedMarkers?: ReadonlyArray<string>;
  *   managedMarker: string;
@@ -57,6 +57,12 @@ const AGENT_SKILLS = Object.freeze([
         targetSubdir: '.config/opencode/skills/codiff',
       },
     ],
+  },
+  {
+    agentLabel: 'Antigravity',
+    id: 'agy',
+    label: 'Antigravity Skill',
+    targets: [{ sourceSubdir: 'agy/skills/codiff', targetSubdir: '.gemini/config/skills/codiff' }],
   },
 ]);
 

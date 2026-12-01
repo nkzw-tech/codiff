@@ -206,7 +206,8 @@ show_help() {
   printf '  %-38s%s%s%s\n' "update" "$gray" "Update Codiff to the latest release." "$reset"
   printf '\n'
   printf '%s\n' "${blue_bold}Options:${reset}"
-  printf '  %-38s%s%s%s\n' "--agent <codex|claude|opencode|pi>" "$gray" "Override the agent backend for this session." "$reset"
+  printf '  %-38s%s%s%s\n' "--agent <codex|claude|opencode|pi|agy>" "$gray" "Override the agent backend for this session." "$reset"
+  printf '  %-38s%s%s%s\n' "--agy-session <id>" "$gray" "Attach Antigravity session metadata to a walkthrough." "$reset"
   printf '  %-38s%s%s%s\n' "--branch <ref>" "$gray" "Review the current branch against a target branch." "$reset"
   printf '  %-38s%s%s%s\n' "--commit <ref>" "$gray" "Review a specific commit." "$reset"
   printf '  %-38s%s%s%s\n' "--codex-session <id>" "$gray" "Attach Codex session metadata to a walkthrough." "$reset"
@@ -304,6 +305,7 @@ for arg in "$@"; do
 done
 
 repository_path=""
+agy_session_id=""
 codex_session_id=""
 claude_session_id=""
 opencode_session_id=""
@@ -320,6 +322,7 @@ walkthrough_context_path=""
 walkthrough_file_path=""
 plan_file_path=""
 plan_result_file_path=""
+expect_agy_session=0
 expect_codex_session=0
 expect_claude_session=0
 expect_opencode_session=0
@@ -401,6 +404,12 @@ is_git_repository() {
 }
 
 for arg in "$@"; do
+  if [ "$expect_agy_session" -eq 1 ]; then
+    agy_session_id="$arg"
+    expect_agy_session=0
+    continue
+  fi
+
   if [ "$expect_codex_session" -eq 1 ]; then
     codex_session_id="$arg"
     expect_codex_session=0
@@ -510,6 +519,12 @@ for arg in "$@"; do
       ;;
     --walkthrough|-w)
       walkthrough=1
+      ;;
+    --agy-session)
+      expect_agy_session=1
+      ;;
+    --agy-session=*)
+      agy_session_id="${arg#--agy-session=}"
       ;;
     --codex-session)
       expect_codex_session=1
@@ -723,6 +738,9 @@ open_codiff() {
   if [ -n "$pi_session_id" ]; then
     set -- --pi-session "$pi_session_id" "$@"
   fi
+  if [ -n "$agy_session_id" ]; then
+    set -- --agy-session "$agy_session_id" "$@"
+  fi
 
   # There is no `open` outside macOS, so start the packaged executable directly.
   if executable_path="$(packaged_executable_path)"; then
@@ -733,6 +751,20 @@ open_codiff() {
     return 0
   fi
 
+  if [ -n "$agy_session_id" ] && [ -n "${ANTIGRAVITY_APP_DATA_DIR:-}" ]; then
+    case "$ANTIGRAVITY_APP_DATA_DIR" in
+      /*) agy_data_dir="$ANTIGRAVITY_APP_DATA_DIR" ;;
+      *) agy_data_dir="$PWD/$ANTIGRAVITY_APP_DATA_DIR" ;;
+    esac
+    set -- --agy-data-dir "$agy_data_dir" "$@"
+  fi
+  if [ -n "${CODIFF_AGY_PATH:-}" ]; then
+    case "$CODIFF_AGY_PATH" in
+      /*) agy_executable_path="$CODIFF_AGY_PATH" ;;
+      *) agy_executable_path="$PWD/$CODIFF_AGY_PATH" ;;
+    esac
+    set -- --agy-executable-path "$agy_executable_path" "$@"
+  fi
   open -n "$app_path" --args "$@"
 }
 

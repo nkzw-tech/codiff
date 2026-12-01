@@ -77,7 +77,7 @@ const describeFetchError = (error, certificateTrust) => {
  *   openClaimPage?: boolean;
  *   openExternal: (url: string) => Promise<void>;
  *   serviceUrl: string;
- *   snapshot: unknown;
+ *   snapshot: Record<string, unknown>;
  *   trustCertificates?: typeof trustSystemCertificates;
  *   uploader?: {email?: string; name?: string};
  * }} options
@@ -150,6 +150,18 @@ const uploadSharedSnapshot = async ({
 
   if (!uploadToken) {
     throw new Error('Codiff share upload was not authorized in time.');
+  }
+
+  // Session excerpts are local input for review assistance and may contain private conversation.
+  const walkthrough = snapshot.walkthrough;
+  if (
+    snapshot.kind === 'codiff-walkthrough-share' &&
+    walkthrough &&
+    typeof walkthrough === 'object' &&
+    'context' in walkthrough
+  ) {
+    const { context: _context, ...sharedWalkthrough } = walkthrough;
+    snapshot = { ...snapshot, walkthrough: sharedWalkthrough };
   }
 
   const uploadResponse = await fetchShareService('upload request', `${baseUrl}/api/uploads`, {

@@ -128,3 +128,32 @@ test('streams hook output and returns stripped failure text', async () => {
     expect(await readFile(join(repoPath, 'example.txt'), 'utf8')).toBe('after\n');
   });
 });
+
+test('Antigravity commit rewrites receive only the selected working-tree patches', async () => {
+  const { readRepositoryState } = require('../git-state.cjs');
+  const { readCommitMessageReply } = require('../walkthrough-commit-message.cjs');
+  await withRepo(async (repoPath) => {
+    await writeFile(join(repoPath, 'selected.txt'), 'selected staged change\n');
+    await git(repoPath, ['add', 'selected.txt']);
+    await writeFile(join(repoPath, 'selected.txt'), 'selected unstaged change\n');
+    await writeFile(join(repoPath, 'dropped.txt'), 'dropped change\n');
+    const state = await readRepositoryState(repoPath);
+    const agent = {
+      id: 'agy',
+      label: 'Antigravity',
+      run: async (_root: string, prompt: string) => {
+        expect(prompt).toContain('+selected staged change');
+        expect(prompt).toContain('+selected unstaged change');
+        expect(prompt).not.toContain('dropped change');
+        expect(prompt).not.toContain('git diff --');
+        return JSON.stringify({ subject: 'Revise the selected file' });
+      },
+    };
+    expect(
+      await readCommitMessageReply(state, { paths: ['selected.txt'] }, agent, {}),
+    ).toMatchObject({
+      status: 'ready',
+      subject: 'Revise the selected file',
+    });
+  });
+});

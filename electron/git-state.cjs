@@ -3,8 +3,6 @@
 const { git, gitOrEmpty, parseStatus, validateRepositoryPath } = require('./git-state/common.cjs');
 const {
   listRepositoryHistory,
-  readBranchImageContent,
-  readBranchSectionContent,
   readBranchState,
   readBranchWorkingTreeImageContent,
   readBranchWorkingTreeSectionContent,
@@ -13,9 +11,9 @@ const {
   readCommitSectionContent,
   readCommitState,
   readResolvedCommitState,
-  readRangeImageContent,
-  readRangeSectionContent,
-  readRangeState,
+  readComparisonSourceImageContent,
+  readComparisonSourceSectionContent,
+  readComparisonSourceState,
 } = require('./git-state/commit.cjs');
 const { parseRepositoryWatcherStatus } = require('./repository-watcher.cjs');
 const {
@@ -68,6 +66,10 @@ const { annotateGeneratedFiles } = require('./generated-files.cjs');
  * @typedef {import('../core/types.ts').ReviewSource} ReviewSource
  */
 
+/** @param {ReviewSource | undefined} source */
+const isBranchOrRange = (source) =>
+  source?.type === 'range' || source?.type === 'branch' || source?.type === 'branch-diff';
+
 /** @param {string} launchPath @param {ReviewSource} [source] @param {{showWhitespace?: boolean}} [options] @returns {Promise<RepositoryState>} */
 const readRepositoryState = async (launchPath, source = { type: 'working-tree' }, options = {}) => {
   const state =
@@ -78,23 +80,17 @@ const readRepositoryState = async (launchPath, source = { type: 'working-tree' }
         )
       : source.type === 'commit'
         ? await readCommitState(launchPath, source.ref)
-        : source.type === 'range'
-          ? await readRangeState(launchPath, source.base, source.head, source.symmetric)
-          : source.type === 'branch' || source.type === 'branch-diff'
-            ? await readBranchState(launchPath, source)
-            : source.type === 'branch-working-tree'
-              ? await readBranchWorkingTreeState(launchPath, source, {
-                  showWhitespace: options.showWhitespace,
-                })
-              : await readWorkingTreeState(launchPath, {
-                  eagerContents: false,
-                  showWhitespace: options.showWhitespace,
-                });
-  const comparisonState =
-    source.type === 'commit' ||
-    source.type === 'range' ||
-    source.type === 'branch' ||
-    source.type === 'branch-diff';
+        : isBranchOrRange(source)
+          ? await readComparisonSourceState(launchPath, source)
+          : source.type === 'branch-working-tree'
+            ? await readBranchWorkingTreeState(launchPath, source, {
+                showWhitespace: options.showWhitespace,
+              })
+            : await readWorkingTreeState(launchPath, {
+                eagerContents: false,
+                showWhitespace: options.showWhitespace,
+              });
+  const comparisonState = source.type === 'commit' || isBranchOrRange(source);
   const [branch, annotatedState] = await Promise.all([
     gitOrEmpty(state.root, ['symbolic-ref', '--short', 'HEAD']),
     comparisonState ? state : annotateGeneratedFiles(state),
@@ -180,26 +176,17 @@ const readRepositoryHistory = (launchPath, limit, source) =>
 
 /** @param {string} launchPath @param {DiffSectionContentRequest} request */
 const readDiffSectionContent = async (launchPath, request) =>
-  request.source?.type === 'range'
-    ? readRangeSectionContent(
-        launchPath,
-        request.source.base,
-        request.source.head,
-        request.source.symmetric,
-        request.path,
-        { force: request.force },
-      )
-    : request.source?.type === 'branch' || request.source?.type === 'branch-diff'
-      ? readBranchSectionContent(launchPath, request.source, request.path, {
-          force: request.force,
-        })
-      : request.source?.type === 'branch-working-tree'
-        ? readBranchWorkingTreeSectionContent(launchPath, request)
-        : request.kind === 'commit' || request.source?.type === 'commit'
-          ? readCommitSectionContent(launchPath, request.source?.ref || 'HEAD', request.path, {
-              force: request.force,
-            })
-          : readWorkingTreeDiffSectionContent(launchPath, request);
+  isBranchOrRange(request.source)
+    ? readComparisonSourceSectionContent(launchPath, request.source, request.path, {
+        force: request.force,
+      })
+    : request.source?.type === 'branch-working-tree'
+      ? readBranchWorkingTreeSectionContent(launchPath, request)
+      : request.kind === 'commit' || request.source?.type === 'commit'
+        ? readCommitSectionContent(launchPath, request.source?.ref || 'HEAD', request.path, {
+            force: request.force,
+          })
+        : readWorkingTreeDiffSectionContent(launchPath, request);
 
 /** @param {string} launchPath @param {DiffImageContentRequest} request @returns {Promise<DiffImageContentResult>} */
 const readDiffImageContent = (launchPath, request) =>
@@ -207,21 +194,13 @@ const readDiffImageContent = (launchPath, request) =>
     ? (isGitLabReviewSource(request.source)
         ? readMergeRequestImageContent
         : readPullRequestImageContent)(launchPath, request.source, request.path)
-    : request.source?.type === 'range'
-      ? readRangeImageContent(
-          launchPath,
-          request.source.base,
-          request.source.head,
-          request.source.symmetric,
-          request.path,
-        )
-      : request.source?.type === 'branch' || request.source?.type === 'branch-diff'
-        ? readBranchImageContent(launchPath, request.source, request.path)
-        : request.source?.type === 'branch-working-tree'
-          ? readBranchWorkingTreeImageContent(launchPath, request)
-          : request.kind === 'commit' || request.source?.type === 'commit'
-            ? readCommitImageContent(launchPath, request.source?.ref || 'HEAD', request.path)
-            : readWorkingTreeDiffImageContent(launchPath, request);
+    : isBranchOrRange(request.source)
+      ? readComparisonSourceImageContent(launchPath, request.source, request.path)
+      : request.source?.type === 'branch-working-tree'
+        ? readBranchWorkingTreeImageContent(launchPath, request)
+        : request.kind === 'commit' || request.source?.type === 'commit'
+          ? readCommitImageContent(launchPath, request.source?.ref || 'HEAD', request.path)
+          : readWorkingTreeDiffImageContent(launchPath, request);
 
 module.exports = {
   PENDING_REVIEW_COMMENT_ERROR,

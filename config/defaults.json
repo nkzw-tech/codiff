@@ -1,6 +1,8 @@
 {
   "settings": {
     "agentBackend": "codex",
+    "agyModel": "agy-default",
+    "agyReasoningEffort": "",
     "checkForUpdates": true,
     "claudeModel": "sonnet",
     "codeFontFamily": "",

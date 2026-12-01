@@ -102,7 +102,9 @@ test('the initial view keeps both stops after the diff and JSON change', async (
   expect(launch.controller.getInitialRepositoryState(1, { ...launch.state.source })).toBe(
     launch.state,
   );
-  const walkthrough = launch.controller.takeInitialWalkthrough(1, { ...launch.state.source });
+  const walkthrough = launch.controller.takeInitialWalkthrough(1, {
+    ...launch.state.source,
+  })?.walkthrough;
   expect(walkthrough?.chapters[0].stops).toHaveLength(2);
   expect(walkthrough?.repo).toEqual({ branch: 'main', root: launch.path });
   expect(walkthrough?.source).toEqual(launch.state.source);
@@ -200,4 +202,28 @@ test('switching sources or closing a window discards its initial walkthrough', a
   await launch.open();
   launch.controller.clear(1);
   expect(launch.controller.takeInitialWalkthrough(1)).toBeUndefined();
+});
+
+test('keeps plain launches pending while resolving the window identity', async () => {
+  const window = Promise.withResolvers<{ webContents: { id: number } }>();
+  let opened = false;
+  const quit = vi.fn();
+  const controller = createWalkthroughLaunchController({
+    hasWindows: () => opened,
+    openWindow: async () => {
+      const result = await window.promise;
+      opened = true;
+      return result;
+    },
+    quit,
+    readRepositoryState: vi.fn(),
+  });
+  const pending = controller.open('/repo', { repositoryPathProvided: true, walkthrough: false });
+  expect(controller.hasPending()).toBe(true);
+  controller.quitIfIdle();
+  expect(quit).not.toHaveBeenCalled();
+  window.resolve({ webContents: { id: 1 } });
+  await pending;
+  expect(controller.hasPending()).toBe(false);
+  expect(quit).not.toHaveBeenCalled();
 });

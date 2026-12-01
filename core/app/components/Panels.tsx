@@ -258,23 +258,26 @@ export function RepositoryLoadErrorPanel({ error }: { error: RepositoryLoadError
 
 export function AgentUnavailablePanel({
   agentLabel,
+  onRetry,
   onShowFiles,
   reason,
-  title,
 }: {
   agentLabel: string;
+  onRetry: () => void;
   onShowFiles: () => void;
   reason?: string;
-  title?: string;
 }) {
   return (
     <>
-      <strong>{title ?? `${agentLabel} CLI not found`}</strong>
+      <strong>{agentLabel} CLI not found</strong>
       <p>
         {reason ??
           `Install ${agentLabel} and verify its CLI works in Terminal, then try the walkthrough again.`}
       </p>
       <div className="empty-panel-actions">
+        <button onClick={onRetry} type="button">
+          Retry Walkthrough
+        </button>
         <button onClick={onShowFiles} type="button">
           Review Files
         </button>

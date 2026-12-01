@@ -5,6 +5,7 @@ const {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   watch,
   writeFileSync,
 } = require('node:fs');
@@ -154,9 +155,13 @@ const normalizeDiffStyle = (diffStyle) =>
 /** @param {unknown} position @returns {'left' | 'right'} */
 const normalizeSidebarPosition = (position) => (position === 'right' ? 'right' : 'left');
 
-/** @param {unknown} backend @returns {'codex' | 'claude' | 'opencode' | 'pi'} */
+/** @param {unknown} backend @returns {'codex' | 'claude' | 'opencode' | 'pi' | 'agy'} */
 const normalizeAgentBackend = (backend) =>
-  backend === 'codex' || backend === 'claude' || backend === 'opencode' || backend === 'pi'
+  backend === 'codex' ||
+  backend === 'claude' ||
+  backend === 'opencode' ||
+  backend === 'pi' ||
+  backend === 'agy'
     ? backend
     : 'codex';
 
@@ -279,6 +284,14 @@ const mergeConfig = (raw) => {
     },
     settings: {
       agentBackend: normalizeAgentBackend(rawSettings.agentBackend),
+      agyModel:
+        typeof rawSettings.agyModel === 'string'
+          ? rawSettings.agyModel
+          : defaults.settings.agyModel,
+      agyReasoningEffort:
+        typeof rawSettings.agyReasoningEffort === 'string'
+          ? rawSettings.agyReasoningEffort.trim()
+          : defaults.settings.agyReasoningEffort,
       checkForUpdates:
         typeof rawSettings.checkForUpdates === 'boolean'
           ? rawSettings.checkForUpdates
@@ -382,6 +395,28 @@ const writeConfig = (config) => {
   };
 
   writeFileSync(getConfigPath(), JSON.stringify(output, null, 2) + '\n');
+};
+
+// Other startup work can save preferences before the login-shell lookup completes.
+// Keep that first-run lookup retryable across exits until a backend has been chosen.
+const getAgentDetectionMarker = () => join(getConfigDir(), 'initial-agent-detection.pending');
+
+const finishInitialAgentDetection = () => rmSync(getAgentDetectionMarker(), { force: true });
+
+/** @param {CodiffConfig} config */
+const beginInitialAgentDetection = (config) => {
+  if (existsSync(getConfigPath())) {
+    if (!existsSync(getAgentDetectionMarker())) return false;
+    if (config.settings.agentBackend !== defaultConfigTemplate.settings.agentBackend) {
+      finishInitialAgentDetection();
+      return false;
+    }
+    return true;
+  }
+
+  mkdirSync(getConfigDir(), { recursive: true });
+  writeFileSync(getAgentDetectionMarker(), '');
+  return true;
 };
 
 /**
@@ -489,8 +524,10 @@ const configToPreferences = (config) => ({
 });
 
 module.exports = {
+  beginInitialAgentDetection,
   configToPreferences,
   createDefaultConfig,
+  finishInitialAgentDetection,
   getConfigPath,
   initConfig,
   migrateFromPreferences,

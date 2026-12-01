@@ -46,12 +46,14 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from 'react';
+import agyIconUrl from '../../assets/agy.svg';
 import claudeIconUrl from '../../assets/claude.svg';
 import codexIconUrl from '../../assets/codex.svg';
 import opencodeIconUrl from '../../assets/opencode.svg';
 import piIconUrl from '../../assets/pi.svg';
 import { getShortcutLabel, matchesShortcut } from '../../config/keymap.ts';
-import type { CodiffDiffStyle, CodiffKeymap } from '../../config/types.ts';
+import type { CodiffAgentBackend, CodiffDiffStyle, CodiffKeymap } from '../../config/types.ts';
+import { getAgentLabel } from '../../lib/app-constants.ts';
 import type {
   CodeViewInstance,
   CodeViewItemMetadata,
@@ -446,7 +448,7 @@ function IdentityReviewAvatar({ identity }: { identity: GitIdentity | null }) {
   );
 }
 
-function AgentAvatar({ agentId }: { agentId: 'codex' | 'claude' | 'opencode' | 'pi' }) {
+function AgentAvatar({ agentId }: { agentId: CodiffAgentBackend }) {
   return (
     <img
       alt=""
@@ -457,14 +459,16 @@ function AgentAvatar({ agentId }: { agentId: 'codex' | 'claude' | 'opencode' | '
   );
 }
 
-const agentIconUrl = (agentId: 'codex' | 'claude' | 'opencode' | 'pi') => {
-  return agentId === 'pi'
-    ? piIconUrl
-    : agentId === 'opencode'
-      ? opencodeIconUrl
-      : agentId === 'claude'
-        ? claudeIconUrl
-        : codexIconUrl;
+const agentIconUrl = (agentId: CodiffAgentBackend) => {
+  return agentId === 'agy'
+    ? agyIconUrl
+    : agentId === 'pi'
+      ? piIconUrl
+      : agentId === 'opencode'
+        ? opencodeIconUrl
+        : agentId === 'claude'
+          ? claudeIconUrl
+          : codexIconUrl;
 };
 
 const canAskCodexForComment = (comment: ReviewComment) =>
@@ -1386,7 +1390,7 @@ function ReviewCommentEditor({
   onUpdateComment,
   supportsReviewCommentActions,
 }: {
-  agentId: 'codex' | 'claude' | 'opencode' | 'pi';
+  agentId: CodiffAgentBackend;
   agentLabel: string;
   comment: ReviewComment;
   displayName: string;
@@ -1404,6 +1408,8 @@ function ReviewCommentEditor({
   onUpdateComment: (commentId: string, body: string) => void;
   supportsReviewCommentActions: boolean;
 }) {
+  const replyAgentId = comment.codexReply?.agentId ?? agentId;
+  const replyAgentLabel = getAgentLabel(replyAgentId);
   const [editState, setEditState] = useState(() => ({
     commentId: comment.id,
     draft: comment.body,
@@ -1911,10 +1917,10 @@ function ReviewCommentEditor({
       </div>
       {comment.codexReply ? (
         <div className="review-comment codex">
-          <AgentAvatar agentId={agentId} />
+          <AgentAvatar agentId={replyAgentId} />
           <div className="review-comment-body codex">
             <div className="review-comment-header codex">
-              <strong>{agentLabel}</strong>
+              <strong>{replyAgentLabel}</strong>
             </div>
             <div
               className={`review-comment-codex-reply${
@@ -1922,10 +1928,10 @@ function ReviewCommentEditor({
               }${comment.codexReply.status === 'error' ? ' error' : ''}`}
             >
               {comment.codexReply.status === 'loading' ? (
-                <span className="review-comment-codex-loading">Waiting for {agentLabel}…</span>
+                <span className="review-comment-codex-loading">Waiting for {replyAgentLabel}…</span>
               ) : (
                 <ReadOnlyMarkdown
-                  ariaLabel={`${agentLabel} reply`}
+                  ariaLabel={`${replyAgentLabel} reply`}
                   className="review-comment-codex-reply-markdown"
                   density="compact"
                   value={comment.codexReply.body ?? comment.codexReply.error ?? ''}
@@ -1989,7 +1995,7 @@ function ReviewCommentThreadGroup({
   onUpdateComment,
   supportsReviewCommentActions,
 }: {
-  agentId: 'codex' | 'claude' | 'opencode' | 'pi';
+  agentId: CodiffAgentBackend;
   agentLabel: string;
   comments: ReadonlyArray<ReviewComment>;
   focusCommentId: string | null;
@@ -2161,7 +2167,7 @@ function ReviewAnnotation({
   onUpdateComment,
   supportsReviewCommentActions,
 }: {
-  agentId: 'codex' | 'claude' | 'opencode' | 'pi';
+  agentId: CodiffAgentBackend;
   agentLabel: string;
   annotation: DiffLineAnnotation<ReviewCommentAnnotationMetadata>;
   comments: ReadonlyArray<ReviewComment>;
@@ -2655,7 +2661,7 @@ export function ReviewCodeView({
   wordWrap,
 }: {
   activeSearchMatch: DiffSearchMatch | null;
-  agentId: 'codex' | 'claude' | 'opencode' | 'pi';
+  agentId: CodiffAgentBackend;
   agentLabel: string;
   allowViewedToggle?: boolean;
   blocks?: ReadonlyArray<ReviewDiffBlock>;

@@ -3,12 +3,13 @@
 const { execFileSync } = require('node:child_process');
 const { realpathSync } = require('node:fs');
 const { dirname, resolve } = require('node:path');
+const { resolveRangeRefs } = require('./git-state/commit.cjs');
 const { parseReviewUrl } = require('./review-source.cjs');
 
 /**
  * @typedef {import('../core/types.ts').ReviewSource} ReviewSource
  * @typedef {import('../core/types.ts').CodiffLaunchOptions} CodiffLaunchOptions
- * @typedef {{key: string; repositoryRoot: string; sourceKey: string}} WindowIdentity
+ * @typedef {{key: string; repositoryRoot: string; sourceKey: string; planDirectory?: string; range?: Extract<ReviewSource, {type: 'range'}>}} WindowIdentity
  * @typedef {{number: number; owner: string; repo: string}} ParsedPullRequest
  */
 
@@ -110,7 +111,7 @@ const getPullRequestSourceKey = (source) => {
 /** @param {string} repositoryRoot @param {ReviewSource} [source] */
 const getSourceKey = (repositoryRoot, source = { type: 'working-tree' }) => {
   if (source.type === 'working-tree') {
-    return 'working-tree';
+    return getResolvedSourceKey(source);
   }
 
   if (source.type === 'commit') {
@@ -158,6 +159,11 @@ const getSourceKey = (repositoryRoot, source = { type: 'working-tree' }) => {
 
 /** @param {ReviewSource} source */
 const getResolvedSourceKey = (source) => {
+  if (source.type === 'range') {
+    return source.resolved
+      ? `range:${JSON.stringify([source.base, source.head, source.symmetric, source.resolved.oldRef, source.resolved.newRef])}`
+      : null;
+  }
   if (source.type === 'working-tree') {
     return 'working-tree';
   }
@@ -176,8 +182,12 @@ const getResolvedSourceKey = (source) => {
   return null;
 };
 
-/** @param {string} repositoryPath @param {Partial<CodiffLaunchOptions>} [launchOptions] */
-const getWindowIdentity = (repositoryPath, launchOptions = {}) => {
+/**
+ * @param {string} repositoryPath
+ * @param {Partial<CodiffLaunchOptions>} [launchOptions]
+ * @returns {Promise<WindowIdentity | null>}
+ */
+const getWindowIdentity = async (repositoryPath, launchOptions = {}) => {
   if (launchOptions.planFile) {
     const planPath = getRealPath(launchOptions.planFile);
     const resultPath = launchOptions.planResultFile
@@ -185,11 +195,20 @@ const getWindowIdentity = (repositoryPath, launchOptions = {}) => {
       : 'standalone';
     return {
       key: `plan:${planPath}\0${resultPath}`,
-      repositoryRoot: getRealPath(dirname(planPath)),
+      planDirectory: dirname(planPath),
+      repositoryRoot: getRealPath(repositoryPath),
       sourceKey: `plan:${planPath}`,
     };
   }
   const repositoryRoot = resolveRepositoryRoot(repositoryPath);
+  const source = launchOptions.source;
+  if (source?.type === 'range') {
+    const resolved = await resolveRangeRefs(repositoryRoot, source).catch(() => undefined);
+    if (!resolved) return null;
+    const range = { ...source, resolved };
+    const identity = getWindowIdentityForRepositoryState({ root: repositoryRoot, source: range });
+    return identity && { ...identity, range };
+  }
   const implicitWalkthroughHead =
     launchOptions.walkthrough &&
     !launchOptions.walkthroughFile &&
@@ -199,7 +218,7 @@ const getWindowIdentity = (repositoryPath, launchOptions = {}) => {
       : null;
   const sourceKey = implicitWalkthroughHead
     ? `commit:${implicitWalkthroughHead}`
-    : getSourceKey(repositoryRoot, launchOptions.source);
+    : getSourceKey(repositoryRoot, source);
   return sourceKey
     ? {
         key: `${repositoryRoot}\0${sourceKey}`,
@@ -213,7 +232,10 @@ const getWindowIdentity = (repositoryPath, launchOptions = {}) => {
 const getWindowIdentityForSource = (repositoryPath, source) =>
   getWindowIdentity(repositoryPath, { source });
 
-/** @param {{root: string; source: ReviewSource}} state */
+/**
+ * @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source'>} state
+ * @returns {WindowIdentity | null}
+ */
 const getWindowIdentityForRepositoryState = (state) => {
   const repositoryRoot = getRealPath(state.root);
   const sourceKey = getResolvedSourceKey(state.source);
@@ -224,6 +246,39 @@ const getWindowIdentityForRepositoryState = (state) => {
         sourceKey,
       }
     : null;
+};
+
+/**
+ * Working-tree windows survive checkouts. Bind review material to the branch
+ * it came from, or to the commit when HEAD is detached.
+ * @param {WindowIdentity | null} identity
+ * @param {string | null} [branch] Branch captured when the review was read.
+ */
+const getReviewHandoffKey = (identity, branch) => {
+  if (!identity) return undefined;
+  if (
+    identity.sourceKey !== 'working-tree' &&
+    !identity.sourceKey.startsWith('branch-working-tree:')
+  ) {
+    return identity.key;
+  }
+  if (branch === undefined) {
+    try {
+      branch = execFileSync(
+        'git',
+        ['-C', identity.repositoryRoot, 'symbolic-ref', '--short', 'HEAD'],
+        {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        },
+      ).trim();
+    } catch {
+      branch = null;
+    }
+  }
+  if (branch) return `${identity.key}\0branch:${branch}`;
+  const head = resolveCommitRef(identity.repositoryRoot, 'HEAD');
+  return head ? `${identity.key}\0detached:${head}` : undefined;
 };
 
 /**
@@ -246,6 +301,7 @@ const findMatchingWindowIdentity = (identity, existingIdentities) => {
 
 module.exports = {
   findMatchingWindowIdentity,
+  getReviewHandoffKey,
   getWindowIdentity,
   getWindowIdentityForRepositoryState,
   getWindowIdentityForSource,

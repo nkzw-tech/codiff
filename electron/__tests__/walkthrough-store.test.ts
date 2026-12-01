@@ -79,6 +79,13 @@ test('round-trips an exact cache entry', () => {
   expect(existsSync(store.getWalkthroughStorePath(cacheKey))).toBe(true);
   expect(store.readStoredWalkthrough(cacheKey)?.title).toBe('Walkthrough');
   expect(store.readStoredWalkthrough('different-input-key')).toBe(null);
+
+  const agyCacheKey = 'agy-input-key';
+  store.writeStoredWalkthrough(agyCacheKey, {
+    ...sampleWalkthrough(),
+    agent: 'agy',
+  });
+  expect(store.readStoredWalkthrough(agyCacheKey)?.agent).toBe('agy');
 });
 
 test('replaces an existing cache entry', () => {

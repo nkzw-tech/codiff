@@ -1038,6 +1038,83 @@ test('preserves Pi as the narrative walkthrough agent', () => {
   expect(result.agent).toBe('pi');
 });
 
+test('preserves Antigravity as the narrative walkthrough agent', () => {
+  const context = {
+    messages: [{ role: 'user', text: 'Keep the Antigravity session linked.' }],
+    source: {
+      generatedAt: '2026-11-30T00:00:00.000Z',
+      threadId: '1e807545-aa93-4558-bb39-4014af89e368',
+      type: 'agy-session-excerpt',
+    },
+    version: 1,
+  };
+  const result = normalizeNarrativeWalkthrough(baseInput(), files, {
+    agent: 'agy',
+    context,
+    source: { type: 'working-tree' },
+  });
+
+  expect(result.agent).toBe('agy');
+  expect(result.context).toBe(context);
+});
+
+test('reuses a linked walkthrough until its transcript changes', () => {
+  const agent = { id: 'agy', label: 'Antigravity', normalizeModel: String };
+  const state = { branch: 'main', files, root: '/repo', source: { type: 'working-tree' } };
+  const key = (generatedAt: string, text: string) =>
+    getNarrativeWalkthroughCacheKey(state, agent, 'gemini-4-neon', {
+      messages: [{ role: 'user', text }],
+      source: { generatedAt, threadId: 'thread-1', type: 'agy-session-excerpt' },
+      version: 1,
+    });
+  const first = key('2026-11-30T00:00:00Z', 'Review the parser');
+  expect(key('2026-12-01T00:00:00Z', 'Review the parser')).toBe(first);
+  expect(key('2026-12-01T00:00:00Z', 'Review the cache')).not.toBe(first);
+});
+
+test('includes Antigravity reasoning effort in the narrative walkthrough cache key', () => {
+  const agyAgent = {
+    id: 'agy',
+    label: 'Antigravity',
+    normalizeModel: (value: unknown) =>
+      typeof value === 'string' && value.trim() ? value.trim() : 'agy-default',
+  };
+  const state = {
+    branch: 'main',
+    files,
+    generatedAt: '2026-11-30T00:00:00.000Z',
+    root: '/repo',
+    source: { type: 'working-tree' },
+  };
+  const defaultKey = getNarrativeWalkthroughCacheKey(
+    state,
+    agyAgent,
+    'gemini-4-neon',
+    null,
+    '',
+    '',
+  );
+  const highKey = getNarrativeWalkthroughCacheKey(
+    state,
+    agyAgent,
+    'gemini-4-neon',
+    null,
+    '',
+    'high',
+  );
+  const xhighKey = getNarrativeWalkthroughCacheKey(
+    state,
+    agyAgent,
+    'gemini-4-neon',
+    null,
+    '',
+    'xhigh',
+  );
+
+  expect(highKey).not.toBe(defaultKey);
+  expect(xhighKey).not.toBe(highKey);
+});
+
 test('preserves OpenCode as the narrative walkthrough agent', () => {
   const context = {
     messages: [{ role: 'user', text: 'Keep the OpenCode session linked.' }],

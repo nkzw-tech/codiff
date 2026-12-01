@@ -127,6 +127,15 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
       agent: {
         type: 'string',
       },
+      'agy-data-dir': {
+        type: 'string',
+      },
+      'agy-executable-path': {
+        type: 'string',
+      },
+      'agy-session': {
+        type: 'string',
+      },
       'claude-session': {
         type: 'string',
       },
@@ -251,6 +260,7 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
     : null;
   const envPullRequestUrl = useEnvironment ? process.env.CODIFF_PULL_REQUEST_URL || '' : '';
   const envReviewProvider = useEnvironment ? process.env.CODIFF_REVIEW_PROVIDER || '' : '';
+  const envAgySessionId = useEnvironment ? process.env.CODIFF_AGY_SESSION_ID || '' : '';
   const envCodexSessionId = useEnvironment ? process.env.CODIFF_CODEX_SESSION_ID || '' : '';
   const envClaudeSessionId = useEnvironment ? process.env.CODIFF_CLAUDE_SESSION_ID || '' : '';
   const envOpenCodeSessionId = useEnvironment ? process.env.CODIFF_OPENCODE_SESSION_ID || '' : '';
@@ -265,6 +275,16 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
   const envWalkthroughResultFilePath = useEnvironment
     ? process.env.CODIFF_WALKTHROUGH_RESULT_FILE || ''
     : '';
+  const agySessionId =
+    (typeof values['agy-session'] === 'string' ? values['agy-session'] : '') ||
+    envAgySessionId ||
+    undefined;
+  const agyExecutablePath =
+    (typeof values['agy-executable-path'] === 'string' ? values['agy-executable-path'] : '') ||
+    (useEnvironment ? process.env.CODIFF_AGY_PATH?.trim() : '');
+  const agyDataDir =
+    (typeof values['agy-data-dir'] === 'string' ? values['agy-data-dir'] : '') ||
+    (useEnvironment ? process.env.ANTIGRAVITY_APP_DATA_DIR?.trim() : '');
   const codexSessionId =
     (typeof values['codex-session'] === 'string' ? values['codex-session'] : '') ||
     envCodexSessionId ||
@@ -292,7 +312,8 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
     rawAgentBackend === 'codex' ||
     rawAgentBackend === 'claude' ||
     rawAgentBackend === 'opencode' ||
-    rawAgentBackend === 'pi'
+    rawAgentBackend === 'pi' ||
+    rawAgentBackend === 'agy'
       ? rawAgentBackend
       : undefined;
   const walkthroughContextPath =
@@ -330,6 +351,9 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
     launchOptions: {
       ...(values['apply-update'] === true ? { applyUpdate: true } : {}),
       ...(agentBackend ? { agentBackend } : {}),
+      ...(agyExecutablePath ? { agyExecutablePath: resolve(agyExecutablePath) } : {}),
+      ...(agySessionId ? { agySessionId } : {}),
+      ...(agySessionId && agyDataDir ? { agyDataDir: resolve(agyDataDir) } : {}),
       ...(claudeSessionId ? { claudeSessionId } : {}),
       ...(codexSessionId ? { codexSessionId } : {}),
       ...(opencodeSessionId ? { opencodeSessionId } : {}),
@@ -438,12 +462,17 @@ const getInitialRepositoryPath = (
   return launchPath;
 };
 
-const getLaunchOptions = () => getCommandLineLaunchOptions();
+// Capture the invoking shell's override before Electron starts serving other launches.
+const takeLaunchOptions = () => {
+  const options = getCommandLineLaunchOptions();
+  delete process.env.CODIFF_AGY_PATH;
+  return options;
+};
 
 module.exports = {
   getInitialRepositoryPath,
   getCommandLineLaunchOptions,
   getCommandLineRepositoryPath,
-  getLaunchOptions,
+  takeLaunchOptions,
   getLaunchPath,
 };

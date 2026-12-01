@@ -17,7 +17,7 @@ const {
 /**
  * @param {{
  *   hasWindows: () => boolean;
- *   openWindow: (repositoryPath: string, launchOptions: CodiffLaunchOptions, state?: Promise<RepositoryState>) => {webContents: {id: number}};
+ *   openWindow: (repositoryPath: string, launchOptions: CodiffLaunchOptions, state?: Promise<RepositoryState>) => {webContents: {id: number}} | Promise<{webContents: {id: number}}>;
  *   quit: () => void;
  *   readRepositoryState: (repositoryPath: string, launchOptions: CodiffLaunchOptions) => Promise<RepositoryState>;
  * }} options
@@ -67,13 +67,12 @@ const createWalkthroughLaunchController = ({
     /** @param {string} repositoryPath @param {CodiffLaunchOptions} launchOptions */
     open: async (repositoryPath, launchOptions) => {
       const { walkthroughFile, walkthroughResultFile } = launchOptions;
-      if (!walkthroughFile || !walkthroughResultFile) {
-        openWindow(repositoryPath, launchOptions);
-        return;
-      }
-
       pendingChecks += 1;
       try {
+        if (!walkthroughFile || !walkthroughResultFile) {
+          await openWindow(repositoryPath, launchOptions);
+          return;
+        }
         let input;
         try {
           input = JSON.parse(readFileSync(walkthroughFile, 'utf8'));
@@ -93,11 +92,12 @@ const createWalkthroughLaunchController = ({
           root: state.root,
           source: state.source,
         });
-        const window = openWindow(repositoryPath, launchOptions, Promise.resolve(state));
+        const window = await openWindow(repositoryPath, launchOptions, Promise.resolve(state));
         // Both initial renderer requests must use the snapshot accepted at launch.
         initialWalkthroughs.set(window.webContents.id, { state, walkthrough });
         reportResult(walkthroughResultFile, null);
       } catch (error) {
+        if (!walkthroughResultFile) throw error;
         reportResult(
           walkthroughResultFile,
           `Walkthrough file could not be applied to this diff: ${error instanceof Error ? error.message : String(error)}`,
@@ -112,7 +112,7 @@ const createWalkthroughLaunchController = ({
     takeInitialWalkthrough: (webContentsId, source) => {
       const snapshot = getInitialSnapshot(webContentsId, source);
       initialWalkthroughs.delete(webContentsId);
-      return snapshot?.walkthrough;
+      return snapshot;
     },
   };
 };

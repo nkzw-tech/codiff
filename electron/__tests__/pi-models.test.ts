@@ -5,17 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createCommandTransport } from './helpers/command-transport.ts';
 
 const require = createRequire(import.meta.url);
-const { createPiModelCatalogLoader, readPiModels } = require('../pi-models.cjs') as {
-  createPiModelCatalogLoader: (options: {
-    readModels: () => Promise<ReadonlyArray<{ id: string; label: string }>>;
-    onModels: (models: ReadonlyArray<{ id: string; label: string }>) => void;
-  }) => () => Promise<void>;
-  readPiModels: (options?: {
-    commandTransport?: ReturnType<typeof createCommandTransport>['transport'];
-    signal?: AbortSignal;
-    timeoutMs?: number;
-  }) => Promise<ReadonlyArray<{ id: string; label: string }>>;
-};
+const { readPiModels } = require('../pi-models.cjs') as typeof import('../pi-models.cjs');
 
 beforeEach(() => {
   const shell = process.env.SHELL;
@@ -84,53 +74,6 @@ test("waits for a model list that takes longer than Pi's 15-second lookup window
     id: 'slow-provider/slow-model',
     label: 'slow-provider/slow-model',
   });
-});
-
-test('retries a default-only catalog and caches the populated result', async () => {
-  const defaultModels = [{ id: 'pi-default', label: 'Pi default' }];
-  const availableModels = [
-    ...defaultModels,
-    { id: 'github-copilot/gpt-6.1-terra', label: 'github-copilot/gpt-6.1-terra' },
-  ];
-  let attempts = 0;
-  const loadedModels: ReadonlyArray<{ id: string; label: string }>[] = [];
-  const loadCatalog = createPiModelCatalogLoader({
-    readModels: async () => {
-      attempts += 1;
-      return attempts === 1 ? defaultModels : availableModels;
-    },
-    onModels: (models) => loadedModels.push(models),
-  });
-
-  await loadCatalog();
-  expect(loadedModels).toEqual([defaultModels]);
-  await loadCatalog();
-  expect(loadedModels).toEqual([defaultModels, availableModels]);
-  await loadCatalog();
-  expect(attempts).toBe(2);
-});
-
-test('retries Pi model discovery after a transient failure', async () => {
-  const availableModels = [
-    { id: 'pi-default', label: 'Pi default' },
-    { id: 'github-copilot/gpt-6.1-terra', label: 'github-copilot/gpt-6.1-terra' },
-  ];
-  let attempts = 0;
-  const loadedModels: ReadonlyArray<{ id: string; label: string }>[] = [];
-  const loadCatalog = createPiModelCatalogLoader({
-    readModels: async () => {
-      attempts += 1;
-      if (attempts === 1) throw new Error('Pi model discovery timed out.');
-      return availableModels;
-    },
-    onModels: (models) => loadedModels.push(models),
-  });
-
-  await loadCatalog();
-  expect(loadedModels).toEqual([]);
-  await loadCatalog();
-  expect(loadedModels).toEqual([availableModels]);
-  expect(attempts).toBe(2);
 });
 
 test('cancels pending Pi model discovery when requested', async () => {

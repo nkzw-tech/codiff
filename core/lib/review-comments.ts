@@ -263,7 +263,7 @@ export const getReviewCommentsDigest = (comments: ReadonlyArray<ReviewComment>) 
           comment.startLineNumber ?? ''
         }:${comment.startSide ?? ''}:${comment.anchor ?? ''}:${getCommentTextDigest(
           comment.body,
-        )}:${comment.codexReply?.status ?? ''}:${getCommentTextDigest(
+        )}:${comment.codexReply?.agentId ?? ''}:${comment.codexReply?.status ?? ''}:${getCommentTextDigest(
           comment.codexReply?.body,
         )}:${getCommentTextDigest(comment.codexReply?.error)}:${
           comment.remoteSubmit?.status ?? ''

@@ -16,6 +16,7 @@
     "codiff": "./bin/codiff.js"
   },
   "files": [
+    "agy",
     "bin",
     "claude",
     "config",

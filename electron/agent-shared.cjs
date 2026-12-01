@@ -7,7 +7,7 @@ const { delimiter, join } = require('node:path');
 
 /** @param {unknown} value @param {string} [fallback] */
 const oneLine = (value, fallback = '') =>
-  (typeof value === 'string' ? value : fallback).replace(/\s+/g, ' ').trim();
+  (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '') || fallback;
 
 /** @param {string} value @param {number} maxLength */
 const truncate = (value, maxLength) => {
@@ -188,19 +188,19 @@ const isExecutableFile = (path) => {
   }
 };
 
-/** @param {string} command */
-const getExecutableNames = (command) => {
+/** @param {string} command @param {NodeJS.ProcessEnv} env */
+const getExecutableNames = (command, env) => {
   if (process.platform !== 'win32') {
     return [command];
   }
 
-  const extensions = (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean);
+  const extensions = (env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean);
   return [command, ...extensions.map((extension) => `${command}${extension.toLowerCase()}`)];
 };
 
-/** @param {string} command */
-const findExecutableOnPath = (command) => {
-  const path = process.env.PATH;
+/** @param {string} command @param {NodeJS.ProcessEnv} [env] */
+const findExecutableOnPath = (command, env = process.env) => {
+  const path = env.PATH ?? (process.platform === 'win32' ? env.Path : undefined);
   if (!path) {
     return null;
   }
@@ -210,7 +210,7 @@ const findExecutableOnPath = (command) => {
       continue;
     }
 
-    for (const executable of getExecutableNames(command)) {
+    for (const executable of getExecutableNames(command, env)) {
       const candidate = join(directory, executable);
       if (isExecutableFile(candidate)) {
         return candidate;

@@ -65,6 +65,7 @@ import {
   defaultTerminalHelperStatus,
   getAgentLabel,
   HISTORY_PAGE_SIZE,
+  unavailableAgentByCode,
 } from './lib/app-constants.ts';
 import type {
   CodeViewInstance,
@@ -314,6 +315,7 @@ export default function App({
     updateActiveReviewCommentDraft,
     updateComment,
   } = useAppReviewComments({
+    agentId: codiffConfig.settings.agentBackend,
     isReviewActionDisabled: isPullRequestReviewActionDisabled,
     onCommentFileChange: bumpItemVersion,
     stateRef,
@@ -670,15 +672,6 @@ export default function App({
         }
         return;
       }
-
-      void window.codiff
-        .getAgentSkillStatus()
-        .catch(() => defaultAgentSkillStatus)
-        .then((status) => {
-          if (!canceled) {
-            setAgentSkillStatus(status);
-          }
-        });
 
       void window.codiff
         .getTerminalHelperStatus()
@@ -1771,15 +1764,30 @@ export default function App({
       });
   }, []);
 
-  const activeAgentBackend = launchOptions.agentBackend ?? codiffConfig.settings.agentBackend;
+  const activeAgentBackend = codiffConfig.settings.agentBackend;
+  useEffect(() => {
+    if (launchOptions.planFile) {
+      return;
+    }
+    let canceled = false;
+    void window.codiff
+      .getAgentSkillStatus()
+      .catch(() => defaultAgentSkillStatus)
+      .then((status) => {
+        if (!canceled) {
+          setAgentSkillStatus(status);
+        }
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [activeAgentBackend, launchOptions.planFile]);
+  const unavailableAgent = walkthroughError?.code && unavailableAgentByCode[walkthroughError.code];
   const showAgentUnavailablePanel =
     sidebarMode === 'walkthrough' &&
     !narrativeWalkthrough &&
     !walkthroughLoading &&
-    (walkthroughError?.code === 'CODEX_NOT_FOUND' ||
-      walkthroughError?.code === 'CLAUDE_NOT_FOUND' ||
-      walkthroughError?.code === 'OPENCODE_NOT_FOUND' ||
-      walkthroughError?.code === 'PI_NOT_FOUND');
+    unavailableAgent;
   const markInitialContentReady = useInitialWindowReveal(
     configLoaded &&
       Boolean(
@@ -2136,6 +2144,11 @@ export default function App({
             narrativeWalkthrough={narrativeWalkthrough}
             onActivatePath={activatePath}
             onLoadMoreHistory={loadMoreHistory}
+            onRetryWalkthrough={
+              walkthroughError?.agentId && !walkthroughError.code
+                ? () => changeSidebarMode('walkthrough')
+                : undefined
+            }
             onSearchQueryChange={
               sidebarMode === 'history' ? setHistorySearchQuery : setFileSearchQuery
             }
@@ -2231,10 +2244,10 @@ export default function App({
           <div className="empty-state">
             <div className="empty-panel squircle">
               <AgentUnavailablePanel
-                agentLabel={agentLabel}
+                agentLabel={getAgentLabel(unavailableAgent)}
+                onRetry={() => changeSidebarMode('walkthrough')}
                 onShowFiles={() => setSidebarMode('tree')}
                 reason={walkthroughError?.reason}
-                title={walkthroughError?.code === 'PI_NOT_FOUND' ? 'Pi CLI not found' : undefined}
               />
             </div>
           </div>

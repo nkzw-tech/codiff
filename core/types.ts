@@ -1,5 +1,5 @@
 import type { MarkdownAnnotationAnchor } from '@nkzw/mdx-editor';
-import type { CodiffDiffStyle } from './config/types.ts';
+import type { CodiffAgentBackend, CodiffDiffStyle } from './config/types.ts';
 
 export type DiffSection = {
   binary: boolean;
@@ -150,6 +150,8 @@ export type ReviewSource =
       base: string;
       /** Head ref (right side). */
       head: string;
+      /** Commits displayed by this snapshot, including the merge base for symmetric ranges. */
+      resolved?: { newRef: string; oldRef: string };
       /** `true` for `base...head` (merge-base), `false` for `base..head` (direct). */
       symmetric: boolean;
       type: 'range';
@@ -423,7 +425,7 @@ export type SharedPlanSnapshot = {
     version: 1;
   };
   source?: {
-    agent?: 'claude' | 'codex' | 'opencode' | 'pi';
+    agent?: 'agy' | 'claude' | 'codex' | 'opencode' | 'pi';
     sessionId?: string;
   };
   version: 1;
@@ -463,6 +465,8 @@ export type WalkthroughContext = {
     generatedAt: string;
     threadId?: string;
     type:
+      | 'agy-session'
+      | 'agy-session-excerpt'
       | 'codex-session'
       | 'codex-session-excerpt'
       | 'claude-session'
@@ -477,7 +481,10 @@ export type WalkthroughContext = {
 };
 
 export type CodiffLaunchOptions = {
-  agentBackend?: 'codex' | 'claude' | 'opencode' | 'pi';
+  agentBackend?: 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
+  agyDataDir?: string;
+  agyExecutablePath?: string;
+  agySessionId?: string;
   applyUpdate?: boolean;
   claudeSessionId?: string;
   codexSessionId?: string;
@@ -632,7 +639,7 @@ export type WalkthroughCommit = {
 };
 
 export type NarrativeWalkthrough = {
-  agent: 'codex' | 'claude' | 'opencode' | 'pi';
+  agent: 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
   chapters: ReadonlyArray<WalkthroughChapter>;
   /**
    * When present, the diff is a committable staging set: Codiff adds a commit
@@ -664,7 +671,13 @@ export type NarrativeWalkthroughResult =
       walkthrough: NarrativeWalkthrough;
     }
   | {
-      code?: 'CODEX_NOT_FOUND' | 'CLAUDE_NOT_FOUND' | 'OPENCODE_NOT_FOUND' | 'PI_NOT_FOUND';
+      agentId?: CodiffAgentBackend;
+      code?:
+        | 'AGY_NOT_FOUND'
+        | 'CODEX_NOT_FOUND'
+        | 'CLAUDE_NOT_FOUND'
+        | 'OPENCODE_NOT_FOUND'
+        | 'PI_NOT_FOUND';
       reason: string;
       status: 'unavailable';
     };
@@ -751,11 +764,18 @@ export type ReviewAssistantRequest = {
 
 export type ReviewAssistantResult =
   | {
+      agentId: CodiffAgentBackend;
       reply: string;
       status: 'ready';
     }
   | {
-      code?: 'CODEX_NOT_FOUND' | 'CLAUDE_NOT_FOUND' | 'OPENCODE_NOT_FOUND' | 'PI_NOT_FOUND';
+      agentId: CodiffAgentBackend;
+      code?:
+        | 'AGY_NOT_FOUND'
+        | 'CODEX_NOT_FOUND'
+        | 'CLAUDE_NOT_FOUND'
+        | 'OPENCODE_NOT_FOUND'
+        | 'PI_NOT_FOUND';
       reason: string;
       status: 'unavailable';
     };
@@ -831,7 +851,9 @@ export type DiffImageContentResult =
 export type CodiffTheme = 'system' | 'light' | 'dark';
 
 export type CodiffPreferences = {
-  agentBackend: 'codex' | 'claude' | 'opencode' | 'pi';
+  agentBackend: 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
+  agyModel: string;
+  agyReasoningEffort: string;
   claudeModel: string;
   codeFontFamily: string;
   codeFontSize: number;

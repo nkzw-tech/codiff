@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from 'vite-plus/test';
 import { fileHasVisibleDiff, getDiffLineCount } from '../lib/diff.ts';
+import { getRefreshSource } from '../lib/source.ts';
 import type {
   DiffSection,
   DiffSectionContentRequest,
@@ -1985,10 +1986,12 @@ test('readRepositoryState builds a diff for a base...head range', () =>
   withRepo(async (repo) => {
     await writeRepoFile(repo, 'keep.txt', 'base\n');
     await commitAll(repo, 'first');
+    const baseCommit = (await git(repo, ['rev-parse', 'HEAD'])).trim();
     await git(repo, ['branch', 'base']);
     await writeRepoFile(repo, 'keep.txt', 'base\nmore\n');
     await writeRepoFile(repo, 'added.txt', 'new file\n');
     await commitAll(repo, 'second');
+    const headCommit = (await git(repo, ['rev-parse', 'HEAD'])).trim();
     await git(repo, ['branch', 'head']);
     // A commit made only on base must not appear in base...head (merge-base diff).
     await git(repo, ['checkout', 'base']);
@@ -2002,9 +2005,47 @@ test('readRepositoryState builds a diff for a base...head range', () =>
       type: 'range',
     });
 
-    expect(state.source).toEqual({ base: 'base', head: 'head', symmetric: true, type: 'range' });
+    expect(state.source).toEqual({
+      base: 'base',
+      head: 'head',
+      resolved: {
+        newRef: headCommit,
+        oldRef: baseCommit,
+      },
+      symmetric: true,
+      type: 'range',
+    });
     expect(state.files.map((file) => file.path).sort()).toEqual(['added.txt', 'keep.txt']);
     const added = state.files.find((file) => file.path === 'added.txt');
     expect(added?.status).toBe('added');
     expect(added?.sections[0]?.patch).toContain('new file');
+  }));
+
+test('range content stays on the displayed commits until a refresh', () =>
+  withRepo(async (repo) => {
+    const padding = 'large committed line\n'.repeat(60_000);
+    const commitVersion = async (version: string) => {
+      await writeRepoFile(repo, 'large.txt', padding + version + '\n');
+      await commitAll(repo, version);
+    };
+    await commitVersion('one');
+    await commitVersion('two');
+    const source = { base: 'HEAD~1', head: 'HEAD', symmetric: false, type: 'range' } as const;
+    const displayed = await readRepositoryState(repo, source);
+    expect(displayed.files[0].sections[0].loadState).toBe('deferred');
+    await commitVersion('three');
+
+    const loadPatch = async (source: ReviewSource) =>
+      (
+        await readDiffSectionContent(repo, {
+          force: true,
+          kind: 'commit',
+          path: 'large.txt',
+          source,
+        })
+      ).patch;
+    expect(await loadPatch(displayed.source)).toContain('-one\n+two');
+    expect((await readRepositoryState(repo, displayed.source)).source).toEqual(displayed.source);
+    const refreshed = await readRepositoryState(repo, getRefreshSource(displayed.source));
+    expect(await loadPatch(refreshed.source)).toContain('-two\n+three');
   }));

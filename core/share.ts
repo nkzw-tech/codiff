@@ -126,7 +126,7 @@ export const planShareManifestV1Schema = looseObject({
   }),
   source: optional(
     looseObject({
-      agent: optional(picklist(['claude', 'codex', 'opencode', 'pi'])),
+      agent: optional(picklist(['agy', 'claude', 'codex', 'opencode', 'pi'])),
       sessionId: optional(boundedString(200)),
     }),
   ),
