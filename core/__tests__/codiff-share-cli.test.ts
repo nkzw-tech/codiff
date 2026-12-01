@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { chmod, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from 'vite-plus/test';
 import {
@@ -569,7 +569,7 @@ exit 1
   15_000,
 );
 
-test('codiff --share with Antigravity retries a missing model and persists its default effort', async () => {
+test('Antigravity share fallbacks preserve preferences for executable overrides', async () => {
   await using directory = await createTemporaryDirectory('codiff-agy-generate-share-');
   const repositoryPath = join(directory.path, 'repo');
   const fakeAgyPath = join(directory.path, 'agy');
@@ -703,22 +703,31 @@ process.stdin.on('end', () => {
 
   await using _server = await bindDisposableHttpServer(server);
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const { stderr, stdout } = await execFileAsync(
-    process.execPath,
-    [resolve('bin/codiff.js'), '--share', '--agy-session', sessionId, repositoryPath],
-    {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        AGY_ARGS_FILE: agyArgsPath,
-        ANTIGRAVITY_APP_DATA_DIR: dataDir,
-        CODIFF_AGY_PATH: fakeAgyPath,
-        CODIFF_SHARE_SERVER_URL: origin,
-        HOME: homePath,
+  const share = (override: boolean) =>
+    execFileAsync(
+      process.execPath,
+      [resolve('bin/codiff.js'), '--share', '--agy-session', sessionId, repositoryPath],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          AGY_ARGS_FILE: agyArgsPath,
+          ANTIGRAVITY_APP_DATA_DIR: dataDir,
+          CODIFF_AGY_PATH: override ? fakeAgyPath : undefined,
+          CODIFF_SHARE_SERVER_URL: origin,
+          HOME: homePath,
+          PATH: [directory.path, process.env.PATH].join(delimiter),
+        },
       },
-    },
-  );
+    );
 
+  await share(true);
+  const configPath = join(homePath, '.codiff', 'codiff.jsonc');
+  expect(JSON.parse(await readFile(configPath, 'utf8')).settings).toMatchObject({
+    agyModel: 'gemini-4-neon',
+    agyReasoningEffort: 'xhigh',
+  });
+  const { stderr, stdout } = await share(false);
   const body = uploadedBody as unknown as UploadedBody;
   const [agyArgs, retryArgs] = (await readFile(agyArgsPath, 'utf8'))
     .trimEnd()
@@ -726,7 +735,7 @@ process.stdin.on('end', () => {
     .map((line) => JSON.parse(line) as Array<string>);
   expect(retryArgs).not.toContain('--model');
   expect(retryArgs).not.toContain('--effort');
-  const savedConfig = await readFile(join(homePath, '.codiff', 'codiff.jsonc'), 'utf8');
+  const savedConfig = await readFile(configPath, 'utf8');
   expect(savedConfig).toContain('"agyModel": "agy-default"');
   expect(savedConfig).toContain('"agyReasoningEffort": ""');
   expect(agyArgs[agyArgs.indexOf('--model') + 1]).toBe('gemini-4-neon');

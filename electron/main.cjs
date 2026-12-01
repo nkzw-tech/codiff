@@ -57,6 +57,7 @@ const {
   applyAgentPreference,
   detectInitialAgentBackend,
   getAgent,
+  getReviewSessionOptions,
   listAgents,
   normalizeAgentBackend,
 } = require('./agent.cjs');
@@ -164,6 +165,10 @@ const windowRepositories = new Map();
 const windowLaunchOptions = new Map();
 /** @type {Map<number, Promise<RepositoryState>>} */
 const windowInitialRepositoryStates = new Map();
+/** The review that accepted each linked Antigravity conversation, independent of navigation.
+ * @type {Map<number, Promise<string | undefined>>} */
+const agyHandoffReviewKeys = new Map();
+
 /** @type {Map<number, symbol>} */
 const windowRepositoryRequests = new Map();
 /** @type {Map<number, number>} */
@@ -292,6 +297,22 @@ const getMarkdownDocumentContext = (webContentsId) => ({
   planFile: windowLaunchOptions.get(webContentsId)?.planFile,
   repositoryRoot: getWindowRepositoryRoot(webContentsId),
 });
+
+/** @param {number} id @param {CodiffLaunchOptions} options @param {Promise<RepositoryState>} state */
+const setInitialRepositoryState = (id, options, state) => {
+  windowInitialRepositoryStates.set(id, state);
+  if (options.agySessionId) {
+    agyHandoffReviewKeys.set(
+      id,
+      state.then(
+        (review) => getWindowIdentityForRepositoryState(review)?.key,
+        () => undefined,
+      ),
+    );
+  } else {
+    agyHandoffReviewKeys.delete(id);
+  }
+};
 
 /** @param {number} webContentsId @param {RepositoryState} state */
 const storeResolvedRepositoryState = (webContentsId, state) => {
@@ -549,13 +570,14 @@ const selectAgentModel = (agent, model) => {
 const getAgentOptions = (agent) => {
   const effortKey = agent.reasoningEffortSettingKey;
   const model = config.settings[agent.modelSettingKey];
+  let reasoningEffort = effortKey ? config.settings[effortKey] : undefined;
   if (agent.id === 'agy' && model === DEFAULT_AGY_MODEL && config.settings.agyReasoningEffort) {
     const modelInfo = findAgentModelInfo(agent, getDiscoveredModelsForAgent(agent), model);
-    const effort = resolveModelSelectionReasoningEffort({
+    reasoningEffort = resolveModelSelectionReasoningEffort({
       modelInfo,
       selectedEffort: config.settings.agyReasoningEffort,
     });
-    if (!effort) {
+    if (!reasoningEffort && !agent.agyExecutablePath) {
       updateConfig({ settings: { ...config.settings, agyReasoningEffort: '' } });
     }
   }
@@ -563,10 +585,11 @@ const getAgentOptions = (agent) => {
   return {
     fallbackModel: agent.fallbackModel,
     model,
-    reasoningEffort: originalEffort || undefined,
+    reasoningEffort: reasoningEffort || undefined,
     /** @param {string} fallbackModel @param {string} originalModel @param {string} [fallbackEffort] */
     onModelFallback: async (fallbackModel, originalModel, fallbackEffort) => {
       if (
+        !agent.agyExecutablePath &&
         config.settings[agent.modelSettingKey] === originalModel &&
         (!effortKey || config.settings[effortKey] === originalEffort)
       ) {
@@ -1211,7 +1234,7 @@ const createWindow = (
   });
   initialRepositoryState?.catch(() => {});
   if (initialRepositoryState) {
-    windowInitialRepositoryStates.set(webContentsId, initialRepositoryState);
+    setInitialRepositoryState(webContentsId, launchOptions, initialRepositoryState);
   }
   if (
     !launchOptions.planFile &&
@@ -1322,6 +1345,7 @@ const createWindow = (
     windowRepositories.delete(webContentsId);
     windowRepositoryRequests.delete(webContentsId);
     windowLaunchOptions.delete(webContentsId);
+    agyHandoffReviewKeys.delete(webContentsId);
     if (!quitting) {
       Menu.setApplicationMenu(buildApplicationMenu());
     }
@@ -1491,8 +1515,9 @@ const focusOrCreateWindow = (
         readyPlanWindows.delete(matchingWebContentsId);
         windowInitialRepositoryStates.delete(matchingWebContentsId);
       } else {
-        windowInitialRepositoryStates.set(
+        setInitialRepositoryState(
           matchingWebContentsId,
+          launchOptions,
           preloadedRepositoryState ||
             readInitialRepositoryStateWithConfig(repositoryPath, launchOptions),
         );
@@ -1509,6 +1534,9 @@ const focusOrCreateWindow = (
       const next = applyAgentLaunchOverride(current, launchOptions, config.settings.agentBackend);
       if (next !== current) {
         windowLaunchOptions.set(matchingWebContentsId, next);
+        if (launchOptions.agySessionId && next.agySessionId === launchOptions.agySessionId) {
+          agyHandoffReviewKeys.set(matchingWebContentsId, Promise.resolve(identity?.key));
+        }
         matchingWindow.webContents.send(
           'codiff:configChanged',
           getWindowConfig(matchingWebContentsId),
@@ -1983,17 +2011,25 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
   try {
     const agent = await resolveRequestAgent(event.sender.id);
     const launchOptions = windowLaunchOptions.get(event.sender.id);
-    const readSessionContext = () =>
+    const handoffReviewKey = agyHandoffReviewKeys.get(event.sender.id);
+    /** @param {CodiffLaunchOptions | undefined} sessionOptions */
+    const readSessionContext = (sessionOptions) =>
       agent.readSessionContext(
-        launchOptions?.[agent.sessionLaunchOptionKey],
-        launchOptions?.agyDataDir ?? '',
+        sessionOptions?.[agent.sessionLaunchOptionKey],
+        sessionOptions?.agyDataDir ?? '',
       );
     const initialWalkthrough = walkthroughLaunchController.takeInitialWalkthrough(
       event.sender.id,
       source,
     );
     if (initialWalkthrough) {
-      const sessionContext = await Promise.resolve(readSessionContext()).catch(() => null);
+      const sessionOptions = await getReviewSessionOptions(agent, launchOptions, handoffReviewKey, {
+        root: initialWalkthrough.repo.root,
+        source: initialWalkthrough.source,
+      });
+      const sessionContext = await Promise.resolve(readSessionContext(sessionOptions)).catch(
+        () => null,
+      );
       return {
         status: 'ready',
         walkthrough: {
@@ -2008,7 +2044,13 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       repositoryPath,
       source || launchOptions?.source,
     );
-    const walkthroughFile = launchOptions?.walkthroughFile;
+    const sessionOptions = await getReviewSessionOptions(
+      agent,
+      launchOptions,
+      handoffReviewKey,
+      state,
+    );
+    const walkthroughFile = sessionOptions?.walkthroughFile;
     if (walkthroughFile) {
       let contents;
       let input;
@@ -2022,7 +2064,9 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
         };
       }
 
-      const sessionContext = await Promise.resolve(readSessionContext()).catch(() => null);
+      const sessionContext = await Promise.resolve(readSessionContext(sessionOptions)).catch(
+        () => null,
+      );
       try {
         input = JSON.parse(contents);
       } catch (error) {
@@ -2064,8 +2108,8 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
     }
 
     const walkthroughContext = mergeWalkthroughContexts(
-      launchOptions?.walkthroughContext,
-      await readSessionContext(),
+      sessionOptions?.walkthroughContext,
+      await readSessionContext(sessionOptions),
     );
     const agentOptions = getAgentOptions(agent);
     const walkthroughModel = resolveNarrativeWalkthroughModel(
@@ -2191,13 +2235,26 @@ ipcMain.handle('codiff:getFeatureFlags', async (event) => {
 ipcMain.handle('codiff:askReviewAssistant', async (event, request) => {
   const agent = await resolveRequestAgent(event.sender.id);
   const agentOptions = getAgentOptions(agent);
+  const handoffReviewKey = agyHandoffReviewKeys.get(event.sender.id);
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
   const launchOptions = windowLaunchOptions.get(event.sender.id);
   const state = await readRepositoryStateWithConfig(
     repositoryPath,
     request?.source || launchOptions?.source,
   );
-  const result = await readReviewAssistantReply(state, request, agent, agentOptions, launchOptions);
+  const sessionOptions = await getReviewSessionOptions(
+    agent,
+    launchOptions,
+    handoffReviewKey,
+    state,
+  );
+  const result = await readReviewAssistantReply(
+    state,
+    request,
+    agent,
+    agentOptions,
+    sessionOptions,
+  );
   return { ...result, agentId: agent.id };
 });
 

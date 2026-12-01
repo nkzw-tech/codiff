@@ -2144,6 +2144,11 @@ export default function App({
             narrativeWalkthrough={narrativeWalkthrough}
             onActivatePath={activatePath}
             onLoadMoreHistory={loadMoreHistory}
+            onRetryWalkthrough={
+              walkthroughError?.agentId && !walkthroughError.code
+                ? () => changeSidebarMode('walkthrough')
+                : undefined
+            }
             onSearchQueryChange={
               sidebarMode === 'history' ? setHistorySearchQuery : setFileSearchQuery
             }

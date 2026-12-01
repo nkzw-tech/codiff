@@ -240,7 +240,10 @@ const generateAndShareWalkthrough = async ({
   walkthroughContextPath,
 }) => {
   const config = readConfig();
-  const agent = getAgent(agentOverride || config.settings.agentBackend);
+  const agent = getAgent(
+    agentOverride || config.settings.agentBackend,
+    process.env.CODIFF_AGY_PATH?.trim(),
+  );
   const [state, uploader] = await readGeneratedShareState(repositoryPath, source, config);
   const sessionIds = {
     agySessionId,
@@ -263,6 +266,7 @@ const generateAndShareWalkthrough = async ({
         ? { reasoningEffort: config.settings[agent.reasoningEffortSettingKey] || undefined }
         : {}),
       onModelFallback: async (fallbackModel, _originalModel, fallbackEffort) => {
+        if (agent.agyExecutablePath) return;
         const latest = readConfig();
         const effortKey = agent.reasoningEffortSettingKey;
         if (

@@ -1,6 +1,7 @@
 // @ts-check
 
 const agy = require('./agy.cjs');
+const { getWindowIdentityForRepositoryState } = require('./window-identity.cjs');
 const codex = require('./codex.cjs');
 const claude = require('./claude.cjs');
 const opencode = require('./opencode.cjs');
@@ -301,12 +302,25 @@ const applyAgentLaunchOverride = (
   return next;
 };
 
+/**
+ * @param {Agent} agent
+ * @param {import('../core/types.ts').CodiffLaunchOptions | undefined} launchOptions
+ * @param {Promise<string | undefined> | undefined} handoffReviewKey
+ * @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source'>} state
+ */
+const getReviewSessionOptions = async (agent, launchOptions, handoffReviewKey, state) => {
+  if (agent.id !== 'agy' || !launchOptions?.agySessionId) return launchOptions;
+  const key = await handoffReviewKey;
+  return key && key === getWindowIdentityForRepositoryState(state)?.key ? launchOptions : undefined;
+};
+
 module.exports = {
   applyAgentLaunchOverride,
   applyAgentPreference,
   detectInitialAgentBackend,
   getAgentMenuModels,
   getAgent,
+  getReviewSessionOptions,
   listAgents,
   normalizeAgentBackend,
 };

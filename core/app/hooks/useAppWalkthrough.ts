@@ -223,10 +223,7 @@ export function useAppWalkthrough({
       setSidebarMode('walkthrough');
       setWalkthroughUnread(false);
       const errorStillApplies =
-        walkthroughError &&
-        !walkthroughError.code &&
-        (!walkthroughError.agentId ||
-          walkthroughError.agentId === preferencesRef.current.agentBackend);
+        walkthroughError && !walkthroughError.code && !walkthroughError.agentId;
       if (narrativeWalkthrough || errorStillApplies || walkthroughLoading || !state) {
         return;
       }
@@ -239,14 +236,7 @@ export function useAppWalkthrough({
 
       loadNarrativeWalkthrough(state.source);
     },
-    [
-      loadNarrativeWalkthrough,
-      narrativeWalkthrough,
-      preferencesRef,
-      state,
-      walkthroughError,
-      walkthroughLoading,
-    ],
+    [loadNarrativeWalkthrough, narrativeWalkthrough, state, walkthroughError, walkthroughLoading],
   );
 
   const openCommitView = useCallback(() => {

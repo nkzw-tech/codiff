@@ -27,6 +27,7 @@ export function Sidebar({
   narrativeWalkthrough,
   onActivatePath,
   onLoadMoreHistory,
+  onRetryWalkthrough,
   onSearchQueryChange,
   onSelectSource,
   onShareWalkthrough,
@@ -56,6 +57,7 @@ export function Sidebar({
   narrativeWalkthrough: NarrativeWalkthrough | null;
   onActivatePath: (path: string) => void;
   onLoadMoreHistory: () => void;
+  onRetryWalkthrough?: () => void;
   onSearchQueryChange: (query: string) => void;
   onSelectSource: (source: ReviewSource) => void;
   onShareWalkthrough?: () => void;
@@ -145,6 +147,11 @@ export function Sidebar({
             <div className="sidebar-walkthrough-status" title={walkthroughError.reason}>
               <strong>Walkthrough unavailable</strong>
               <span>{walkthroughError.reason}</span>
+              {onRetryWalkthrough && (
+                <Button onClick={onRetryWalkthrough} size="sm" type="button">
+                  Retry Walkthrough
+                </Button>
+              )}
             </div>
           ) : null}
         </>

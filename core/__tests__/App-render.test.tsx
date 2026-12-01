@@ -4267,7 +4267,11 @@ test('the reviewer follows backend changes after a window launched with --agent'
   }
 });
 
-test.each(['agy', 'codex'])('retries the failed walkthrough with %s', async (backend) => {
+test.each([
+  { backend: 'agy', missingCli: false },
+  { backend: 'agy', missingCli: true },
+  { backend: 'codex', missingCli: true },
+])('retries $backend walkthrough (missing CLI: $missingCli)', async ({ backend, missingCli }) => {
   const config = createDefaultConfig();
   config.settings.agentBackend = 'agy';
   let notifyConfig: ((nextConfig: typeof config) => void) | undefined;
@@ -4275,8 +4279,8 @@ test.each(['agy', 'codex'])('retries the failed walkthrough with %s', async (bac
     .fn<Window['codiff']['getNarrativeWalkthrough']>()
     .mockResolvedValueOnce({
       agentId: 'agy',
-      code: 'AGY_NOT_FOUND',
-      reason: 'Antigravity CLI was not found.',
+      ...(missingCli ? { code: 'AGY_NOT_FOUND' as const } : {}),
+      reason: missingCli ? 'Antigravity CLI was not found.' : 'Antigravity CLI is not logged in.',
       status: 'unavailable',
     })
     .mockResolvedValue({
@@ -4320,7 +4324,9 @@ test.each(['agy', 'codex'])('retries the failed walkthrough with %s', async (bac
     root.render(<App />);
   });
   await waitFor(() => {
-    expect(container.textContent).toContain('Antigravity CLI not found');
+    expect(container.textContent).toContain(
+      missingCli ? 'Antigravity CLI not found' : 'Antigravity CLI is not logged in.',
+    );
   });
   if (backend === 'agy') {
     const retry = [...container.querySelectorAll('button')].find(

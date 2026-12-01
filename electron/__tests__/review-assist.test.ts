@@ -67,8 +67,8 @@ const createPullRequestAssistantState = (description: string) => ({
   source: {
     description,
     number: 42,
-    provider: 'github',
-    type: 'pull-request',
+    provider: 'github' as const,
+    type: 'pull-request' as const,
     url: 'https://github.com/nkzw-tech/codiff/pull/42',
   },
 });
@@ -306,4 +306,44 @@ test('inline replies use only messages from the active Antigravity handoff', asy
   for (const [, prompt] of run.mock.calls.slice(1)) {
     expect(prompt).not.toContain(messages[0].text);
   }
+});
+
+test('a linked transcript follows its review across navigation and refresh', async () => {
+  const { getAgent, getReviewSessionOptions } =
+    require('../agent.cjs') as typeof import('../agent.cjs');
+  const { getWindowIdentityForRepositoryState } =
+    require('../window-identity.cjs') as typeof import('../window-identity.cjs');
+  const agent = getAgent('agy');
+  const original = createPullRequestAssistantState('Original description');
+  const key = Promise.resolve(getWindowIdentityForRepositoryState(original)?.key);
+  const options = {
+    agySessionId: 'private-session',
+    walkthrough: true,
+    repositoryPathProvided: true,
+  };
+  const readSessionContext = vi
+    .fn()
+    .mockResolvedValue({ messages: [{ role: 'user', text: 'Private conversation' }] });
+  const run = vi.fn<typeof agent.run>(async () => '{"reply":"ok"}');
+  const other = {
+    ...original,
+    source: { ...original.source, url: 'https://github.com/nkzw-tech/codiff/pull/43', number: 43 },
+  };
+  for (const review of [original, other, createPullRequestAssistantState('Updated description')]) {
+    const session = await getReviewSessionOptions(agent, options, key, review);
+    await readReviewAssistantReply(
+      review,
+      pullRequestAssistantRequest,
+      { ...agent, readSessionContext, run },
+      {},
+      session,
+    );
+  }
+  expect(readSessionContext).toHaveBeenCalledTimes(2);
+  expect(run.mock.calls.map(([, prompt]) => prompt.includes('Private conversation'))).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  expect(await getReviewSessionOptions(agent, options, undefined, original)).toBeUndefined();
 });

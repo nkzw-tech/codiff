@@ -158,6 +158,9 @@ const getSourceKey = (repositoryRoot, source = { type: 'working-tree' }) => {
 
 /** @param {ReviewSource} source */
 const getResolvedSourceKey = (source) => {
+  if (source.type === 'range') {
+    return `range:${JSON.stringify([source.base, source.head, source.symmetric])}`;
+  }
   if (source.type === 'working-tree') {
     return 'working-tree';
   }
