@@ -20,7 +20,7 @@ const getGeneratedAttributeSource = (source) =>
   source.type === 'commit'
     ? source.ref
     : source.type === 'range'
-      ? source.head
+      ? (source.resolved?.newRef ?? source.head)
       : source.type === 'branch-diff'
         ? source.headRef
         : source.type === 'pull-request'

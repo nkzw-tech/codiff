@@ -203,7 +203,6 @@ const readComparisonState = async ({ launchPath, newRef, oldRef, repoRoot, sourc
     files,
     generatedAt: Date.now(),
     launchPath,
-    ...(source.type === 'range' && oldRef ? { resolvedRange: { oldRef, newRef } } : {}),
     root: repoRoot,
     source,
   };

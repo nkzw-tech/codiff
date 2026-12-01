@@ -9,28 +9,7 @@ const {
   buildAgentModelMenu,
   buildAgentReasoningEffortMenuItem,
   resolveModelSelectionReasoningEffort,
-} = require('../agent-model-menu.cjs') as {
-  buildAgentModelMenu: (options: {
-    agent: import('../agent.cjs').Agent;
-    models?: ReadonlyArray<{ id: string; label: string; reasoningEfforts?: ReadonlyArray<string> }>;
-    modelDiscoveryDiagnostic?: string;
-    onRetryModelDiscovery?: () => void;
-    onRetryPiModelDiscovery?: () => void;
-    onSelectModel: (model: string) => void;
-    selectedModel: string;
-  }) => Array<import('electron').MenuItemConstructorOptions>;
-  buildAgentReasoningEffortMenuItem: (options: {
-    agent: import('../agent.cjs').Agent;
-    models?: ReadonlyArray<{ id: string; label: string; reasoningEfforts?: ReadonlyArray<string> }>;
-    onSelectEffort: (effort: string) => void;
-    selectedEffort: string;
-    selectedModel: string;
-  }) => import('electron').MenuItemConstructorOptions | null;
-  resolveModelSelectionReasoningEffort: (options: {
-    modelInfo?: { id: string; label: string; reasoningEfforts?: ReadonlyArray<string> };
-    selectedEffort: string;
-  }) => string;
-};
+} = require('../agent-model-menu.cjs') as typeof import('../agent-model-menu.cjs');
 
 const AGY_CATALOG = [
   {
@@ -76,7 +55,7 @@ test('Pi model menu exposes a retry action that starts discovery', () => {
   const retryDiscovery = vi.fn();
   const items = buildAgentModelMenu({
     agent: getAgent('pi'),
-    onRetryPiModelDiscovery: retryDiscovery,
+    onRetryModelDiscovery: retryDiscovery,
     onSelectModel: vi.fn(),
     selectedModel: 'pi-default',
   });

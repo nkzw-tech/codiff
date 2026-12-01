@@ -85,7 +85,7 @@ export const getSourceKey = (source: ReviewSource) =>
         : source.type === 'branch'
           ? `branch:${source.ref}`
           : source.type === 'range'
-            ? `range:${rangeLabel(source)}`
+            ? `range:${rangeLabel(source)}${source.resolved ? `:${source.resolved.oldRef}:${source.resolved.newRef}` : ''}`
             : source.type === 'pull-request'
               ? `pull-request:${source.provider ?? ''}:${source.host ?? ''}:${source.projectPath ?? `${source.owner ?? ''}/${source.repo ?? ''}`}#${source.number ?? source.url}`
               : 'working-tree';
@@ -135,7 +135,9 @@ export const getRefreshSource = (source: ReviewSource): ReviewSource =>
         ref: source.ref,
         type: 'branch-working-tree',
       }
-    : source;
+    : source.type === 'range' && source.resolved
+      ? { base: source.base, head: source.head, symmetric: source.symmetric, type: source.type }
+      : source;
 
 export const supportsLazyDiffContent = (source: ReviewSource) =>
   getSourceCapabilities(source).lazyDiffContent;

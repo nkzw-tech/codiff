@@ -288,7 +288,7 @@ const applyAgentLaunchOverride = (
   const agent = getAgent(backend);
   const sessionId = launchOptions[agent.sessionLaunchOptionKey];
   const executablePath = agent.id === 'agy' ? launchOptions.agyExecutablePath : undefined;
-  if (!launchOptions.agentBackend && !sessionId) {
+  if (!launchOptions.agentBackend && !sessionId && !launchOptions.walkthroughContext) {
     return executablePath && executablePath !== current.agyExecutablePath
       ? { ...current, agyExecutablePath: executablePath }
       : current;
@@ -310,16 +310,17 @@ const applyAgentLaunchOverride = (
  * @param {Agent} agent
  * @param {import('../core/types.ts').CodiffLaunchOptions | undefined} launchOptions
  * @param {ReviewHandoffKeys | undefined} keys
- * @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source' | 'branch' | 'resolvedRange'>} state
+ * @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source' | 'branch'>} state
  */
 const getReviewHandoffOptions = async (agent, launchOptions, keys, state) => {
   if (!launchOptions) return undefined;
-  const linkedSession = agent.id === 'agy' && launchOptions.agySessionId;
+  const linkedSession =
+    launchOptions[agent.sessionLaunchOptionKey] || launchOptions.walkthroughContext;
   if (!linkedSession && !launchOptions.walkthroughFile) return launchOptions;
   const reviewKey = getReviewHandoffKey(getWindowIdentityForRepositoryState(state), state.branch);
   const options = { ...launchOptions };
   if (linkedSession && (!reviewKey || reviewKey !== (await keys?.session))) {
-    delete options.agySessionId;
+    delete options[agent.sessionLaunchOptionKey];
     delete options.agyDataDir;
     delete options.walkthroughContext;
   }

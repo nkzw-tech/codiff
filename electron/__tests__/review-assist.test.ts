@@ -384,3 +384,36 @@ test('relinking a conversation on a second review keeps the authored file on its
   expect(onFirst?.walkthroughFile).toBe('/tmp/a.json');
   expect(onFirst?.agySessionId).toBeUndefined();
 });
+
+test.each(['agy', 'claude', 'codex', 'opencode', 'pi'] as const)(
+  '%s scopes both a linked session and standalone context to the originating review',
+  async (backend) => {
+    const { getAgent, getReviewHandoffOptions } =
+      require('../agent.cjs') as typeof import('../agent.cjs');
+    const { getWindowIdentityForRepositoryState } =
+      require('../window-identity.cjs') as typeof import('../window-identity.cjs');
+    const agent = getAgent(backend);
+    const first = createPullRequestAssistantState('First review');
+    const second = {
+      ...first,
+      source: { ...first.source, number: 43, url: 'https://github.com/nkzw-tech/codiff/pull/43' },
+    };
+    const session = Promise.resolve(getWindowIdentityForRepositoryState(first)?.key);
+    for (const handoff of [
+      { [agent.sessionLaunchOptionKey]: 'session' },
+      {
+        walkthroughContext: {
+          decisions: ['Review-specific decision'],
+          source: { generatedAt: '2026-11-01T00:00:00Z', type: `${backend}-session` },
+          version: 1,
+        } as const,
+      },
+    ]) {
+      const options = { ...handoff, repositoryPathProvided: true, walkthrough: true };
+      expect(await getReviewHandoffOptions(agent, options, { session }, first)).toEqual(options);
+      const filtered = await getReviewHandoffOptions(agent, options, { session }, second);
+      expect(filtered?.[agent.sessionLaunchOptionKey]).toBeUndefined();
+      expect(filtered?.walkthroughContext).toBeUndefined();
+    }
+  },
+);

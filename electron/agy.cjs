@@ -5,7 +5,7 @@ const { rm } = require('node:fs/promises');
 const { homedir, tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
-const { resolveAgentCommandTransport } = require('./agent-command.cjs');
+const { resolveAgentCommandTransport, stopChildProcess } = require('./agent-command.cjs');
 const { getCommandEnvironment } = require('./login-shell-environment.cjs');
 const {
   findExecutableOnPath,
@@ -314,43 +314,6 @@ const createAgyStreamParser = (onProgress) => {
   };
 
   return { flush, push };
-};
-
-/**
- * Stop an Antigravity child process cleanly, escalating SIGTERM -> SIGKILL
- * and detaching stdio so lingering child server descriptors cannot stall exit.
- * @param {import('node:child_process').ChildProcessWithoutNullStreams} child
- */
-const stopChildProcess = (child) => {
-  try {
-    child.stdin.end();
-  } catch {
-    // Ignore already-closed stdin.
-  }
-  try {
-    child.stdout.destroy();
-  } catch {
-    // Ignore stream destroy errors.
-  }
-  try {
-    child.stderr.destroy();
-  } catch {
-    // Ignore stream destroy errors.
-  }
-  try {
-    child.kill('SIGTERM');
-  } catch {
-    return;
-  }
-  const killTimer = setTimeout(() => {
-    try {
-      child.kill('SIGKILL');
-    } catch {
-      // Process already exited.
-    }
-  }, 250);
-  killTimer.unref();
-  child.once('close', () => clearTimeout(killTimer));
 };
 
 /**

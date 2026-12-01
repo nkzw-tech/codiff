@@ -1,10 +1,6 @@
 // @ts-check
 
-const { mkdtempSync, rmSync } = require('node:fs');
-const { tmpdir } = require('node:os');
-const { join } = require('node:path');
-const { StringDecoder } = require('node:string_decoder');
-const { resolveAgentCommandTransport } = require('./agent-command.cjs');
+const { runModelDiscovery } = require('./model-discovery-command.cjs');
 const {
   AGY_MODELS,
   AGY_REASONING_EFFORTS,
@@ -15,9 +11,6 @@ const {
 } = require('./agy.cjs');
 const { oneLine } = require('./agent-shared.cjs');
 
-// Antigravity starts its local language server and fetches available models;
-// match Pi's 30-second budget so cold starts do not fail prematurely.
-const AGY_MODEL_DISCOVERY_TIMEOUT_MS = 30_000;
 const ANSI_ESCAPE_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 const MODEL_SLUG_PATTERN = /^[a-z0-9][a-z0-9._:-]*$/i;
 const EFFORT_SLUG_SUFFIX_PATTERN = /^(.+)-(low|medium|high|xhigh|max)$/i;
@@ -213,128 +206,20 @@ const parseAgyModelsOutput = (stdout, configuredDefaultModel = '') => {
  * @returns {Promise<ReadonlyArray<AgyModel>>}
  */
 const readAgyModels = async (options = {}) => {
-  if (options.signal?.aborted) {
-    throw new Error('Antigravity model discovery was cancelled.');
-  }
-  const environment = await getAgyEnvironment(options.agyExecutablePath);
-  if (options.signal?.aborted) {
-    throw new Error('Antigravity model discovery was cancelled.');
-  }
-  const transport = resolveAgentCommandTransport(options.commandTransport, () =>
-    getAgyCommand(undefined, environment),
-  );
-  const workingDirectory = mkdtempSync(join(tmpdir(), 'codiff-agy-models-'));
-  const cleanup = () => {
-    try {
-      rmSync(workingDirectory, { force: true, recursive: true });
-    } catch {
-      // Do not let best-effort cleanup mask the discovery result.
-    }
-  };
-
-  /** @type {import('node:child_process').ChildProcessWithoutNullStreams} */
-  let child;
-  try {
-    child = transport.spawn(transport.command, ['models'], {
-      cwd: workingDirectory,
-      env: environment,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-  } catch (error) {
-    cleanup();
-    throw error;
-  }
-
-  return new Promise((resolve, reject) => {
-    let finished = false;
-    let stderr = '';
-    let stdout = '';
-    const stderrDecoder = new StringDecoder('utf8');
-    const stdoutDecoder = new StringDecoder('utf8');
-    const timer = setTimeout(
-      () => finish(new Error('Antigravity model discovery timed out.'), [], true),
-      options.timeoutMs ?? AGY_MODEL_DISCOVERY_TIMEOUT_MS,
-    );
-
-    /** @param {Error | null} error @param {ReadonlyArray<AgyModel>} [models] @param {boolean} [stopChild] */
-    const finish = (error, models = [], stopChild = false) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      options.signal?.removeEventListener('abort', onAbort);
-      if (stopChild) {
-        try {
-          child.stdin.end();
-        } catch {}
-        try {
-          child.stdout.destroy();
-        } catch {}
-        try {
-          child.stderr.destroy();
-        } catch {}
-        try {
-          child.kill('SIGTERM');
-        } catch {}
-        if (options.signal?.aborted) {
-          try {
-            child.kill('SIGKILL');
-          } catch {}
-        } else {
-          const killTimer = setTimeout(() => {
-            try {
-              child.kill('SIGKILL');
-            } catch {}
-          }, 250);
-          killTimer.unref();
-          child.once('close', () => clearTimeout(killTimer));
-        }
-        child.once('close', cleanup);
-      } else {
-        cleanup();
-      }
-      if (error) reject(error);
-      else resolve(models);
-    };
-    const onAbort = () => finish(new Error('Antigravity model discovery was cancelled.'), [], true);
-    options.signal?.addEventListener('abort', onAbort, { once: true });
-
-    child.stdout.on('data', (chunk) => {
-      stdout += typeof chunk === 'string' ? chunk : stdoutDecoder.write(chunk);
-    });
-    child.stderr.on('data', (chunk) => {
-      const text = typeof chunk === 'string' ? chunk : stderrDecoder.write(chunk);
-      stderr = (stderr + text).slice(-4_096);
-    });
-    child.stdin.on('error', (error) => finish(error, [], true));
-    child.on('error', (error) => finish(error, [], true));
-    child.on('close', (code, signal) => {
-      stdout += stdoutDecoder.end();
-      stderr = (stderr + stderrDecoder.end()).slice(-4_096);
-      if (code !== 0) {
-        finish(
-          new Error(
-            oneLine(
-              stderr.trim() || stdout,
-              signal
-                ? `Antigravity was terminated by ${signal}.`
-                : `Antigravity exited with code ${code}.`,
-            ),
-          ),
-        );
-        return;
-      }
-
-      const configuredDefaultModel =
-        options.configuredDefaultModel ?? readAgyConfiguredDefaultModel();
-      finish(null, parseAgyModelsOutput(stdout, configuredDefaultModel));
-    });
-
-    child.stdin.end();
+  const stdout = await runModelDiscovery({
+    ...options,
+    args: ['models'],
+    getCommand: (env) => getAgyCommand(undefined, env),
+    getEnvironment: () => getAgyEnvironment(options.agyExecutablePath),
+    name: 'Antigravity',
   });
+  return parseAgyModelsOutput(
+    stdout,
+    options.configuredDefaultModel ?? readAgyConfiguredDefaultModel(),
+  );
 };
 
 module.exports = {
-  AGY_MODEL_DISCOVERY_TIMEOUT_MS,
   createAgyModelCatalogLoader,
   parseAgyModelsOutput,
   readAgyModels,

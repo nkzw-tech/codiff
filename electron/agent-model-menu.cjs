@@ -65,7 +65,6 @@ const findAgentModelInfo = (agent, models, selectedModel) => {
  *   models?: ReadonlyArray<AgentMenuModel>;
  *   modelDiscoveryDiagnostic?: string;
  *   onRetryModelDiscovery?: () => void;
- *   onRetryPiModelDiscovery?: () => void;
  *   onSelectModel: (model: string) => void;
  *   selectedModel: string;
  * }} options
@@ -76,7 +75,6 @@ const buildAgentModelMenu = ({
   models,
   modelDiscoveryDiagnostic,
   onRetryModelDiscovery,
-  onRetryPiModelDiscovery,
   onSelectModel,
   selectedModel,
 }) => {
@@ -88,9 +86,7 @@ const buildAgentModelMenu = ({
       type: 'radio',
     }),
   );
-  const retryHandler =
-    onRetryModelDiscovery ?? (agent.id === 'pi' ? onRetryPiModelDiscovery : undefined);
-  if ((agent.id === 'pi' || agent.id === 'agy') && retryHandler) {
+  if ((agent.id === 'pi' || agent.id === 'agy') && onRetryModelDiscovery) {
     items.push({ type: 'separator' });
     if (modelDiscoveryDiagnostic) {
       items.push({
@@ -102,7 +98,7 @@ const buildAgentModelMenu = ({
         toolTip: modelDiscoveryDiagnostic,
       });
     }
-    items.push({ click: retryHandler, label: 'Retry model discovery' });
+    items.push({ click: onRetryModelDiscovery, label: 'Retry model discovery' });
   }
   return items;
 };
@@ -139,19 +135,6 @@ const resolveModelSelectionReasoningEffort = ({ modelInfo, selectedEffort }) => 
  * Build the native `Reasoning Effort` menu item for agents that support
  * reasoning effort (`codex` and `agy`), or `null` for agents that do not.
  *
- * State semantics:
- * - Known adjustable model: `Default` + exact discovered efforts; any saved
- *   override not in the advertised set renders as a disabled, checked custom
- *   entry so the user can clear it via `Default` without re-selecting it.
- * - Known fixed-effort model (`reasoningEfforts: []`): disabled parent menu
- *   when no override is set; enabled with `Default` + disabled checked custom
- *   override when a saved override exists.
- * - `agy-default` with unresolved capabilities: do not speculate a union;
- *   disabled parent when no override is set, or `Default` + checked custom
- *   override when one exists.
- * - Unknown custom model (or Codex before discovery completes): preserve the
- *   saved override and offer fallback effort levels.
- *
  * @param {{
  *   agent: import('./agent.cjs').Agent;
  *   models?: ReadonlyArray<AgentMenuModel>;
@@ -174,105 +157,30 @@ const buildAgentReasoningEffortMenuItem = ({
 
   const selected = selectedEffort.trim();
   const modelInfo = findAgentModelInfo(agent, models, selectedModel);
-  const hasKnownCapabilities = Boolean(modelInfo && Array.isArray(modelInfo.reasoningEfforts));
+  const advertised =
+    modelInfo?.reasoningEfforts ??
+    (agent.id === 'agy' && selectedModel === DEFAULT_AGY_MODEL ? [] : undefined);
+  const efforts =
+    advertised ?? (agent.id === 'agy' ? AGY_REASONING_EFFORTS : ['low', 'medium', 'high']);
+  if (!efforts.length && !selected) return { enabled: false, label: 'Reasoning Effort' };
 
-  if (hasKnownCapabilities) {
-    const advertised = modelInfo?.reasoningEfforts ?? [];
-    if (advertised.length === 0) {
-      if (!selected) {
-        return { enabled: false, label: 'Reasoning Effort' };
-      }
-
-      return {
-        label: 'Reasoning Effort',
-        submenu: [
-          {
-            checked: false,
-            click: () => onSelectEffort(''),
-            label: 'Default',
-            type: 'radio',
-          },
-          {
-            checked: true,
-            enabled: false,
-            label: `Custom: ${selected}`,
-            type: 'radio',
-          },
-        ],
-      };
-    }
-
-    /** @type {Array<import('electron').MenuItemConstructorOptions>} */
-    const items = [
-      {
-        checked: selected === '',
-        click: () => onSelectEffort(''),
-        label: 'Default',
-        type: 'radio',
-      },
-      ...advertised.map(
-        /** @returns {import('electron').MenuItemConstructorOptions} */ (effort) => ({
-          checked: selected === effort,
-          click: () => onSelectEffort(effort),
-          label: effort,
-          type: 'radio',
-        }),
-      ),
-    ];
-    if (selected && !advertised.includes(selected)) {
-      items.push({
-        checked: true,
-        enabled: false,
-        label: `Custom: ${selected}`,
-        type: 'radio',
-      });
-    }
-    return { label: 'Reasoning Effort', submenu: items };
+  const items = ['', ...efforts].map(
+    /** @returns {import('electron').MenuItemConstructorOptions} */ (effort) => ({
+      checked: selected === effort,
+      click: () => onSelectEffort(effort),
+      label: effort || 'Default',
+      type: 'radio',
+    }),
+  );
+  if (selected && !efforts.includes(selected)) {
+    items.push({
+      checked: true,
+      ...(advertised ? { enabled: false } : { click: () => onSelectEffort(selected) }),
+      label: `Custom: ${selected}`,
+      type: 'radio',
+    });
   }
-
-  if (agent.id === 'agy' && selectedModel === DEFAULT_AGY_MODEL) {
-    if (!selected) {
-      return { enabled: false, label: 'Reasoning Effort' };
-    }
-
-    return {
-      label: 'Reasoning Effort',
-      submenu: [
-        {
-          checked: false,
-          click: () => onSelectEffort(''),
-          label: 'Default',
-          type: 'radio',
-        },
-        {
-          checked: true,
-          enabled: false,
-          label: `Custom: ${selected}`,
-          type: 'radio',
-        },
-      ],
-    };
-  }
-
-  const fallbackAdvertised =
-    agent.id === 'agy' ? [...AGY_REASONING_EFFORTS] : ['low', 'medium', 'high'];
-  const efforts = [...new Set(['', ...fallbackAdvertised, ...(selected ? [selected] : [])])];
-
-  return {
-    label: 'Reasoning Effort',
-    submenu: efforts.map(
-      /** @returns {import('electron').MenuItemConstructorOptions} */ (effort) => ({
-        checked: selected === effort,
-        click: () => onSelectEffort(effort),
-        label: !effort
-          ? 'Default'
-          : fallbackAdvertised.includes(effort)
-            ? effort
-            : `Custom: ${effort}`,
-        type: 'radio',
-      }),
-    ),
-  };
+  return { label: 'Reasoning Effort', submenu: items };
 };
 
 module.exports = {

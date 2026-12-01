@@ -305,17 +305,22 @@ const getMarkdownDocumentContext = (webContentsId) => ({
   repositoryRoot: getWindowRepositoryRoot(webContentsId),
 });
 
+/** @param {CodiffLaunchOptions} options */
+const hasSessionHandoff = (options) =>
+  options.walkthroughContext || listAgents().some((agent) => options[agent.sessionLaunchOptionKey]);
+
 /** @param {number} id @param {CodiffLaunchOptions} options @param {Promise<RepositoryState>} state */
 const setInitialRepositoryState = (id, options, state) => {
   windowInitialRepositoryStates.set(id, state);
-  if (options.agySessionId || options.walkthroughFile) {
+  const hasSession = hasSessionHandoff(options);
+  if (hasSession || options.walkthroughFile) {
     const key = state.then(
       (review) => getReviewHandoffKey(getWindowIdentityForRepositoryState(review), review.branch),
       () => undefined,
     );
     windowHandoffKeys.set(id, {
       file: options.walkthroughFile ? key : undefined,
-      session: options.agySessionId ? key : undefined,
+      session: hasSession ? key : undefined,
     });
   } else {
     windowHandoffKeys.delete(id);
@@ -1545,7 +1550,8 @@ const focusOrCreateWindow = async (
       const next = applyAgentLaunchOverride(current, launchOptions, config.settings.agentBackend);
       if (next !== current) {
         windowLaunchOptions.set(matchingWebContentsId, next);
-        if (launchOptions.agySessionId && next.agySessionId === launchOptions.agySessionId) {
+        const sessionKey = resolveWindowAgent(matchingWebContentsId).sessionLaunchOptionKey;
+        if (launchOptions[sessionKey] || launchOptions.walkthroughContext) {
           windowHandoffKeys.set(matchingWebContentsId, {
             ...windowHandoffKeys.get(matchingWebContentsId),
             session: Promise.resolve(getReviewHandoffKey(identity)),
@@ -1763,8 +1769,7 @@ if (!initialLaunchOptions || !lock) {
       data.launchOptions || getCommandLineLaunchOptions(commandLine, workingDirectory);
     if (
       !launchOptions.agentBackend &&
-      (launchOptions.agyExecutablePath ||
-        listAgents().some((agent) => launchOptions[agent.sessionLaunchOptionKey]))
+      (launchOptions.agyExecutablePath || hasSessionHandoff(launchOptions))
     ) {
       await initialAgentDetection;
     }

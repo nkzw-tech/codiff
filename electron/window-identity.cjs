@@ -111,13 +111,8 @@ const getPullRequestSourceKey = (source) => {
 /** @param {string} repositoryRoot @param {ReviewSource} [source] */
 const getSourceKey = async (repositoryRoot, source = { type: 'working-tree' }) => {
   if (source.type === 'range') {
-    const range = await resolveRangeRefs(
-      repositoryRoot,
-      source.base,
-      source.head,
-      source.symmetric,
-    ).catch(() => undefined);
-    return getResolvedSourceKey(source, range);
+    const resolved = await resolveRangeRefs(repositoryRoot, source).catch(() => undefined);
+    return getResolvedSourceKey({ ...source, resolved });
   }
   if (source.type === 'working-tree') {
     return getResolvedSourceKey(source);
@@ -166,11 +161,11 @@ const getSourceKey = async (repositoryRoot, source = { type: 'working-tree' }) =
   return null;
 };
 
-/** @param {ReviewSource} source @param {import('../core/types.ts').RepositoryState['resolvedRange']} [range] */
-const getResolvedSourceKey = (source, range) => {
+/** @param {ReviewSource} source */
+const getResolvedSourceKey = (source) => {
   if (source.type === 'range') {
-    return range
-      ? `range:${JSON.stringify([source.base, source.head, source.symmetric, range.oldRef, range.newRef])}`
+    return source.resolved
+      ? `range:${JSON.stringify([source.base, source.head, source.symmetric, source.resolved.oldRef, source.resolved.newRef])}`
       : null;
   }
   if (source.type === 'working-tree') {
@@ -229,10 +224,10 @@ const getWindowIdentity = async (repositoryPath, launchOptions = {}) => {
 const getWindowIdentityForSource = (repositoryPath, source) =>
   getWindowIdentity(repositoryPath, { source });
 
-/** @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source' | 'resolvedRange'>} state */
+/** @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source'>} state */
 const getWindowIdentityForRepositoryState = (state) => {
   const repositoryRoot = getRealPath(state.root);
-  const sourceKey = getResolvedSourceKey(state.source, state.resolvedRange);
+  const sourceKey = getResolvedSourceKey(state.source);
   return sourceKey
     ? {
         key: `${repositoryRoot}\0${sourceKey}`,

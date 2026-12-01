@@ -304,9 +304,9 @@ const resolveSearchRevision = async (request, repoPath) => {
     head = source.ref;
     base = `${source.ref}^`;
   } else if (source.type === 'range') {
-    head = source.head;
-    base = source.base;
-    mergeBase = source.symmetric;
+    head = source.resolved?.newRef ?? source.head;
+    base = source.resolved?.oldRef ?? source.base;
+    mergeBase = !source.resolved && source.symmetric;
   } else if (source.type === 'branch-diff') {
     head = source.headRef;
     base = source.baseRef;
