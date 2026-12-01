@@ -102,6 +102,42 @@ test('a range handoff matches the loaded review and distinguishes two-dot and th
   ).toBeNull();
 });
 
+test.each([true, false])(
+  'range handoffs follow the compared commits (symmetric=%s)',
+  async (symmetric) => {
+    const { getLaunchReviewHandoffKey } =
+      require('../window-identity.cjs') as typeof import('../window-identity.cjs');
+    const { getAgent, getReviewHandoffOptions } =
+      require('../agent.cjs') as typeof import('../agent.cjs');
+    const { readRepositoryState } =
+      require('../git-state.cjs') as typeof import('../git-state.cjs');
+    await using repo = await createTemporaryDirectory('codiff-moving-range-');
+    await initRepository(repo.path);
+    await git(repo.path, ['commit', '--allow-empty', '-m', 'second']);
+    const source = { base: 'HEAD~1', head: 'HEAD', symmetric, type: 'range' as const };
+    const key = await getLaunchReviewHandoffKey(getWindowIdentity(repo.path, { source }), source);
+    const keys = { file: Promise.resolve(key), session: Promise.resolve(key) };
+    const options = {
+      agySessionId: 'session',
+      walkthroughFile: '/walkthrough.json',
+      repositoryPathProvided: true,
+      walkthrough: true,
+    };
+    const original = await readRepositoryState(repo.path, source);
+    await git(repo.path, ['commit', '--allow-empty', '-m', 'third']);
+    const agent = getAgent('agy');
+    expect(await getReviewHandoffOptions(agent, options, keys, original)).toEqual(options);
+    const moved = await getReviewHandoffOptions(
+      agent,
+      options,
+      keys,
+      await readRepositoryState(repo.path, source),
+    );
+    expect(moved?.agySessionId).toBeUndefined();
+    expect(moved?.walkthroughFile).toBeUndefined();
+  },
+);
+
 test('working-tree handoffs follow a branch through edits and commits, and distinguish detached commits', async () => {
   const { getReviewHandoffKey } =
     require('../window-identity.cjs') as typeof import('../window-identity.cjs');

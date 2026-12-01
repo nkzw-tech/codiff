@@ -281,6 +281,8 @@ export type RepositoryState = {
   generalComments?: ReadonlyArray<PullRequestGeneralCommentThread>;
   generatedAt: number;
   launchPath: string;
+  /** Commits actually compared when a range uses movable refs such as HEAD. */
+  resolvedRange?: { newRef: string; oldRef: string };
   reviewComments?: ReadonlyArray<PullRequestExistingReviewComment>;
   root: string;
   source: ReviewSource;

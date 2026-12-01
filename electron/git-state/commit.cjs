@@ -732,6 +732,7 @@ const listRepositoryHistory = async (launchPath, limit = 200, ref = 'HEAD') => {
 };
 
 module.exports = {
+  resolveRangeRefs,
   listRepositoryHistory,
   readBranchImageContent,
   readBranchSectionContent,

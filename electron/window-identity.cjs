@@ -3,6 +3,7 @@
 const { execFileSync } = require('node:child_process');
 const { realpathSync } = require('node:fs');
 const { dirname, resolve } = require('node:path');
+const { resolveRangeRefs } = require('./git-state/commit.cjs');
 const { parseReviewUrl } = require('./review-source.cjs');
 
 /**
@@ -235,9 +236,13 @@ const getWindowIdentityForRepositoryState = (state) => {
  * it came from, or to the commit when HEAD is detached.
  * @param {WindowIdentity | null} identity
  * @param {string | null} [branch] Branch captured when the review was read.
+ * @param {import('../core/types.ts').RepositoryState['resolvedRange']} [range]
  */
-const getReviewHandoffKey = (identity, branch) => {
+const getReviewHandoffKey = (identity, branch, range) => {
   if (!identity) return undefined;
+  if (identity.sourceKey.startsWith('range:')) {
+    return range ? `${identity.key}\0${range.oldRef}..${range.newRef}` : undefined;
+  }
   if (
     identity.sourceKey !== 'working-tree' &&
     !identity.sourceKey.startsWith('branch-working-tree:')
@@ -281,7 +286,23 @@ const findMatchingWindowIdentity = (identity, existingIdentities) => {
   return null;
 };
 
+// A session-only launch reuses the window without loading a repository snapshot.
+/** @param {WindowIdentity | null} identity @param {ReviewSource} [source] */
+const getLaunchReviewHandoffKey = async (identity, source) => {
+  const range =
+    identity && source?.type === 'range'
+      ? await resolveRangeRefs(
+          identity.repositoryRoot,
+          source.base,
+          source.head,
+          source.symmetric,
+        ).catch(() => undefined)
+      : undefined;
+  return getReviewHandoffKey(identity, undefined, range);
+};
+
 module.exports = {
+  getLaunchReviewHandoffKey,
   findMatchingWindowIdentity,
   getReviewHandoffKey,
   getWindowIdentity,

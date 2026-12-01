@@ -310,13 +310,17 @@ const applyAgentLaunchOverride = (
  * @param {Agent} agent
  * @param {import('../core/types.ts').CodiffLaunchOptions | undefined} launchOptions
  * @param {ReviewHandoffKeys | undefined} keys
- * @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source' | 'branch'>} state
+ * @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source' | 'branch' | 'resolvedRange'>} state
  */
 const getReviewHandoffOptions = async (agent, launchOptions, keys, state) => {
   if (!launchOptions) return undefined;
   const linkedSession = agent.id === 'agy' && launchOptions.agySessionId;
   if (!linkedSession && !launchOptions.walkthroughFile) return launchOptions;
-  const reviewKey = getReviewHandoffKey(getWindowIdentityForRepositoryState(state), state.branch);
+  const reviewKey = getReviewHandoffKey(
+    getWindowIdentityForRepositoryState(state),
+    state.branch,
+    state.resolvedRange,
+  );
   const options = { ...launchOptions };
   if (linkedSession && (!reviewKey || reviewKey !== (await keys?.session))) {
     delete options.agySessionId;

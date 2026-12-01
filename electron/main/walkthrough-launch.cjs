@@ -112,7 +112,7 @@ const createWalkthroughLaunchController = ({
     takeInitialWalkthrough: (webContentsId, source) => {
       const snapshot = getInitialSnapshot(webContentsId, source);
       initialWalkthroughs.delete(webContentsId);
-      return snapshot?.walkthrough;
+      return snapshot;
     },
   };
 };

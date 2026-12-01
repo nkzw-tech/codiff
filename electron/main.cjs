@@ -87,6 +87,7 @@ const {
 } = require('./window-title.cjs');
 const {
   findMatchingWindowIdentity,
+  getLaunchReviewHandoffKey,
   getReviewHandoffKey,
   getWindowIdentity,
   getWindowIdentityForRepositoryState,
@@ -310,7 +311,12 @@ const setInitialRepositoryState = (id, options, state) => {
   windowInitialRepositoryStates.set(id, state);
   if (options.agySessionId || options.walkthroughFile) {
     const key = state.then(
-      (review) => getReviewHandoffKey(getWindowIdentityForRepositoryState(review), review.branch),
+      (review) =>
+        getReviewHandoffKey(
+          getWindowIdentityForRepositoryState(review),
+          review.branch,
+          review.resolvedRange,
+        ),
       () => undefined,
     );
     windowHandoffKeys.set(id, {
@@ -1545,7 +1551,7 @@ const focusOrCreateWindow = (
         if (launchOptions.agySessionId && next.agySessionId === launchOptions.agySessionId) {
           windowHandoffKeys.set(matchingWebContentsId, {
             ...windowHandoffKeys.get(matchingWebContentsId),
-            session: Promise.resolve(getReviewHandoffKey(identity)),
+            session: getLaunchReviewHandoffKey(identity, launchOptions.source),
           });
         }
         matchingWindow.webContents.send(
@@ -2034,17 +2040,19 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       source,
     );
     if (initialWalkthrough) {
-      const sessionOptions = await getReviewHandoffOptions(agent, launchOptions, handoffKeys, {
-        ...initialWalkthrough.repo,
-        source: initialWalkthrough.source,
-      });
+      const sessionOptions = await getReviewHandoffOptions(
+        agent,
+        launchOptions,
+        handoffKeys,
+        initialWalkthrough.state,
+      );
       const sessionContext = await Promise.resolve(readSessionContext(sessionOptions)).catch(
         () => null,
       );
       return {
         status: 'ready',
         walkthrough: {
-          ...initialWalkthrough,
+          ...initialWalkthrough.walkthrough,
           agent: agent.id,
           ...(sessionContext ? { context: sessionContext } : {}),
         },
