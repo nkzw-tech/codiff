@@ -2,6 +2,7 @@
 
 const { existsSync, readFileSync } = require('node:fs');
 const { dirname, join, resolve } = require('node:path');
+const { getAgent } = require('./agent.cjs');
 const { readConfig } = require('./config.cjs');
 const { readGitIdentity } = require('./git-state.cjs');
 const { createSharedPlanSnapshot } = require('./shared-plan.cjs');
@@ -32,7 +33,7 @@ const hasGitMetadata = (repositoryPath) => {
  *   planFile: string;
  *   repositoryPath: string;
  *   serviceUrlOverride?: string;
- *   sessionId?: string;
+ *   sessionIds: Partial<Record<import('./agent.cjs').Agent['sessionLaunchOptionKey'], string>>;
  * }} options
  */
 const sharePlanFile = async ({
@@ -43,9 +44,11 @@ const sharePlanFile = async ({
   planFile,
   repositoryPath,
   serviceUrlOverride,
-  sessionId,
+  sessionIds,
 }) => {
   const config = readConfig();
+  const backend = getAgent(agent ?? config.settings.agentBackend);
+  const sessionId = sessionIds[backend.sessionLaunchOptionKey];
   const uploader = hasGitMetadata(repositoryPath) ? await readGitIdentity(repositoryPath) : {};
   const content = readFileSync(planFile, 'utf8');
   const review = {
@@ -63,7 +66,7 @@ const sharePlanFile = async ({
     openExternal,
     serviceUrlOverride,
     snapshot: createSharedPlanSnapshot({
-      agent,
+      agent: agent ?? (sessionId ? backend.id : undefined),
       codiffVersion,
       content,
       filePath: planFile,

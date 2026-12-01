@@ -222,7 +222,11 @@ export function useAppWalkthrough({
 
       setSidebarMode('walkthrough');
       setWalkthroughUnread(false);
-      if (narrativeWalkthrough || walkthroughError || walkthroughLoading || !state) {
+      const errorStillApplies =
+        walkthroughError &&
+        (!walkthroughError.agentId ||
+          walkthroughError.agentId === preferencesRef.current.agentBackend);
+      if (narrativeWalkthrough || errorStillApplies || walkthroughLoading || !state) {
         return;
       }
       if (state.files.length === 0) {
@@ -234,7 +238,14 @@ export function useAppWalkthrough({
 
       loadNarrativeWalkthrough(state.source);
     },
-    [loadNarrativeWalkthrough, narrativeWalkthrough, state, walkthroughError, walkthroughLoading],
+    [
+      loadNarrativeWalkthrough,
+      narrativeWalkthrough,
+      preferencesRef,
+      state,
+      walkthroughError,
+      walkthroughLoading,
+    ],
   );
 
   const openCommitView = useCallback(() => {

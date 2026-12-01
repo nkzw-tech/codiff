@@ -290,6 +290,47 @@ test('headless plan share works outside Git without invoking it', async () => {
   });
 });
 
+test.each(['bin/codiff.js', 'bin/share-codiff.mjs'])(
+  '%s shares a plan with the configured agent’s session unless explicitly overridden',
+  async (entry) => {
+    await using directory = await createTemporaryDirectory('codiff-plan-session-');
+    const plan = join(directory.path, 'plan.md');
+    await writeFile(plan, '# Shared plan');
+    await writeFile(
+      join(directory.path, 'codiff.jsonc'),
+      JSON.stringify({ settings: { agentBackend: 'agy' } }),
+    );
+    const sources: Array<PlanSnapshot['source']> = [];
+    await using server = await createPlanShareServer((body) =>
+      sources.push(('snapshot' in body ? body.snapshot : body).source),
+    );
+    const env = {
+      ...process.env,
+      CODIFF_CONFIG_DIR: directory.path,
+      CODIFF_SHARE_SERVER_URL: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    };
+    const args = [
+      resolve(entry),
+      ...(entry === 'bin/codiff.js' ? ['--share'] : []),
+      '--plan',
+      plan,
+      '--agy-session',
+      'agy-thread',
+      '--codex-session',
+      'codex-thread',
+    ];
+    await execFileAsync(process.execPath, args, { cwd: directory.path, env });
+    await execFileAsync(process.execPath, [...args, '--agent', 'codex'], {
+      cwd: directory.path,
+      env,
+    });
+    expect(sources).toEqual([
+      { agent: 'agy', sessionId: 'agy-thread' },
+      { agent: 'codex', sessionId: 'codex-thread' },
+    ]);
+  },
+);
+
 test('Antigravity shares a plan using the requested repository when its name matches a branch', async () => {
   await using directory = await createTemporaryDirectory('codiff-agy-plan-repo-');
   await git(directory.path, ['init', '-b', 'main']);

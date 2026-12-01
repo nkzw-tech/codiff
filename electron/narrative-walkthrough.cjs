@@ -1016,15 +1016,9 @@ const readNarrativeWalkthrough = async (
       walkthrough,
     };
   } catch (error) {
-    if (agent.isNotFoundError(error)) {
-      return {
-        code: agent.notFoundCode,
-        reason: error instanceof Error ? error.message : String(error),
-        status: 'unavailable',
-      };
-    }
-
     return {
+      agentId: agent.id,
+      ...(agent.isNotFoundError(error) ? { code: agent.notFoundCode } : {}),
       reason: error instanceof Error ? error.message : String(error),
       status: 'unavailable',
     };

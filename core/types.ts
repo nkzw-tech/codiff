@@ -668,6 +668,7 @@ export type NarrativeWalkthroughResult =
       walkthrough: NarrativeWalkthrough;
     }
   | {
+      agentId?: CodiffAgentBackend;
       code?:
         | 'AGY_NOT_FOUND'
         | 'CODEX_NOT_FOUND'

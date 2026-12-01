@@ -4267,10 +4267,24 @@ test('the reviewer follows backend changes after a window launched with --agent'
   }
 });
 
-test('Antigravity not-found walkthrough errors show the agent recovery panel', async () => {
+test('a failed Antigravity walkthrough can be reopened with the replacement agent', async () => {
   const config = createDefaultConfig();
   config.settings.agentBackend = 'agy';
   let notifyConfig: ((nextConfig: typeof config) => void) | undefined;
+  const getNarrativeWalkthrough = vi
+    .fn<Window['codiff']['getNarrativeWalkthrough']>()
+    .mockResolvedValueOnce({
+      agentId: 'agy',
+      code: 'AGY_NOT_FOUND',
+      reason: 'Antigravity CLI was not found.',
+      status: 'unavailable',
+    })
+    .mockResolvedValue({
+      status: 'ready',
+      walkthrough: createNarrativeWalkthroughFixture([
+        { added: 1, path: 'src/app.ts', status: 'modified' },
+      ]),
+    });
   window.codiff = createCodiffMock({
     getConfig: vi.fn(async () => config),
     getLaunchOptions: vi.fn(async () => ({
@@ -4278,11 +4292,7 @@ test('Antigravity not-found walkthrough errors show the agent recovery panel', a
       repositoryPathProvided: true,
       walkthrough: true,
     })),
-    getNarrativeWalkthrough: vi.fn(async () => ({
-      code: 'AGY_NOT_FOUND' as const,
-      reason: 'Antigravity CLI was not found.',
-      status: 'unavailable' as const,
-    })),
+    getNarrativeWalkthrough,
     getRepositoryState: vi.fn(async () => ({
       ...repositoryState,
       files: [createChangedFile('src/app.ts')],
@@ -4316,7 +4326,18 @@ test('Antigravity not-found walkthrough errors show the agent recovery panel', a
   expect(container.textContent).toContain('Antigravity CLI not found');
   expect(container.textContent).not.toContain('Codex CLI not found');
   expect(container.textContent).toContain('Antigravity CLI was not found.');
-  expect(container.textContent).toContain('Review Files');
+  const reviewFiles = [...container.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Review Files',
+  );
+  expect(reviewFiles).toBeDefined();
+  await act(async () => reviewFiles!.click());
+  const walkthroughTab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    (tab) => tab.textContent === 'Walkthrough',
+  );
+  expect(walkthroughTab).toBeDefined();
+  await act(async () => walkthroughTab!.click());
+  expect(getNarrativeWalkthrough).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toContain('Implementation path');
 });
 
 test('commit viewed progress synchronizes tree, walkthrough, and uncovered support without persistence', async () => {

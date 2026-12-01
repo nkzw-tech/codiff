@@ -214,16 +214,6 @@ const run = async () => {
   if (share) {
     if (planFilePath) {
       const { sharePlanFile } = require('../electron/headless-plan-share.cjs');
-      const sessionId =
-        agentBackend === 'agy'
-          ? agySessionId
-          : agentBackend === 'claude'
-            ? claudeSessionId
-            : agentBackend === 'opencode'
-              ? opencodeSessionId
-              : agentBackend === 'pi'
-                ? piSessionId
-                : codexSessionId;
       try {
         const url = await sharePlanFile({
           agent: agentBackend ?? undefined,
@@ -233,7 +223,7 @@ const run = async () => {
           planFile: planFilePath,
           repositoryPath: requestedPath,
           serviceUrlOverride: process.env.CODIFF_SHARE_SERVER_URL,
-          sessionId: sessionId ?? undefined,
+          sessionIds: parsedArguments,
         });
         process.stdout.write(`${url}\n`);
       } catch (error) {

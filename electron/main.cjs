@@ -62,8 +62,10 @@ const {
 } = require('./agent.cjs');
 const { buildInstallSkillMenuItem, listAgentSkills } = require('./agent-skills.cjs');
 const {
+  beginInitialAgentDetection,
   configToPreferences,
   createDefaultConfig,
+  finishInitialAgentDetection,
   getConfigPath,
   initConfig,
   migrateFromPreferences,
@@ -493,14 +495,16 @@ const updateWindowAgentPreferences = (previous, next, clearOverrideId) => {
 /** @param {import('../core/config/types.ts').CodiffAgentBackend} backend */
 const selectAgentBackend = (backend) => {
   // An explicit selection wins even if the user picks the provisional default.
+  const wasDetecting = Boolean(initialAgentDetection);
   initialAgentDetection = undefined;
   const agentBackend = normalizeAgentBackend(backend);
   const id = BrowserWindow.getFocusedWindow()?.webContents.id;
   const clearedWindowOverride = id != null && windowLaunchOptions.get(id)?.agentBackend;
   updateWindowAgentPreferences(config.settings.agentBackend, agentBackend, id);
 
-  if (config.settings.agentBackend !== agentBackend) {
+  if (wasDetecting || config.settings.agentBackend !== agentBackend) {
     updateConfig({ settings: { ...config.settings, agentBackend } });
+    if (wasDetecting) finishInitialAgentDetection();
   } else if (clearedWindowOverride) {
     sendConfigChanged();
     Menu.setApplicationMenu(buildApplicationMenu());
@@ -1600,7 +1604,6 @@ if (squirrelStartup || !lock) {
 
   const startup = app.whenReady().then(() => {
     migrateFromPreferences(app.getPath('userData'), normalizeOpenAIModel);
-    const shouldDetectInitialAgent = !existsSync(getConfigPath());
     config = readConfig();
     config.settings.agyModel = normalizeAgyModel(config.settings.agyModel);
     config.settings.openAIModel = normalizeOpenAIModel(config.settings.openAIModel);
@@ -1608,22 +1611,20 @@ if (squirrelStartup || !lock) {
     config.settings.claudeModel = normalizeClaudeModel(config.settings.claudeModel);
     config.settings.piModel = normalizePiModel(config.settings.piModel);
     config.settings.agentBackend = normalizeAgentBackend(config.settings.agentBackend);
-    if (shouldDetectInitialAgent) {
-      writeConfig(config);
+    if (beginInitialAgentDetection(config)) {
       // Agent-dependent requests can wait for a login-shell lookup. Opening the diff can proceed.
       initialAgentDetection = detectInitialAgentBackend()
         .then((agentBackend) => {
-          if (!initialAgentDetection || quitting || config.settings.agentBackend === agentBackend)
-            return;
+          if (!initialAgentDetection || quitting) return;
           const latest = readConfig();
-          if (latest.settings.agentBackend !== config.settings.agentBackend) return;
-          updateConfig({ ...latest, settings: { ...latest.settings, agentBackend } });
+          if (latest.settings.agentBackend === config.settings.agentBackend) {
+            updateConfig({ ...latest, settings: { ...latest.settings, agentBackend } });
+          }
+          finishInitialAgentDetection();
+          initialAgentDetection = undefined;
           if (initialModelDiscoveryScheduled) ensureAgentModelsLoaded(getActiveAgent().id);
         })
-        .catch((error) => console.warn('Initial agent detection failed.', error))
-        .finally(() => {
-          initialAgentDetection = undefined;
-        });
+        .catch((error) => console.warn('Initial agent detection failed.', error));
     }
     refreshInstalledAgentFiles();
     nativeTheme.themeSource = config.settings.theme;
@@ -1679,7 +1680,10 @@ if (squirrelStartup || !lock) {
           piModel: normalizePiModel(nextConfig.settings.piModel),
         },
       };
-      if (previousAgent !== config.settings.agentBackend) initialAgentDetection = undefined;
+      if (initialAgentDetection && previousAgent !== config.settings.agentBackend) {
+        initialAgentDetection = undefined;
+        finishInitialAgentDetection();
+      }
       updateWindowAgentPreferences(previousAgent, config.settings.agentBackend);
       updater?.setUpdatesEnabled(config.settings.checkForUpdates);
       refreshInstalledAgentFiles();

@@ -5,6 +5,7 @@ const {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   watch,
   writeFileSync,
 } = require('node:fs');
@@ -396,6 +397,28 @@ const writeConfig = (config) => {
   writeFileSync(getConfigPath(), JSON.stringify(output, null, 2) + '\n');
 };
 
+// Other startup work can save preferences before the login-shell lookup completes.
+// Keep that first-run lookup retryable across exits until a backend has been chosen.
+const getAgentDetectionMarker = () => join(getConfigDir(), 'initial-agent-detection.pending');
+
+const finishInitialAgentDetection = () => rmSync(getAgentDetectionMarker(), { force: true });
+
+/** @param {CodiffConfig} config */
+const beginInitialAgentDetection = (config) => {
+  if (existsSync(getConfigPath())) {
+    if (!existsSync(getAgentDetectionMarker())) return false;
+    if (config.settings.agentBackend !== defaultConfigTemplate.settings.agentBackend) {
+      finishInitialAgentDetection();
+      return false;
+    }
+    return true;
+  }
+
+  mkdirSync(getConfigDir(), { recursive: true });
+  writeFileSync(getAgentDetectionMarker(), '');
+  return true;
+};
+
 /**
  * Create the config file with defaults if it doesn't already exist.
  * @returns {boolean} true if the file was created, false if it already existed.
@@ -501,8 +524,10 @@ const configToPreferences = (config) => ({
 });
 
 module.exports = {
+  beginInitialAgentDetection,
   configToPreferences,
   createDefaultConfig,
+  finishInitialAgentDetection,
   getConfigPath,
   initConfig,
   migrateFromPreferences,

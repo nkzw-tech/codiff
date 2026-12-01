@@ -1,5 +1,9 @@
 import { createRequire } from 'node:module';
 import { expect, test } from 'vite-plus/test';
+import {
+  createTemporaryDirectory,
+  createTemporaryEnvironment,
+} from '../../core/__tests__/helpers/resources.ts';
 
 const require = createRequire(import.meta.url);
 const {
@@ -119,6 +123,24 @@ test('lists all agent backends', () => {
     'pi',
     'agy',
   ]);
+});
+
+test('first-run detection survives an interrupted launch and preserves saved preferences', async () => {
+  await using directory = await createTemporaryDirectory('codiff-initial-agent-');
+  using _env = createTemporaryEnvironment({ CODIFF_CONFIG_DIR: directory.path });
+  const { beginInitialAgentDetection, finishInitialAgentDetection, readConfig, writeConfig } =
+    require('../config.cjs') as typeof import('../config.cjs');
+  const first = readConfig();
+  expect(beginInitialAgentDetection(first)).toBe(true);
+  first.settings.lastRepositoryPath = '/repo';
+  writeConfig(first);
+
+  const restarted = readConfig();
+  expect(restarted.settings.lastRepositoryPath).toBe('/repo');
+  expect(beginInitialAgentDetection(restarted)).toBe(true);
+
+  finishInitialAgentDetection();
+  expect(beginInitialAgentDetection(readConfig())).toBe(false);
 });
 
 test('detects the first available agent backend in priority order', async () => {
