@@ -35,6 +35,7 @@ const { readPiSessionContext } = require('./pi-session-context.cjs');
  * }} AgentOptions
  * @typedef {{
  *   id: AgentBackendId;
+ *   agyExecutablePath?: string;
  *   label: string;
  *   cliName: string;
  *   cliPathEnvVar: string;
@@ -164,8 +165,9 @@ const createPiAgent = () => ({
   sessionLaunchOptionKey: 'piSessionId',
 });
 
-/** @returns {Agent} */
-const createAgyAgent = () => ({
+/** @param {string} [agyExecutablePath] @returns {Agent} */
+const createAgyAgent = (agyExecutablePath) => ({
+  agyExecutablePath,
   id: 'agy',
   label: 'Antigravity',
   cliName: 'agy',
@@ -179,16 +181,17 @@ const createAgyAgent = () => ({
   normalizeModel: agy.normalizeAgyModel,
   notFoundCode: agy.AGY_NOT_FOUND_CODE,
   isAvailable: async () => {
-    const env = await agy.getAgyEnvironment();
+    const env = await agy.getAgyEnvironment(agyExecutablePath);
     return canResolveCommand(() => agy.getAgyCommand(undefined, env), agy.isAgyNotFoundError);
   },
   isNotFoundError: agy.isAgyNotFoundError,
-  run: agy.runAgy,
+  run: (root, prompt, schema, outputName, timeoutMessage, options) =>
+    agy.runAgy(root, prompt, schema, outputName, timeoutMessage, { ...options, agyExecutablePath }),
   readSessionContext: readAgySessionContext,
   sessionLaunchOptionKey: 'agySessionId',
 });
 
-/** @type {Record<AgentBackendId, () => Agent>} */
+/** @type {Record<AgentBackendId, (agyExecutablePath?: string) => Agent>} */
 const AGENT_FACTORIES = {
   agy: createAgyAgent,
   claude: createClaudeAgent,
@@ -207,8 +210,9 @@ const normalizeAgentBackend = (value) =>
     ? value
     : DEFAULT_AGENT_BACKEND;
 
-/** @param {unknown} backendId @returns {Agent} */
-const getAgent = (backendId) => AGENT_FACTORIES[normalizeAgentBackend(backendId)]();
+/** @param {unknown} backendId @param {string} [agyExecutablePath] @returns {Agent} */
+const getAgent = (backendId, agyExecutablePath) =>
+  AGENT_FACTORIES[normalizeAgentBackend(backendId)](agyExecutablePath);
 
 /** @returns {ReadonlyArray<Agent>} */
 const listAgents = () => AGENT_BACKENDS.map((id) => AGENT_FACTORIES[id]());
@@ -264,17 +268,31 @@ const applyAgentPreference = (current, previousDefault, nextDefault, clearOverri
 /** Preserve the open review when an agent is selected by a second invocation.
  * @param {import('../core/types.ts').CodiffLaunchOptions} current
  * @param {import('../core/types.ts').CodiffLaunchOptions} launchOptions
+ * @param {AgentBackendId} [defaultBackend]
  */
-const applyAgentLaunchOverride = (current, launchOptions) => {
-  if (!launchOptions.agentBackend) return current;
-  const agent = getAgent(launchOptions.agentBackend);
+const applyAgentLaunchOverride = (
+  current,
+  launchOptions,
+  defaultBackend = DEFAULT_AGENT_BACKEND,
+) => {
+  const backend = launchOptions.agentBackend ?? current.agentBackend ?? defaultBackend;
+  const agent = getAgent(backend);
+  const sessionId = launchOptions[agent.sessionLaunchOptionKey];
+  const executablePath = agent.id === 'agy' ? launchOptions.agyExecutablePath : undefined;
+  if (!launchOptions.agentBackend && !sessionId) {
+    return executablePath && executablePath !== current.agyExecutablePath
+      ? { ...current, agyExecutablePath: executablePath }
+      : current;
+  }
   const next = {
     ...clearAgentSession(current),
-    agentBackend: agent.id,
+    ...(launchOptions.agentBackend ? { agentBackend: agent.id } : {}),
+    ...(executablePath ? { agyExecutablePath: executablePath } : {}),
     agyDataDir: agent.id === 'agy' ? launchOptions.agyDataDir : undefined,
     walkthroughContext: launchOptions.walkthroughContext,
   };
-  next[agent.sessionLaunchOptionKey] = launchOptions[agent.sessionLaunchOptionKey];
+  if (launchOptions.agentBackend && !executablePath) delete next.agyExecutablePath;
+  next[agent.sessionLaunchOptionKey] = sessionId;
   return next;
 };
 

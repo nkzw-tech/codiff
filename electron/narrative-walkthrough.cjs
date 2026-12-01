@@ -941,6 +941,7 @@ const getNarrativeWalkthroughCacheKey = (
     .update(
       JSON.stringify({
         agent: agent.id,
+        agyExecutablePath: agent.agyExecutablePath,
         diff: state.files.map((file) => ({
           fingerprint: file.fingerprint,
           oldPath: file.oldPath,

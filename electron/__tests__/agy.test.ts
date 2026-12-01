@@ -136,7 +136,9 @@ test('resolves CODIFF_AGY_PATH and flags missing executables with AGY_NOT_FOUND'
   }
 });
 
-test.skipIf(process.platform === 'win32').each(['override', 'login PATH', 'relative PATH'])(
+test
+  .skipIf(process.platform === 'win32')
+  .each(['override', 'login PATH', 'relative PATH', 'second launch'])(
   'uses the same %s for Antigravity availability, discovery, and generation',
   async (source) => {
     const { readAgyModels } = require('../agy-models.cjs') as typeof import('../agy-models.cjs');
@@ -155,7 +157,10 @@ test.skipIf(process.platform === 'win32').each(['override', 'login PATH', 'relat
       { mode: 0o755 },
     );
     await writeFile(
-      join(directory.path, source === 'override' ? 'custom-agy' : 'agy'),
+      join(
+        directory.path,
+        source === 'override' || source === 'second launch' ? 'custom-agy' : 'agy',
+      ),
       [
         '#!/bin/sh',
         'if [ "$1" = models ]; then',
@@ -168,16 +173,21 @@ test.skipIf(process.platform === 'win32').each(['override', 'login PATH', 'relat
       { mode: 0o755 },
     );
     using _env = createTemporaryEnvironment({
-      CODIFF_AGY_PATH: undefined,
+      CODIFF_AGY_PATH: source === 'second launch' ? '/invalid/first-launch-agy' : undefined,
       PATH:
         source === 'relative PATH'
           ? [relative(process.cwd(), directory.path), '/usr/bin', '/bin'].join(delimiter)
           : '/usr/bin:/bin',
       SHELL: source === 'relative PATH' ? undefined : shell,
     });
-    expect(await getAgent('agy').isAvailable()).toBe(true);
-    expect(await readAgyModels()).toContainEqual(expect.objectContaining({ id: 'sample' }));
-    expect(JSON.parse(await runAgy(directory.path, 'Review', reviewSchema))).toEqual({
+    const agyExecutablePath =
+      source === 'second launch' ? join(directory.path, 'custom-agy') : undefined;
+    const agent = getAgent('agy', agyExecutablePath);
+    expect(await agent.isAvailable()).toBe(true);
+    expect(await readAgyModels({ agyExecutablePath })).toContainEqual(
+      expect.objectContaining({ id: 'sample' }),
+    );
+    expect(JSON.parse(await agent.run(directory.path, 'Review', reviewSchema))).toEqual({
       reply: 'from shell',
       version: 1,
     });

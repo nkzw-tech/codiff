@@ -48,6 +48,7 @@ class AgyDefaultEffortUnavailableError extends Error {}
 
 /**
  * @typedef {{
+ *   agyExecutablePath?: string;
  *   fallbackModel?: string;
  *   commandTransport?: import('./agent-command.cjs').AgentCommandTransport;
  *   model?: string;
@@ -107,7 +108,11 @@ const getAgyInstallPaths = (platform = process.platform, home = homedir(), env =
         '/usr/local/bin/agy',
       ];
 
-const getAgyEnvironment = () => getCommandEnvironment({ includeLoginShellPath: true });
+/** @param {string} [executablePath] */
+const getAgyEnvironment = async (executablePath) => {
+  const env = await getCommandEnvironment({ includeLoginShellPath: true });
+  return executablePath ? { ...env, CODIFF_AGY_PATH: executablePath } : env;
+};
 
 /** @param {ReadonlyArray<string>} [installPaths] @param {NodeJS.ProcessEnv} [env] */
 const getAgyCommand = (installPaths, env = process.env) => {
@@ -376,7 +381,7 @@ const runAgy = async (
 
   /** @param {string} agyModel @param {string} effort @returns {Promise<string>} */
   const invokeAgy = async (agyModel, effort) => {
-    const environment = await getAgyEnvironment();
+    const environment = await getAgyEnvironment(options.agyExecutablePath);
     // The prompt contains the review digest. An empty workspace keeps project hooks out of the run.
     const cwd = mkdtempSync(join(tmpdir(), 'codiff-agy-review-'));
     return /** @type {Promise<string>} */ (

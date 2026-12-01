@@ -91,6 +91,49 @@ test('applies a second launch to the existing review and replaces its agent sess
   expect(unseeded.codexSessionId).toBeUndefined();
 });
 
+test('a session-only handoff replaces context for the effective backend without pinning the default', () => {
+  const { applyAgentLaunchOverride } = require('../agent.cjs') as typeof import('../agent.cjs');
+  const current = {
+    repositoryPathProvided: true,
+    walkthrough: false,
+    agyExecutablePath: '/custom/agy',
+    agyDataDir: '/old-profile',
+    agySessionId: 'old',
+    walkthroughContext: {
+      source: { generatedAt: '2026-12-01', type: 'agy-session-excerpt' as const },
+      objective: 'previous session',
+      version: 1 as const,
+    },
+  };
+  const incoming = { repositoryPathProvided: true, walkthrough: false, agySessionId: 'new' };
+  const updated = applyAgentLaunchOverride(current, incoming, 'agy');
+  expect(updated.agySessionId).toBe('new');
+  expect(updated.agyExecutablePath).toBe('/custom/agy');
+  expect(updated.agyDataDir).toBeUndefined();
+  expect(updated.walkthroughContext).toBeUndefined();
+  expect(updated.agentBackend).toBeUndefined();
+  const pinned = { ...current, agentBackend: 'codex' as const };
+  expect(applyAgentLaunchOverride(pinned, incoming, 'agy')).toBe(pinned);
+  const pinnedAgy = { ...current, agentBackend: 'agy' as const };
+  expect(
+    applyAgentLaunchOverride(pinnedAgy, { ...incoming, agyDataDir: '/new-profile' }, 'codex'),
+  ).toMatchObject({
+    agentBackend: 'agy',
+    agySessionId: 'new',
+    agyDataDir: '/new-profile',
+  });
+  expect(
+    applyAgentLaunchOverride(
+      current,
+      { repositoryPathProvided: true, walkthrough: false, agyExecutablePath: '/new/agy' },
+      'agy',
+    ),
+  ).toEqual({
+    ...current,
+    agyExecutablePath: '/new/agy',
+  });
+});
+
 test('changing the effective backend clears the conversation associated with the open review', () => {
   const { applyAgentPreference } = require('../agent.cjs') as typeof import('../agent.cjs');
   const review = {

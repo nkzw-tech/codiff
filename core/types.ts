@@ -481,6 +481,7 @@ export type WalkthroughContext = {
 export type CodiffLaunchOptions = {
   agentBackend?: 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
   agyDataDir?: string;
+  agyExecutablePath?: string;
   agySessionId?: string;
   applyUpdate?: boolean;
   claudeSessionId?: string;

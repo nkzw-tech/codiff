@@ -758,6 +758,13 @@ open_codiff() {
     esac
     set -- --agy-data-dir "$agy_data_dir" "$@"
   fi
+  if [ -n "${CODIFF_AGY_PATH:-}" ]; then
+    case "$CODIFF_AGY_PATH" in
+      /*) agy_executable_path="$CODIFF_AGY_PATH" ;;
+      *) agy_executable_path="$PWD/$CODIFF_AGY_PATH" ;;
+    esac
+    set -- --agy-executable-path "$agy_executable_path" "$@"
+  fi
   open -n "$app_path" --args "$@"
 }
 

@@ -1743,7 +1743,11 @@ test('packaged terminal helper forwards the Antigravity session to Electron', as
     resolve('bin/codiff-app'),
     ['-w', '--agent', 'agy', '--agy-session', sessionId, repositoryPath],
     {
-      env: { ...logger.env, ANTIGRAVITY_APP_DATA_DIR: join(logger.directory, 'custom data') },
+      env: {
+        ...logger.env,
+        ANTIGRAVITY_APP_DATA_DIR: join(logger.directory, 'custom data'),
+        CODIFF_AGY_PATH: 'custom tools/agy',
+      },
     },
   );
 
@@ -1751,6 +1755,8 @@ test('packaged terminal helper forwards the Antigravity session to Electron', as
     '-n',
     resolve('bin/../../../..'),
     '--args',
+    '--agy-executable-path',
+    join(process.cwd(), 'custom tools/agy'),
     '--agy-data-dir',
     join(logger.directory, 'custom data'),
     '--agy-session',

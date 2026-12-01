@@ -130,6 +130,9 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
       'agy-data-dir': {
         type: 'string',
       },
+      'agy-executable-path': {
+        type: 'string',
+      },
       'agy-session': {
         type: 'string',
       },
@@ -276,6 +279,9 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
     (typeof values['agy-session'] === 'string' ? values['agy-session'] : '') ||
     envAgySessionId ||
     undefined;
+  const agyExecutablePath =
+    (typeof values['agy-executable-path'] === 'string' ? values['agy-executable-path'] : '') ||
+    (useEnvironment ? process.env.CODIFF_AGY_PATH?.trim() : '');
   const agyDataDir =
     (typeof values['agy-data-dir'] === 'string' ? values['agy-data-dir'] : '') ||
     (useEnvironment ? process.env.ANTIGRAVITY_APP_DATA_DIR?.trim() : '');
@@ -345,6 +351,7 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
     launchOptions: {
       ...(values['apply-update'] === true ? { applyUpdate: true } : {}),
       ...(agentBackend ? { agentBackend } : {}),
+      ...(agyExecutablePath ? { agyExecutablePath: resolve(agyExecutablePath) } : {}),
       ...(agySessionId ? { agySessionId } : {}),
       ...(agySessionId && agyDataDir ? { agyDataDir: resolve(agyDataDir) } : {}),
       ...(claudeSessionId ? { claudeSessionId } : {}),

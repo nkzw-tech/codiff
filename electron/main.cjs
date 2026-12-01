@@ -183,10 +183,8 @@ const pendingCommentsClipboardController = createPendingCommentsClipboardControl
 let config = createDefaultConfig();
 /** @type {Promise<void> | undefined} */
 let initialAgentDetection;
-/** @type {ReadonlyArray<import('./agy.cjs').AgyModel> | undefined} */
-let agyModels;
-/** @type {string | undefined} */
-let agyModelDiscoveryDiagnostic;
+/** @type {Map<string, ReturnType<typeof createAgyCatalog>>} */
+const agyCatalogs = new Map();
 const agyModelDiscoveryAbort = new AbortController();
 let initialModelDiscoveryScheduled = false;
 /** @type {ReadonlyArray<import('./codex-models.cjs').CodexModel> | undefined} */
@@ -250,15 +248,10 @@ const readInitialRepositoryStateWithConfig = (repositoryPath, launchOptions) =>
 
 /** @param {number} webContentsId */
 const resolveWindowAgent = (webContentsId) => {
-  const override = windowLaunchOptions.get(webContentsId)?.agentBackend;
+  const launchOptions = windowLaunchOptions.get(webContentsId);
   return getAgent(
-    override === 'codex' ||
-      override === 'claude' ||
-      override === 'opencode' ||
-      override === 'pi' ||
-      override === 'agy'
-      ? override
-      : config.settings.agentBackend,
+    launchOptions?.agentBackend ?? config.settings.agentBackend,
+    launchOptions?.agyExecutablePath,
   );
 };
 
@@ -464,17 +457,17 @@ const updateConfig = (nextConfig) => {
   Menu.setApplicationMenu(buildApplicationMenu());
 };
 
-/** @param {import('../core/config/types.ts').CodiffAgentBackend} backend */
-const ensureAgentModelsLoaded = (backend) => {
-  if (backend === 'agy') void loadAgyModels();
-  if (backend === 'codex') void loadCodexModels();
-  if (backend === 'pi') void loadPiModels();
+const ensureActiveAgentModelsLoaded = () => {
+  const agent = getActiveAgent();
+  if (agent.id === 'agy') void getAgyCatalog(agent.agyExecutablePath).load();
+  if (agent.id === 'codex') void loadCodexModels();
+  if (agent.id === 'pi') void loadPiModels();
 };
 
 const refreshActiveAgentMenu = () => {
   Menu.setApplicationMenu(buildApplicationMenu());
   if (initialModelDiscoveryScheduled) {
-    ensureAgentModelsLoaded(getActiveAgent().id);
+    ensureActiveAgentModelsLoaded();
   }
 };
 
@@ -512,7 +505,7 @@ const selectAgentBackend = (backend) => {
     return;
   }
 
-  ensureAgentModelsLoaded(agentBackend);
+  ensureActiveAgentModelsLoaded();
 };
 
 /** @param {import('./agent.cjs').Agent} agent */
@@ -520,9 +513,7 @@ const getDiscoveredModelsForAgent = (agent) =>
   agent.id === 'codex'
     ? codexModels
     : agent.id === 'agy'
-      ? agyModels
-        ? resolveAgyCatalogWithDefault(agyModels)
-        : undefined
+      ? getAgyCatalog(agent.agyExecutablePath).getModels()
       : agent.id === 'pi'
         ? piModels
         : undefined;
@@ -725,32 +716,57 @@ const buildModelSubmenu = () => {
   const agent = getActiveAgent();
   const selectedModel = config.settings[agent.modelSettingKey];
   const models = getDiscoveredModelsForAgent(agent);
+  const agyCatalog = agent.id === 'agy' ? getAgyCatalog(agent.agyExecutablePath) : undefined;
   const onRetryModelDiscovery =
     agent.id === 'pi' && (piModels?.length ?? 0) <= agent.models.length
       ? () => void loadPiModels({ retry: true })
-      : agent.id === 'agy' && (agyModels?.length ?? 0) <= agent.models.length
-        ? () => void loadAgyModels({ retry: true })
+      : agyCatalog && (models?.length ?? 0) <= agent.models.length
+        ? () => void agyCatalog.load({ retry: true })
         : undefined;
   return buildAgentModelMenu({
     agent,
     models,
-    modelDiscoveryDiagnostic: agent.id === 'agy' ? agyModelDiscoveryDiagnostic : undefined,
+    modelDiscoveryDiagnostic: agyCatalog?.diagnostic,
     onRetryModelDiscovery,
     onSelectModel: (model) => selectAgentModel(agent, model),
     selectedModel,
   });
 };
 
-const loadAgyModels = createAgyModelCatalogLoader({
-  readModels: () => readAgyModels({ signal: agyModelDiscoveryAbort.signal }),
-  onModels: (models, diagnostic) => {
-    if (!agyModelDiscoveryAbort.signal.aborted) {
-      agyModelDiscoveryDiagnostic = diagnostic;
-      agyModels = models.length ? models : undefined;
-      Menu.setApplicationMenu(buildApplicationMenu());
-    }
-  },
-});
+/** @param {string} executablePath */
+const createAgyCatalog = (executablePath) => {
+  /** @type {ReadonlyArray<import('./agy.cjs').AgyModel> | undefined} */
+  let models;
+  /** @type {string | undefined} */
+  let diagnostic;
+  return {
+    get diagnostic() {
+      return diagnostic;
+    },
+    getModels: () => models && resolveAgyCatalogWithDefault(models),
+    load: createAgyModelCatalogLoader({
+      readModels: () =>
+        readAgyModels({ agyExecutablePath: executablePath, signal: agyModelDiscoveryAbort.signal }),
+      onModels: (nextModels, nextDiagnostic) => {
+        if (!agyModelDiscoveryAbort.signal.aborted) {
+          models = nextModels;
+          diagnostic = nextDiagnostic;
+          Menu.setApplicationMenu(buildApplicationMenu());
+        }
+      },
+    }),
+  };
+};
+
+/** @param {string} [executablePath] */
+const getAgyCatalog = (executablePath = '') => {
+  let catalog = agyCatalogs.get(executablePath);
+  if (!catalog) {
+    catalog = createAgyCatalog(executablePath);
+    agyCatalogs.set(executablePath, catalog);
+  }
+  return catalog;
+};
 
 const loadCodexModels = () => {
   codexModelDiscovery ??= readCodexModels({ signal: codexModelDiscoveryAbort.signal })
@@ -1488,18 +1504,16 @@ const focusOrCreateWindow = (
         refreshActiveAgentMenu();
       }
       matchingWindow.reload();
-    } else if (launchOptions.agentBackend) {
+    } else {
       const current = windowLaunchOptions.get(matchingWebContentsId) ?? launchOptions;
-      windowLaunchOptions.set(
-        matchingWebContentsId,
-        applyAgentLaunchOverride(current, launchOptions),
-      );
-      matchingWindow.webContents.send(
-        'codiff:configChanged',
-        getWindowConfig(matchingWebContentsId),
-      );
-      if (matchingWindow.isFocused()) {
-        refreshActiveAgentMenu();
+      const next = applyAgentLaunchOverride(current, launchOptions, config.settings.agentBackend);
+      if (next !== current) {
+        windowLaunchOptions.set(matchingWebContentsId, next);
+        matchingWindow.webContents.send(
+          'codiff:configChanged',
+          getWindowConfig(matchingWebContentsId),
+        );
+        if (matchingWindow.isFocused()) refreshActiveAgentMenu();
       }
     }
     focusWindow(matchingWindow);
@@ -1622,7 +1636,7 @@ if (squirrelStartup || !lock) {
           }
           finishInitialAgentDetection();
           initialAgentDetection = undefined;
-          if (initialModelDiscoveryScheduled) ensureAgentModelsLoaded(getActiveAgent().id);
+          if (initialModelDiscoveryScheduled) ensureActiveAgentModelsLoaded();
         })
         .catch((error) => console.warn('Initial agent detection failed.', error));
     }
@@ -1656,7 +1670,7 @@ if (squirrelStartup || !lock) {
     setTimeout(() => {
       if (!quitting) {
         initialModelDiscoveryScheduled = true;
-        ensureAgentModelsLoaded(getActiveAgent().id);
+        ensureActiveAgentModelsLoaded();
       }
     }, 1000).unref();
 
@@ -1691,7 +1705,7 @@ if (squirrelStartup || !lock) {
       sendConfigChanged();
       Menu.setApplicationMenu(buildApplicationMenu());
       if (previousAgent !== getActiveAgent().id) {
-        ensureAgentModelsLoaded(getActiveAgent().id);
+        ensureActiveAgentModelsLoaded();
       }
     });
   });
@@ -1701,6 +1715,13 @@ if (squirrelStartup || !lock) {
     const data = /** @type {SingleInstanceAdditionalData} */ (additionalData || {});
     const launchOptions =
       data.launchOptions || getCommandLineLaunchOptions(commandLine, workingDirectory);
+    if (
+      !launchOptions.agentBackend &&
+      (launchOptions.agyExecutablePath ||
+        listAgents().some((agent) => launchOptions[agent.sessionLaunchOptionKey]))
+    ) {
+      await initialAgentDetection;
+    }
     const launchPath = resolve(
       data.repositoryPath || getCommandLineRepositoryPath(commandLine) || workingDirectory,
     );

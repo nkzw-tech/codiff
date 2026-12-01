@@ -204,6 +204,7 @@ const parseAgyModelsOutput = (stdout, configuredDefaultModel = '') => {
  * Read the installed Antigravity CLI's model catalog without starting an
  * inference turn.
  * @param {{
+ *   agyExecutablePath?: string;
  *   commandTransport?: import('./agent-command.cjs').AgentCommandTransport;
  *   configuredDefaultModel?: string;
  *   signal?: AbortSignal;
@@ -215,7 +216,7 @@ const readAgyModels = async (options = {}) => {
   if (options.signal?.aborted) {
     throw new Error('Antigravity model discovery was cancelled.');
   }
-  const environment = await getAgyEnvironment();
+  const environment = await getAgyEnvironment(options.agyExecutablePath);
   if (options.signal?.aborted) {
     throw new Error('Antigravity model discovery was cancelled.');
   }
