@@ -1366,7 +1366,7 @@ export default function App({
     [scrollPathIntoReview, setMainMode, setSelectedPath],
   );
 
-  // Refresh the repository state in place after the working tree changed.
+  // Refresh the current review in place.
   // Unlike a window reload, this keeps all review UI state (selection, scroll,
   // search, walkthrough navigation, commit drafts, pending comments) and only
   // re-renders the files whose fingerprints actually moved.
@@ -1378,16 +1378,8 @@ export default function App({
 
     const request = sourceRequestRef.current + 1;
     sourceRequestRef.current = request;
-    const refreshSource = getRefreshSource(previousState.source);
-    const refreshHistorySource = historySourceRef.current
-      ? getRefreshSource(historySourceRef.current)
-      : undefined;
-
-    Promise.all([
-      getRepositoryState(refreshSource),
-      window.codiff.getRepositoryHistory(historyLimit, refreshHistorySource),
-    ])
-      .then(([nextState, history]) => {
+    getRepositoryState(getRefreshSource(previousState.source))
+      .then((nextState) => {
         if (sourceRequestRef.current !== request) {
           return;
         }
@@ -1438,10 +1430,11 @@ export default function App({
         setExpandedReviewKeys(
           (current) => new Set([...current].filter((key) => !viewedChangedPaths.has(key))),
         );
-        setHistoryEntries(history.entries);
+        setReviewComments((current) => getRefreshedReviewComments(orderedState, current));
+        const nextHistorySource = getHistorySource(orderedState.source) ?? historySourceRef.current;
+        setHistorySource(nextHistorySource);
         setHistoryNeedsLoad(false);
-        setHistoryHasMore(history.entries.length >= historyLimit);
-        setHistorySource(getHistorySource(orderedState.source) ?? historySourceRef.current);
+        loadHistoryPage(nextHistorySource && getRefreshSource(nextHistorySource), historyLimit);
         setSelectedPath((current) =>
           current != null && orderedState.files.some((file) => file.path === current)
             ? current
@@ -1455,19 +1448,23 @@ export default function App({
         }
         setLocalChangesDetected(false);
       })
-      .catch(() => {
-        // Keep the current state; the banner stays up as a retry affordance.
+      .catch((error: unknown) => {
+        if (sourceRequestRef.current === request) {
+          window.alert(`Could not refresh changes.\n\n${getRepositoryLoadError(error).message}`);
+        }
       });
   }, [
     bumpItemVersion,
     getRepositoryState,
     historyLimit,
+    loadHistoryPage,
     mainModeRef,
     pendingSource,
     refreshWalkthroughForState,
     setCollapsed,
     setExpandedReviewKeys,
     setMainMode,
+    setReviewComments,
     setSelectedPath,
     setViewed,
   ]);

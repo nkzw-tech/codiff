@@ -769,7 +769,7 @@ test('resolvePullRequestContentRefs resolves the diff against the merge base', a
       head: { sha: headSha },
     });
 
-    expect(refs).toEqual({ base: mergeBase, head: 'refs/codiff/pull-requests/7/head' });
+    expect(refs).toEqual({ base: mergeBase, head: headSha });
     // The base tip is intentionally not used; only the PR's own changes show.
     expect(refs?.base).not.toBe(baseTip);
   });

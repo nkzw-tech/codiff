@@ -857,8 +857,9 @@ const resolvePullRequestContentRefs = async (repoRoot, pullRequest, metadata, se
     }
   }
 
-  const mergeBase = (await gitOrEmpty(repoRoot, ['merge-base', baseRef, headRef])).trim();
-  return mergeBase ? { base: mergeBase, head: headRef } : null;
+  const head = headSha || (await gitOrEmpty(repoRoot, ['rev-parse', '--verify', headRef])).trim();
+  const mergeBase = (await gitOrEmpty(repoRoot, ['merge-base', baseSha || baseRef, head])).trim();
+  return mergeBase ? { base: mergeBase, head } : null;
 };
 
 /**

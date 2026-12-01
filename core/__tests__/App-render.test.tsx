@@ -1475,13 +1475,14 @@ test('GitHub Viewed state loads, saves checkbox changes, and reconciles on refre
     type: 'pull-request',
     url: 'https://github.com/nkzw-tech/codiff/pull/12',
   } as const;
+  const files = [file];
   let viewedFiles = { [file.path]: file.fingerprint } as Record<string, string>;
   let refresh: (() => void) | undefined;
   const setPullRequestFileViewed = vi.fn(async () => {});
   window.codiff = createCodiffMock({
     getRepositoryState: vi.fn(async () => ({
       ...repositoryState,
-      files: [file],
+      files: [...files],
       source,
       viewedFiles,
     })),
@@ -1509,9 +1510,12 @@ test('GitHub Viewed state loads, saves checkbox changes, and reconciles on refre
     source,
     viewed: true,
   });
+  files.push(createChangedFile('src/pushed.ts'));
+  vi.mocked(window.codiff.getRepositoryHistory).mockRejectedValue(new Error('History unavailable'));
   viewedFiles = {};
   await act(async () => refresh?.());
   await waitFor(() => expect(checkbox()?.getAttribute('aria-pressed')).toBe('false'));
+  expect(app.container.textContent).toContain('pushed.ts');
   expect(app.container.querySelector('.codiff-file-header.viewed')).toBeNull();
   expect(setPullRequestFileViewed).toHaveBeenCalledTimes(2);
 });
