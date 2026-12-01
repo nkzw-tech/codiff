@@ -2385,6 +2385,32 @@ test('a Codex reply does not repeatedly invalidate the diff item layout', async 
   expect(codeViewMock.renderCount).toBe(renderCountBeforeReply + 1);
 });
 
+test('an inline reply keeps its author when the active agent changes', async () => {
+  const file = createChangedFile('src/comment.ts');
+  const comment: ReviewComment = {
+    body: 'Explain this change.',
+    codexReply: { agentId: 'codex', body: 'It reuses the parser.', status: 'ready' },
+    filePath: file.path,
+    id: 'comment-1',
+    lineNumber: 1,
+    sectionId: 'src/comment.ts:unstaged',
+    side: 'additions',
+  };
+  await using view = await renderReact(
+    <ReviewCodeViewHarness comments={[comment]} files={[file]} />,
+  );
+  await view.rerender(
+    <ReviewCodeViewHarness
+      agentId="agy"
+      agentLabel="Antigravity"
+      comments={[comment]}
+      files={[file]}
+    />,
+  );
+  expect(view.container.querySelector('.review-comment-header.codex')?.textContent).toBe('Codex');
+  expect(view.container.querySelector('[aria-label="Codex reply"]')).not.toBeNull();
+});
+
 test('failed pull request comments keep their draft and can be retried', async () => {
   const file = createChangedFile('src/comment.ts');
   const comment = {

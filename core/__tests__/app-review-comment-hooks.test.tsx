@@ -51,6 +51,7 @@ function AppReviewCommentsHarness({
 }) {
   const stateRef = useRef<RepositoryState | null>(state);
   const comments = useAppReviewComments({
+    agentId: 'codex',
     isReviewActionDisabled: () => false,
     onCommentFileChange,
     stateRef,
@@ -86,10 +87,9 @@ afterEach(() => {
 });
 
 test('app review comments request and store assistant replies', async () => {
-  const askReviewAssistant = vi.fn(async () => ({
-    reply: 'Use the shared parser.',
-    status: 'ready' as const,
-  }));
+  const pending =
+    Promise.withResolvers<Awaited<ReturnType<Window['codiff']['askReviewAssistant']>>>();
+  const askReviewAssistant = vi.fn(() => pending.promise);
   window.codiff = { askReviewAssistant } as unknown as Window['codiff'];
   await using view = await renderAppReviewComments(workingTreeState);
   const { getState, onCommentFileChange } = view;
@@ -100,6 +100,7 @@ test('app review comments request and store assistant replies', async () => {
   await act(async () => {
     getState().askCodex(comment.id);
   });
+  expect(getState().reviewComments[0]?.codexReply).toEqual({ agentId: 'codex', status: 'loading' });
   expect(askReviewAssistant).toHaveBeenCalledWith({
     comment: {
       body: comment.body,
@@ -110,8 +111,12 @@ test('app review comments request and store assistant replies', async () => {
     },
     source: workingTreeState.source,
   });
+  await act(async () => {
+    pending.resolve({ agentId: 'agy', reply: 'Use the shared parser.', status: 'ready' });
+  });
   await waitFor(() => {
     expect(getState().reviewComments[0]?.codexReply).toEqual({
+      agentId: 'agy',
       body: 'Use the shared parser.',
       status: 'ready',
     });

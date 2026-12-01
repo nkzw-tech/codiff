@@ -146,6 +146,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
     phase: 'idle' as const,
   })),
   askReviewAssistant: vi.fn(async () => ({
+    agentId: 'codex' as const,
     reason: 'Unavailable in tests.',
     status: 'unavailable' as const,
   })),

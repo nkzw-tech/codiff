@@ -449,6 +449,38 @@ test.each([0, 1])('recognizes sign-in guidance on stderr with exit code %i', asy
   expect(calls).toHaveLength(1);
 });
 
+test.each([null, 'SIGTERM'] as const)(
+  'an interrupted review cannot trigger model fallback (%s)',
+  async (signal) => {
+    const onModelFallback = vi.fn();
+    const { calls, transport } = createCommandTransport(({ process, stdin, stdout }) => {
+      stdin.on('finish', () => {
+        stdout(
+          JSON.stringify({
+            event: 'step_update',
+            step_update: {
+              step_type: 'agent_response',
+              text_delta: 'The change handles an unknown model.',
+            },
+          }) + '\n',
+        );
+        process.emit('close', signal ? null : 7, signal);
+      });
+    });
+    await expect(
+      runAgy('/repo', 'Review', reviewSchema, undefined, undefined, {
+        commandTransport: transport,
+        model: 'chosen-model',
+        onModelFallback,
+      }),
+    ).rejects.toThrow(
+      signal ? 'Antigravity was terminated by SIGTERM.' : 'Antigravity exited with code 7.',
+    );
+    expect(calls).toHaveLength(1);
+    expect(onModelFallback).not.toHaveBeenCalled();
+  },
+);
+
 test('reports a silent Antigravity exit with its code or signal', async () => {
   for (const signal of [null, 'SIGTERM'] as const) {
     const { transport } = createCommandTransport(({ process, stdin, stderr }) => {

@@ -1,4 +1,5 @@
 import { useCallback, useState, type RefObject } from 'react';
+import type { CodiffAgentBackend } from '../../config/types.ts';
 import type { ReviewComment } from '../../lib/app-types.ts';
 import {
   getPendingPullRequestReviewComments,
@@ -14,6 +15,7 @@ import type {
 import { useReviewCommentDrafts } from './useReviewCommentDrafts.ts';
 
 type UseAppReviewCommentsOptions = {
+  agentId: CodiffAgentBackend;
   isReviewActionDisabled: (
     reviewStatus: PullRequestReviewStatus | undefined,
     event: PullRequestReviewEvent,
@@ -23,6 +25,7 @@ type UseAppReviewCommentsOptions = {
 };
 
 export function useAppReviewComments({
+  agentId,
   isReviewActionDisabled,
   onCommentFileChange,
   stateRef,
@@ -105,7 +108,7 @@ export function useAppReviewComments({
         source: currentState.source,
       };
 
-      updateCodexReply(comment.id, comment.filePath, { status: 'loading' });
+      updateCodexReply(comment.id, comment.filePath, { agentId, status: 'loading' });
       void window.codiff
         .askReviewAssistant(request)
         .then((result) => {
@@ -114,10 +117,12 @@ export function useAppReviewComments({
             comment.filePath,
             result.status === 'ready'
               ? {
+                  agentId: result.agentId,
                   body: result.reply,
                   status: 'ready',
                 }
               : {
+                  agentId: result.agentId,
                   error: result.reason,
                   status: 'error',
                 },
@@ -125,12 +130,13 @@ export function useAppReviewComments({
         })
         .catch((error: unknown) => {
           updateCodexReply(comment.id, comment.filePath, {
+            agentId,
             error: error instanceof Error ? error.message : String(error),
             status: 'error',
           });
         });
     },
-    [reviewCommentsRef, stateRef, updateCodexReply],
+    [agentId, reviewCommentsRef, stateRef, updateCodexReply],
   );
 
   const submitPullRequestComment = useCallback(

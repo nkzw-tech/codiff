@@ -700,7 +700,7 @@ const buildModelSubmenu = () => {
   const models = getDiscoveredModelsForAgent(agent);
   const onRetryModelDiscovery =
     agent.id === 'pi' && (piModels?.length ?? 0) <= agent.models.length
-      ? () => void loadPiModels()
+      ? () => void loadPiModels({ retry: true })
       : agent.id === 'agy' && (agyModels?.length ?? 0) <= agent.models.length
         ? () => void loadAgyModels({ retry: true })
         : undefined;
@@ -2124,14 +2124,16 @@ ipcMain.handle('codiff:getFeatureFlags', async (event) => {
 });
 
 ipcMain.handle('codiff:askReviewAssistant', async (event, request) => {
+  const agent = resolveWindowAgent(event.sender.id);
+  const agentOptions = getAgentOptions(agent);
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
   const launchOptions = windowLaunchOptions.get(event.sender.id);
   const state = await readRepositoryStateWithConfig(
     repositoryPath,
     request?.source || launchOptions?.source,
   );
-  const agent = resolveWindowAgent(event.sender.id);
-  return readReviewAssistantReply(state, request, agent, getAgentOptions(agent));
+  const result = await readReviewAssistantReply(state, request, agent, agentOptions);
+  return { ...result, agentId: agent.id };
 });
 
 ipcMain.handle('codiff:createWalkthroughCommit', async (event, request) => {

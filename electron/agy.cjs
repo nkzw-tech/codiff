@@ -43,6 +43,8 @@ const AGY_READONLY_SETTINGS = JSON.stringify({
 });
 const MAX_DIAGNOSTIC_CHARS = 16_384;
 
+class AgyModelUnavailableError extends Error {}
+
 /**
  * @typedef {{
  *   fallbackModel?: string;
@@ -281,7 +283,7 @@ const createAgyStreamParser = (onProgress) => {
     try {
       handleEvent(JSON.parse(trimmed));
     } catch {
-      // Non-JSON diagnostics remain available to the caller on failure.
+      // Only structured stream events carry a response.
     }
   };
 
@@ -381,10 +383,8 @@ const runAgy = async (
         let stderr = '';
         /** @type {Error | null} */
         let stdinError = null;
-        let stdoutTail = '';
         let finished = false;
         const stderrDecoder = new StringDecoder('utf8');
-        const stdoutTailDecoder = new StringDecoder('utf8');
 
         const commandTransport = resolveAgentCommandTransport(options.commandTransport, () =>
           getAgyCommand(undefined, environment),
@@ -417,11 +417,7 @@ const runAgy = async (
           }
         }, timeoutMs);
 
-        child.stdout.on('data', (chunk) => {
-          streamParser.push(chunk);
-          const text = typeof chunk === 'string' ? chunk : stdoutTailDecoder.write(chunk);
-          stdoutTail = (stdoutTail + text).slice(-MAX_DIAGNOSTIC_CHARS);
-        });
+        child.stdout.on('data', streamParser.push);
         child.stderr.on('data', (chunk) => {
           const text = typeof chunk === 'string' ? chunk : stderrDecoder.write(chunk);
           stderr = (stderr + text).slice(-MAX_DIAGNOSTIC_CHARS);
@@ -444,7 +440,10 @@ const runAgy = async (
 
           finished = true;
           clearTimeout(timer);
-          stdoutTail = (stdoutTail + stdoutTailDecoder.end()).slice(-MAX_DIAGNOSTIC_CHARS);
+          if (signal) {
+            reject(new Error(`Antigravity was terminated by ${signal}.`));
+            return;
+          }
           stderr = (stderr + stderrDecoder.end()).slice(-MAX_DIAGNOSTIC_CHARS);
 
           const envelope = streamParser.flush();
@@ -453,41 +452,25 @@ const runAgy = async (
               ? envelope.error.trim()
               : '';
 
-          if (
-            (code !== 0 || envelope?.status !== 'SUCCESS') &&
-            (isAgyNotLoggedInError(stderr) ||
-              isAgyNotLoggedInError(envelopeError || (!envelope ? stdoutTail : '')))
-          ) {
-            reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
-            return;
-          }
-
-          if (code !== 0) {
-            const rawMessage =
-              envelopeError || stderr.trim() || stdoutTail.trim() || stdinError?.message || '';
-            const message = oneLine(
-              rawMessage,
-              signal
-                ? `Antigravity was terminated by ${signal}.`
-                : `Antigravity exited with code ${code}.`,
-            );
-            reject(new Error(message));
-            return;
-          }
-
-          if (!envelope) {
-            reject(new Error(oneLine(stderr, 'Antigravity did not return a terminal result.')));
-            return;
-          }
-
-          const usage = normalizeAgyUsage(envelope.usage);
-          if (usage) {
+          const usage = normalizeAgyUsage(envelope?.usage);
+          if (usage && code === 0) {
             options.onMetrics?.({ transport: 'exec', usage });
           }
-
-          if (envelope.status !== 'SUCCESS') {
-            const detail = envelopeError || stderr || '';
-            reject(new Error(oneLine(detail, 'Antigravity reported an error.')));
+          if (code !== 0 || envelope?.status !== 'SUCCESS') {
+            const diagnostic = envelopeError || stderr.trim();
+            if (isAgyNotLoggedInError(stderr) || isAgyNotLoggedInError(envelopeError)) {
+              reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
+            } else if (isAgyModelAvailabilityError(diagnostic)) {
+              reject(new AgyModelUnavailableError(oneLine(diagnostic)));
+            } else {
+              const fallback =
+                code !== 0
+                  ? `Antigravity exited with code ${code}.`
+                  : envelope
+                    ? 'Antigravity reported an error.'
+                    : 'Antigravity did not return a terminal result.';
+              reject(new Error(oneLine(diagnostic || stdinError?.message, fallback)));
+            }
             return;
           }
 
@@ -517,8 +500,7 @@ const runAgy = async (
   try {
     return await invokeAgy(model, reasoningEffort);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (model === fallbackModel || !isAgyModelAvailabilityError(message)) {
+    if (model === fallbackModel || !(error instanceof AgyModelUnavailableError)) {
       throw error;
     }
 
@@ -530,7 +512,7 @@ const runAgy = async (
       const fallbackMessage =
         fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
       throw new Error(
-        `Antigravity model ${model} was unavailable (${message}) and fallback model ${fallbackModel} also failed (${fallbackMessage}).`,
+        `Antigravity model ${model} was unavailable (${error.message}) and fallback model ${fallbackModel} also failed (${fallbackMessage}).`,
       );
     }
   }

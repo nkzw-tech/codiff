@@ -314,6 +314,7 @@ export default function App({
     updateActiveReviewCommentDraft,
     updateComment,
   } = useAppReviewComments({
+    agentId: codiffConfig.settings.agentBackend,
     isReviewActionDisabled: isPullRequestReviewActionDisabled,
     onCommentFileChange: bumpItemVersion,
     stateRef,

@@ -53,6 +53,7 @@ import opencodeIconUrl from '../../assets/opencode.svg';
 import piIconUrl from '../../assets/pi.svg';
 import { getShortcutLabel, matchesShortcut } from '../../config/keymap.ts';
 import type { CodiffAgentBackend, CodiffDiffStyle, CodiffKeymap } from '../../config/types.ts';
+import { getAgentLabel } from '../../lib/app-constants.ts';
 import type {
   CodeViewInstance,
   CodeViewItemMetadata,
@@ -1407,6 +1408,8 @@ function ReviewCommentEditor({
   onUpdateComment: (commentId: string, body: string) => void;
   supportsReviewCommentActions: boolean;
 }) {
+  const replyAgentId = comment.codexReply?.agentId ?? agentId;
+  const replyAgentLabel = getAgentLabel(replyAgentId);
   const [editState, setEditState] = useState(() => ({
     commentId: comment.id,
     draft: comment.body,
@@ -1914,10 +1917,10 @@ function ReviewCommentEditor({
       </div>
       {comment.codexReply ? (
         <div className="review-comment codex">
-          <AgentAvatar agentId={agentId} />
+          <AgentAvatar agentId={replyAgentId} />
           <div className="review-comment-body codex">
             <div className="review-comment-header codex">
-              <strong>{agentLabel}</strong>
+              <strong>{replyAgentLabel}</strong>
             </div>
             <div
               className={`review-comment-codex-reply${
@@ -1925,10 +1928,10 @@ function ReviewCommentEditor({
               }${comment.codexReply.status === 'error' ? ' error' : ''}`}
             >
               {comment.codexReply.status === 'loading' ? (
-                <span className="review-comment-codex-loading">Waiting for {agentLabel}…</span>
+                <span className="review-comment-codex-loading">Waiting for {replyAgentLabel}…</span>
               ) : (
                 <ReadOnlyMarkdown
-                  ariaLabel={`${agentLabel} reply`}
+                  ariaLabel={`${replyAgentLabel} reply`}
                   className="review-comment-codex-reply-markdown"
                   density="compact"
                   value={comment.codexReply.body ?? comment.codexReply.error ?? ''}

@@ -1,5 +1,5 @@
 import type { MarkdownAnnotationAnchor } from '@nkzw/mdx-editor';
-import type { CodiffDiffStyle } from './config/types.ts';
+import type { CodiffAgentBackend, CodiffDiffStyle } from './config/types.ts';
 
 export type DiffSection = {
   binary: boolean;
@@ -760,10 +760,12 @@ export type ReviewAssistantRequest = {
 
 export type ReviewAssistantResult =
   | {
+      agentId: CodiffAgentBackend;
       reply: string;
       status: 'ready';
     }
   | {
+      agentId: CodiffAgentBackend;
       code?:
         | 'AGY_NOT_FOUND'
         | 'CODEX_NOT_FOUND'

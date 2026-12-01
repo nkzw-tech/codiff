@@ -9,7 +9,7 @@ const { createPiModelCatalogLoader, readPiModels } = require('../pi-models.cjs')
   createPiModelCatalogLoader: (options: {
     readModels: () => Promise<ReadonlyArray<{ id: string; label: string }>>;
     onModels: (models: ReadonlyArray<{ id: string; label: string }>) => void;
-  }) => () => Promise<void>;
+  }) => (options?: { retry?: boolean }) => Promise<void>;
   readPiModels: (options?: {
     commandTransport?: ReturnType<typeof createCommandTransport>['transport'];
     signal?: AbortSignal;
@@ -105,6 +105,8 @@ test('retries a default-only catalog and caches the populated result', async () 
   await loadCatalog();
   expect(loadedModels).toEqual([defaultModels]);
   await loadCatalog();
+  expect(attempts).toBe(1);
+  await Promise.all([loadCatalog({ retry: true }), loadCatalog({ retry: true }), loadCatalog()]);
   expect(loadedModels).toEqual([defaultModels, availableModels]);
   await loadCatalog();
   expect(attempts).toBe(2);
@@ -129,6 +131,8 @@ test('retries Pi model discovery after a transient failure', async () => {
   await loadCatalog();
   expect(loadedModels).toEqual([]);
   await loadCatalog();
+  expect(attempts).toBe(1);
+  await loadCatalog({ retry: true });
   expect(loadedModels).toEqual([availableModels]);
   expect(attempts).toBe(2);
 });

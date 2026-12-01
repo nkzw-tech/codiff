@@ -12,7 +12,7 @@ const { oneLine } = require('./agent-shared.cjs');
 const PI_MODEL_DISCOVERY_TIMEOUT_MS = 30_000;
 
 /**
- * Cache populated catalogs, but retry a default-only result after Pi is configured.
+ * Reuse the last attempt on focus. An explicit retry can replace a failed or default-only catalog.
  * @param {{
  *   readModels: () => Promise<ReadonlyArray<{id: string; label: string}>>;
  *   onModels: (models: ReadonlyArray<{id: string; label: string}>) => void;
@@ -21,16 +21,20 @@ const PI_MODEL_DISCOVERY_TIMEOUT_MS = 30_000;
 const createPiModelCatalogLoader = ({ readModels, onModels }) => {
   /** @type {Promise<void> | undefined} */
   let discovery;
-  return () => {
-    discovery ??= Promise.resolve()
-      .then(readModels)
-      .then((models) => {
-        onModels(models);
-        if (models.length <= PI_MODELS.length) discovery = undefined;
-      })
-      .catch(() => {
-        discovery = undefined;
-      });
+  let canRetry = false;
+  return ({ retry = false } = {}) => {
+    if (!discovery || (retry && canRetry)) {
+      canRetry = false;
+      discovery = Promise.resolve()
+        .then(readModels)
+        .then((models) => {
+          canRetry = models.length <= PI_MODELS.length;
+          onModels(models);
+        })
+        .catch(() => {
+          canRetry = true;
+        });
+    }
     return discovery;
   };
 };
