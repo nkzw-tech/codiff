@@ -8,7 +8,7 @@ const { parseReviewUrl } = require('./review-source.cjs');
 /**
  * @typedef {import('../core/types.ts').ReviewSource} ReviewSource
  * @typedef {import('../core/types.ts').CodiffLaunchOptions} CodiffLaunchOptions
- * @typedef {{key: string; repositoryRoot: string; sourceKey: string}} WindowIdentity
+ * @typedef {{key: string; repositoryRoot: string; sourceKey: string; planDirectory?: string}} WindowIdentity
  * @typedef {{number: number; owner: string; repo: string}} ParsedPullRequest
  */
 
@@ -109,8 +109,8 @@ const getPullRequestSourceKey = (source) => {
 
 /** @param {string} repositoryRoot @param {ReviewSource} [source] */
 const getSourceKey = (repositoryRoot, source = { type: 'working-tree' }) => {
-  if (source.type === 'working-tree') {
-    return 'working-tree';
+  if (source.type === 'range' || source.type === 'working-tree') {
+    return getResolvedSourceKey(source);
   }
 
   if (source.type === 'commit') {
@@ -188,7 +188,8 @@ const getWindowIdentity = (repositoryPath, launchOptions = {}) => {
       : 'standalone';
     return {
       key: `plan:${planPath}\0${resultPath}`,
-      repositoryRoot: getRealPath(dirname(planPath)),
+      planDirectory: dirname(planPath),
+      repositoryRoot: getRealPath(repositoryPath),
       sourceKey: `plan:${planPath}`,
     };
   }
@@ -230,6 +231,39 @@ const getWindowIdentityForRepositoryState = (state) => {
 };
 
 /**
+ * Working-tree windows survive checkouts. Bind review material to the branch
+ * it came from, or to the commit when HEAD is detached.
+ * @param {WindowIdentity | null} identity
+ * @param {string | null} [branch] Branch captured when the review was read.
+ */
+const getReviewHandoffKey = (identity, branch) => {
+  if (!identity) return undefined;
+  if (
+    identity.sourceKey !== 'working-tree' &&
+    !identity.sourceKey.startsWith('branch-working-tree:')
+  ) {
+    return identity.key;
+  }
+  if (branch === undefined) {
+    try {
+      branch = execFileSync(
+        'git',
+        ['-C', identity.repositoryRoot, 'symbolic-ref', '--short', 'HEAD'],
+        {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        },
+      ).trim();
+    } catch {
+      branch = null;
+    }
+  }
+  if (branch) return `${identity.key}\0branch:${branch}`;
+  const head = resolveCommitRef(identity.repositoryRoot, 'HEAD');
+  return head ? `${identity.key}\0detached:${head}` : undefined;
+};
+
+/**
  * @param {WindowIdentity | null} identity
  * @param {ReadonlyMap<number, WindowIdentity | null>} existingIdentities
  */
@@ -249,6 +283,7 @@ const findMatchingWindowIdentity = (identity, existingIdentities) => {
 
 module.exports = {
   findMatchingWindowIdentity,
+  getReviewHandoffKey,
   getWindowIdentity,
   getWindowIdentityForRepositoryState,
   getWindowIdentityForSource,

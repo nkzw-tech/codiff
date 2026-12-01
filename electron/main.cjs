@@ -57,7 +57,7 @@ const {
   applyAgentPreference,
   detectInitialAgentBackend,
   getAgent,
-  getReviewSessionOptions,
+  getReviewHandoffOptions,
   listAgents,
   normalizeAgentBackend,
 } = require('./agent.cjs');
@@ -87,6 +87,7 @@ const {
 } = require('./window-title.cjs');
 const {
   findMatchingWindowIdentity,
+  getReviewHandoffKey,
   getWindowIdentity,
   getWindowIdentityForRepositoryState,
 } = require('./window-identity.cjs');
@@ -147,7 +148,8 @@ const { createWalkthroughProgressReporter } = require('./walkthrough-progress.cj
  * @typedef {import('../core/types.ts').CodiffLaunchOptions} CodiffLaunchOptions
  * @typedef {import('../core/types.ts').CodiffTheme} CodiffTheme
  * @typedef {import('../core/types.ts').ReviewSource} ReviewSource
- * @typedef {{key: string; repositoryRoot: string; sourceKey: string}} WindowIdentity
+ * @typedef {import('../core/types.ts').RepositoryState} RepositoryState
+ * @typedef {import('./window-identity.cjs').WindowIdentity} WindowIdentity
  * @typedef {{direction: string; name: string; owner: string; repo: string}} GitHubRemote
  * @typedef {{repositoryPath?: string; launchOptions?: CodiffLaunchOptions}} SingleInstanceAdditionalData
  * @typedef {{args: Array<string>; command: string}} EditorCommand
@@ -165,9 +167,8 @@ const windowRepositories = new Map();
 const windowLaunchOptions = new Map();
 /** @type {Map<number, Promise<RepositoryState>>} */
 const windowInitialRepositoryStates = new Map();
-/** The review that accepted each linked Antigravity conversation, independent of navigation.
- * @type {Map<number, Promise<string | undefined>>} */
-const agyHandoffReviewKeys = new Map();
+/** @type {Map<number, import('./agent.cjs').ReviewHandoffKeys>} */
+const windowHandoffKeys = new Map();
 
 /** @type {Map<number, symbol>} */
 const windowRepositoryRequests = new Map();
@@ -287,10 +288,16 @@ const openConfigFile = async () => {
 };
 
 /** @param {number} webContentsId */
-const getWindowRepositoryRoot = (webContentsId) =>
-  windowIdentities.get(webContentsId)?.repositoryRoot ||
-  windowRepositories.get(webContentsId) ||
-  getLaunchPath();
+const getWindowRepositoryRoot = (webContentsId) => {
+  const identity = windowIdentities.get(webContentsId);
+  // Relative file actions in a plan window are scoped to the document's directory.
+  return (
+    identity?.planDirectory ||
+    identity?.repositoryRoot ||
+    windowRepositories.get(webContentsId) ||
+    getLaunchPath()
+  );
+};
 
 /** @param {number} webContentsId */
 const getMarkdownDocumentContext = (webContentsId) => ({
@@ -301,16 +308,17 @@ const getMarkdownDocumentContext = (webContentsId) => ({
 /** @param {number} id @param {CodiffLaunchOptions} options @param {Promise<RepositoryState>} state */
 const setInitialRepositoryState = (id, options, state) => {
   windowInitialRepositoryStates.set(id, state);
-  if (options.agySessionId) {
-    agyHandoffReviewKeys.set(
-      id,
-      state.then(
-        (review) => getWindowIdentityForRepositoryState(review)?.key,
-        () => undefined,
-      ),
+  if (options.agySessionId || options.walkthroughFile) {
+    const key = state.then(
+      (review) => getReviewHandoffKey(getWindowIdentityForRepositoryState(review), review.branch),
+      () => undefined,
     );
+    windowHandoffKeys.set(id, {
+      file: options.walkthroughFile ? key : undefined,
+      session: options.agySessionId ? key : undefined,
+    });
   } else {
-    agyHandoffReviewKeys.delete(id);
+    windowHandoffKeys.delete(id);
   }
 };
 
@@ -1237,7 +1245,7 @@ const createWindow = (
     setInitialRepositoryState(webContentsId, launchOptions, initialRepositoryState);
   }
   if (
-    !launchOptions.planFile &&
+    initialRepositoryState &&
     (!launchOptions.source ||
       launchOptions.source.type === 'branch' ||
       launchOptions.source.type === 'branch-working-tree')
@@ -1345,7 +1353,7 @@ const createWindow = (
     windowRepositories.delete(webContentsId);
     windowRepositoryRequests.delete(webContentsId);
     windowLaunchOptions.delete(webContentsId);
-    agyHandoffReviewKeys.delete(webContentsId);
+    windowHandoffKeys.delete(webContentsId);
     if (!quitting) {
       Menu.setApplicationMenu(buildApplicationMenu());
     }
@@ -1490,6 +1498,7 @@ const shareSnapshot = async (context, snapshot) => {
 /**
  * @param {string} repositoryPath
  * @param {CodiffLaunchOptions} [launchOptions]
+ * @param {Promise<RepositoryState>} [preloadedRepositoryState]
  */
 const focusOrCreateWindow = (
   repositoryPath,
@@ -1497,15 +1506,14 @@ const focusOrCreateWindow = (
   preloadedRepositoryState = undefined,
 ) => {
   const identity = getWindowIdentity(repositoryPath, launchOptions);
-  const matchingWebContentsId = findMatchingWindowIdentity(identity, windowIdentities);
+  const matchedId = findMatchingWindowIdentity(identity, windowIdentities);
   const matchingWindow =
-    matchingWebContentsId == null
+    matchedId == null
       ? null
-      : BrowserWindow.getAllWindows().find(
-          (window) => window.webContents.id === matchingWebContentsId,
-        );
+      : BrowserWindow.getAllWindows().find((window) => window.webContents.id === matchedId);
 
   if (matchingWindow) {
+    const matchingWebContentsId = matchingWindow.webContents.id;
     if (launchOptions.planFile || launchOptions.walkthrough || launchOptions.walkthroughFile) {
       walkthroughLaunchController.clear(matchingWebContentsId);
       windowRepositories.set(matchingWebContentsId, identity?.repositoryRoot || repositoryPath);
@@ -1535,7 +1543,10 @@ const focusOrCreateWindow = (
       if (next !== current) {
         windowLaunchOptions.set(matchingWebContentsId, next);
         if (launchOptions.agySessionId && next.agySessionId === launchOptions.agySessionId) {
-          agyHandoffReviewKeys.set(matchingWebContentsId, Promise.resolve(identity?.key));
+          windowHandoffKeys.set(matchingWebContentsId, {
+            ...windowHandoffKeys.get(matchingWebContentsId),
+            session: Promise.resolve(getReviewHandoffKey(identity)),
+          });
         }
         matchingWindow.webContents.send(
           'codiff:configChanged',
@@ -2011,7 +2022,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
   try {
     const agent = await resolveRequestAgent(event.sender.id);
     const launchOptions = windowLaunchOptions.get(event.sender.id);
-    const handoffReviewKey = agyHandoffReviewKeys.get(event.sender.id);
+    const handoffKeys = windowHandoffKeys.get(event.sender.id);
     /** @param {CodiffLaunchOptions | undefined} sessionOptions */
     const readSessionContext = (sessionOptions) =>
       agent.readSessionContext(
@@ -2023,8 +2034,8 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       source,
     );
     if (initialWalkthrough) {
-      const sessionOptions = await getReviewSessionOptions(agent, launchOptions, handoffReviewKey, {
-        root: initialWalkthrough.repo.root,
+      const sessionOptions = await getReviewHandoffOptions(agent, launchOptions, handoffKeys, {
+        ...initialWalkthrough.repo,
         source: initialWalkthrough.source,
       });
       const sessionContext = await Promise.resolve(readSessionContext(sessionOptions)).catch(
@@ -2044,12 +2055,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       repositoryPath,
       source || launchOptions?.source,
     );
-    const sessionOptions = await getReviewSessionOptions(
-      agent,
-      launchOptions,
-      handoffReviewKey,
-      state,
-    );
+    const sessionOptions = await getReviewHandoffOptions(agent, launchOptions, handoffKeys, state);
     const walkthroughFile = sessionOptions?.walkthroughFile;
     if (walkthroughFile) {
       let contents;
@@ -2235,19 +2241,14 @@ ipcMain.handle('codiff:getFeatureFlags', async (event) => {
 ipcMain.handle('codiff:askReviewAssistant', async (event, request) => {
   const agent = await resolveRequestAgent(event.sender.id);
   const agentOptions = getAgentOptions(agent);
-  const handoffReviewKey = agyHandoffReviewKeys.get(event.sender.id);
+  const handoffKeys = windowHandoffKeys.get(event.sender.id);
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
   const launchOptions = windowLaunchOptions.get(event.sender.id);
   const state = await readRepositoryStateWithConfig(
     repositoryPath,
     request?.source || launchOptions?.source,
   );
-  const sessionOptions = await getReviewSessionOptions(
-    agent,
-    launchOptions,
-    handoffReviewKey,
-    state,
-  );
+  const sessionOptions = await getReviewHandoffOptions(agent, launchOptions, handoffKeys, state);
   const result = await readReviewAssistantReply(
     state,
     request,

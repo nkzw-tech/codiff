@@ -17,34 +17,8 @@ const { findMatchingWindowIdentity, getWindowIdentity, getWindowIdentityForRepos
       identity: { key: string } | null,
       existingIdentities: ReadonlyMap<number, { key: string } | null>,
     ) => number | null;
-    getWindowIdentity: (
-      repositoryPath: string,
-      launchOptions?: {
-        source?:
-          | { type: 'working-tree' }
-          | { ref: string; type: 'branch' }
-          | { baseRef: string; headRef: string; ref: string; type: 'branch-diff' }
-          | { ref: string; type: 'commit' }
-          | {
-              number?: number;
-              owner?: string;
-              repo?: string;
-              type: 'pull-request';
-              url: string;
-            };
-        walkthrough?: boolean;
-        walkthroughFile?: string;
-        planFile?: string;
-        planResultFile?: string;
-      },
-    ) => { key: string; repositoryRoot: string; sourceKey: string } | null;
-    getWindowIdentityForRepositoryState: (state: {
-      root: string;
-      source:
-        | { type: 'working-tree' }
-        | { ref: string; type: 'commit' }
-        | { baseRef: string; headRef: string; ref: string; type: 'branch-diff' };
-    }) => { key: string; repositoryRoot: string; sourceKey: string } | null;
+    getWindowIdentity: typeof import('../window-identity.cjs').getWindowIdentity;
+    getWindowIdentityForRepositoryState: typeof import('../window-identity.cjs').getWindowIdentityForRepositoryState;
   };
 
 const execFileAsync = promisify(execFile);
@@ -93,6 +67,77 @@ test(
     expect(await readFile(gitMarker, 'utf8').catch(() => null)).toBeNull();
   },
 );
+
+test('desktop plan shares use the invoking repository identity for an external plan file', async () => {
+  const { readGitIdentity } = require('../git-state.cjs') as typeof import('../git-state.cjs');
+  const { resolvePlanShareTarget } =
+    require('../walkthrough-sharing.cjs') as typeof import('../walkthrough-sharing.cjs');
+  await using repo = await createTemporaryDirectory('codiff-plan-repo-');
+  await using docs = await createTemporaryDirectory('codiff-plan-files-');
+  await initRepository(repo.path);
+  await git(repo.path, ['config', 'user.email', 'reviewer@cloudflare.com']);
+  const planFile = join(docs.path, 'plan.md');
+  await writeFile(planFile, '# Plan');
+  const identity = getWindowIdentity(repo.path, { planFile })!;
+  expect(identity.planDirectory).toBe(await realpath(docs.path));
+  expect(resolvePlanShareTarget(await readGitIdentity(identity.repositoryRoot))).toMatchObject({
+    internal: true,
+    serviceUrl: 'https://codiff.cloudflare.dev',
+  });
+});
+
+test('a range handoff matches the loaded review and distinguishes two-dot and three-dot ranges', async () => {
+  await using repo = await createTemporaryDirectory('codiff-range-window-');
+  await initRepository(repo.path);
+  await git(repo.path, ['commit', '--allow-empty', '-m', 'next']);
+  const source = { base: 'HEAD~1', head: 'HEAD', symmetric: false, type: 'range' as const };
+  const loaded = getWindowIdentityForRepositoryState({ root: repo.path, source })!;
+  const windows = new Map([[42, loaded]]);
+  expect(findMatchingWindowIdentity(getWindowIdentity(repo.path, { source }), windows)).toBe(42);
+  expect(
+    findMatchingWindowIdentity(
+      getWindowIdentity(repo.path, { source: { ...source, symmetric: true } }),
+      windows,
+    ),
+  ).toBeNull();
+});
+
+test('working-tree handoffs follow a branch through edits and commits, and distinguish detached commits', async () => {
+  const { getReviewHandoffKey } =
+    require('../window-identity.cjs') as typeof import('../window-identity.cjs');
+  const { getAgent, getReviewHandoffOptions } =
+    require('../agent.cjs') as typeof import('../agent.cjs');
+  await using repo = await createTemporaryDirectory('codiff-working-tree-handoff-');
+  await initRepository(repo.path);
+  await git(repo.path, ['checkout', '-b', 'feature-a']);
+  const identity = getWindowIdentity(repo.path);
+  const keys = { session: Promise.resolve(getReviewHandoffKey(identity)) };
+  const options = { agySessionId: 'session-a', walkthrough: false, repositoryPathProvided: true };
+  const state = { branch: 'feature-a', root: repo.path, source: { type: 'working-tree' as const } };
+  const agent = getAgent('agy');
+  await writeFile(join(repo.path, 'local.txt'), 'change');
+  await git(repo.path, ['commit', '--allow-empty', '-m', 'next']);
+  expect((await getReviewHandoffOptions(agent, options, keys, state))?.agySessionId).toBe(
+    'session-a',
+  );
+  await git(repo.path, ['checkout', '-b', 'feature-b']);
+  expect(
+    (await getReviewHandoffOptions(agent, options, keys, { ...state, branch: 'feature-b' }))
+      ?.agySessionId,
+  ).toBeUndefined();
+
+  await git(repo.path, ['checkout', '--detach', 'HEAD']);
+  const detached = { session: Promise.resolve(getReviewHandoffKey(identity)) };
+  expect(
+    (await getReviewHandoffOptions(agent, options, detached, { ...state, branch: null }))
+      ?.agySessionId,
+  ).toBe('session-a');
+  await git(repo.path, ['checkout', '--detach', 'HEAD~1']);
+  expect(
+    (await getReviewHandoffOptions(agent, options, detached, { ...state, branch: null }))
+      ?.agySessionId,
+  ).toBeUndefined();
+});
 
 test('window identities match working-tree launches inside the same repository', async () => {
   await using directory = await createTemporaryDirectory('codiff-window-identity-');

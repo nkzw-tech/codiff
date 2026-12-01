@@ -21,51 +21,7 @@ const {
   normalizeAgyModel,
   readAgyConfiguredDefaultModel,
   runAgy,
-} = require('../agy.cjs') as {
-  AGY_MODELS: ReadonlyArray<{ id: string; label: string }>;
-  AGY_NOT_FOUND_CODE: string;
-  DEFAULT_AGY_MODEL: string;
-  FALLBACK_AGY_MODEL: string;
-  getAgyCommand: (installPaths?: ReadonlyArray<string>) => string;
-  getAgyInstallPaths: (
-    platform?: NodeJS.Platform,
-    home?: string,
-    env?: NodeJS.ProcessEnv,
-  ) => ReadonlyArray<string>;
-  isAgyNotFoundError: (error: unknown) => boolean;
-  normalizeAgyModel: (value: unknown) => string;
-  readAgyConfiguredDefaultModel: (home?: string) => string;
-  runAgy: (
-    repoRoot: string,
-    prompt: string,
-    schema: unknown,
-    outputName?: string,
-    timeoutMessage?: string,
-    options?: {
-      commandTransport?: ReturnType<typeof createCommandTransport>['transport'];
-      fallbackModel?: string;
-      model?: string;
-      onMetrics?: (metrics: {
-        transport: 'app-server' | 'exec';
-        usage?: {
-          cachedInputTokens: number;
-          inputTokens: number;
-          outputTokens: number;
-          reasoningOutputTokens: number;
-          totalTokens: number;
-        };
-      }) => void;
-      onModelFallback?: (
-        fallbackModel: string,
-        originalModel: string,
-        fallbackEffort?: string,
-      ) => Promise<void> | void;
-      onProgress?: (phase: string) => void;
-      reasoningEffort?: string;
-      timeoutMs?: number;
-    },
-  ) => Promise<string>;
-};
+} = require('../agy.cjs') as typeof import('../agy.cjs');
 
 const reviewSchema = {
   additionalProperties: false,

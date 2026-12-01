@@ -1,7 +1,10 @@
 // @ts-check
 
 const agy = require('./agy.cjs');
-const { getWindowIdentityForRepositoryState } = require('./window-identity.cjs');
+const {
+  getReviewHandoffKey,
+  getWindowIdentityForRepositoryState,
+} = require('./window-identity.cjs');
 const codex = require('./codex.cjs');
 const claude = require('./claude.cjs');
 const opencode = require('./opencode.cjs');
@@ -303,15 +306,27 @@ const applyAgentLaunchOverride = (
 };
 
 /**
+ * @typedef {{session?: Promise<string | undefined>; file?: Promise<string | undefined>}} ReviewHandoffKeys
  * @param {Agent} agent
  * @param {import('../core/types.ts').CodiffLaunchOptions | undefined} launchOptions
- * @param {Promise<string | undefined> | undefined} handoffReviewKey
- * @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source'>} state
+ * @param {ReviewHandoffKeys | undefined} keys
+ * @param {Pick<import('../core/types.ts').RepositoryState, 'root' | 'source' | 'branch'>} state
  */
-const getReviewSessionOptions = async (agent, launchOptions, handoffReviewKey, state) => {
-  if (agent.id !== 'agy' || !launchOptions?.agySessionId) return launchOptions;
-  const key = await handoffReviewKey;
-  return key && key === getWindowIdentityForRepositoryState(state)?.key ? launchOptions : undefined;
+const getReviewHandoffOptions = async (agent, launchOptions, keys, state) => {
+  if (!launchOptions) return undefined;
+  const linkedSession = agent.id === 'agy' && launchOptions.agySessionId;
+  if (!linkedSession && !launchOptions.walkthroughFile) return launchOptions;
+  const reviewKey = getReviewHandoffKey(getWindowIdentityForRepositoryState(state), state.branch);
+  const options = { ...launchOptions };
+  if (linkedSession && (!reviewKey || reviewKey !== (await keys?.session))) {
+    delete options.agySessionId;
+    delete options.agyDataDir;
+    delete options.walkthroughContext;
+  }
+  if (options.walkthroughFile && (!reviewKey || reviewKey !== (await keys?.file))) {
+    delete options.walkthroughFile;
+  }
+  return options;
 };
 
 module.exports = {
@@ -320,7 +335,7 @@ module.exports = {
   detectInitialAgentBackend,
   getAgentMenuModels,
   getAgent,
-  getReviewSessionOptions,
+  getReviewHandoffOptions,
   listAgents,
   normalizeAgentBackend,
 };

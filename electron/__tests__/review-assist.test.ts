@@ -49,6 +49,7 @@ const readReply = async (
 };
 
 const createPullRequestAssistantState = (description: string) => ({
+  branch: null,
   files: [
     {
       path: 'src/state.ts',
@@ -309,13 +310,13 @@ test('inline replies use only messages from the active Antigravity handoff', asy
 });
 
 test('a linked transcript follows its review across navigation and refresh', async () => {
-  const { getAgent, getReviewSessionOptions } =
+  const { getAgent, getReviewHandoffOptions } =
     require('../agent.cjs') as typeof import('../agent.cjs');
   const { getWindowIdentityForRepositoryState } =
     require('../window-identity.cjs') as typeof import('../window-identity.cjs');
   const agent = getAgent('agy');
   const original = createPullRequestAssistantState('Original description');
-  const key = Promise.resolve(getWindowIdentityForRepositoryState(original)?.key);
+  const keys = { session: Promise.resolve(getWindowIdentityForRepositoryState(original)?.key) };
   const options = {
     agySessionId: 'private-session',
     walkthrough: true,
@@ -330,7 +331,7 @@ test('a linked transcript follows its review across navigation and refresh', asy
     source: { ...original.source, url: 'https://github.com/nkzw-tech/codiff/pull/43', number: 43 },
   };
   for (const review of [original, other, createPullRequestAssistantState('Updated description')]) {
-    const session = await getReviewSessionOptions(agent, options, key, review);
+    const session = await getReviewHandoffOptions(agent, options, keys, review);
     await readReviewAssistantReply(
       review,
       pullRequestAssistantRequest,
@@ -345,5 +346,41 @@ test('a linked transcript follows its review across navigation and refresh', asy
     false,
     true,
   ]);
-  expect(await getReviewSessionOptions(agent, options, undefined, original)).toBeUndefined();
+  expect(
+    (await getReviewHandoffOptions(agent, options, undefined, original))?.agySessionId,
+  ).toBeUndefined();
+});
+
+test('relinking a conversation on a second review keeps the authored file on its original review', async () => {
+  const { applyAgentLaunchOverride, getAgent, getReviewHandoffOptions } =
+    require('../agent.cjs') as typeof import('../agent.cjs');
+  const { getWindowIdentityForRepositoryState } =
+    require('../window-identity.cjs') as typeof import('../window-identity.cjs');
+  const first = createPullRequestAssistantState('First review');
+  const second = {
+    ...first,
+    source: { ...first.source, number: 43, url: 'https://github.com/nkzw-tech/codiff/pull/43' },
+  };
+  const agent = getAgent('agy');
+  const options = applyAgentLaunchOverride(
+    {
+      agentBackend: 'agy',
+      agySessionId: 'a',
+      repositoryPathProvided: true,
+      walkthrough: true,
+      walkthroughFile: '/tmp/a.json',
+      source: second.source,
+    },
+    { agySessionId: 'b', repositoryPathProvided: true, walkthrough: false, source: second.source },
+  );
+  const keys = {
+    file: Promise.resolve(getWindowIdentityForRepositoryState(first)?.key),
+    session: Promise.resolve(getWindowIdentityForRepositoryState(second)?.key),
+  };
+  const onSecond = await getReviewHandoffOptions(agent, options, keys, second);
+  expect(onSecond?.agySessionId).toBe('b');
+  expect(onSecond?.walkthroughFile).toBeUndefined();
+  const onFirst = await getReviewHandoffOptions(agent, options, keys, first);
+  expect(onFirst?.walkthroughFile).toBe('/tmp/a.json');
+  expect(onFirst?.agySessionId).toBeUndefined();
 });
