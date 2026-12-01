@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { delimiter, join, relative } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import {
   createTemporaryDirectory,
@@ -136,23 +136,26 @@ test('resolves CODIFF_AGY_PATH and flags missing executables with AGY_NOT_FOUND'
   }
 });
 
-test.skipIf(process.platform === 'win32')(
-  'uses the login-shell executable override for both model discovery and generation',
-  async () => {
+test.skipIf(process.platform === 'win32').each(['override', 'login PATH', 'relative PATH'])(
+  'uses the same %s for Antigravity availability, discovery, and generation',
+  async (source) => {
     const { readAgyModels } = require('../agy-models.cjs') as typeof import('../agy-models.cjs');
     await using directory = await createTemporaryDirectory('codiff-agy-login-shell-');
     const shell = join(directory.path, 'shell');
+    const { getAgent } = require('../agent.cjs') as typeof import('../agent.cjs');
     await writeFile(
       shell,
       [
         '#!/bin/sh',
-        'export CODIFF_AGY_PATH="$(dirname "$0")/custom-agy"',
+        source === 'override'
+          ? 'export CODIFF_AGY_PATH="$(dirname "$0")/custom-agy"'
+          : 'export PATH="$(dirname "$0"):$PATH"',
         'exec /bin/sh -c "$4"',
       ].join('\n'),
       { mode: 0o755 },
     );
     await writeFile(
-      join(directory.path, 'custom-agy'),
+      join(directory.path, source === 'override' ? 'custom-agy' : 'agy'),
       [
         '#!/bin/sh',
         'if [ "$1" = models ]; then',
@@ -164,7 +167,15 @@ test.skipIf(process.platform === 'win32')(
       ].join('\n'),
       { mode: 0o755 },
     );
-    using _env = createTemporaryEnvironment({ CODIFF_AGY_PATH: undefined, SHELL: shell });
+    using _env = createTemporaryEnvironment({
+      CODIFF_AGY_PATH: undefined,
+      PATH:
+        source === 'relative PATH'
+          ? [relative(process.cwd(), directory.path), '/usr/bin', '/bin'].join(delimiter)
+          : '/usr/bin:/bin',
+      SHELL: source === 'relative PATH' ? undefined : shell,
+    });
+    expect(await getAgent('agy').isAvailable()).toBe(true);
     expect(await readAgyModels()).toContainEqual(expect.objectContaining({ id: 'sample' }));
     expect(JSON.parse(await runAgy(directory.path, 'Review', reviewSchema))).toEqual({
       reply: 'from shell',

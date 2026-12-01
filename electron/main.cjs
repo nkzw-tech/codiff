@@ -54,6 +54,7 @@ const {
 } = require('./agent-model-menu.cjs');
 const {
   applyAgentLaunchOverride,
+  applyAgentPreference,
   detectInitialAgentBackend,
   getAgent,
   listAgents,
@@ -465,20 +466,26 @@ const refreshActiveAgentMenu = () => {
   }
 };
 
+/**
+ * @param {import('../core/config/types.ts').CodiffAgentBackend} previous
+ * @param {import('../core/config/types.ts').CodiffAgentBackend} next
+ * @param {number} [clearOverrideId]
+ */
+const updateWindowAgentPreferences = (previous, next, clearOverrideId) => {
+  for (const [id, launchOptions] of windowLaunchOptions) {
+    windowLaunchOptions.set(
+      id,
+      applyAgentPreference(launchOptions, previous, next, id === clearOverrideId),
+    );
+  }
+};
+
 /** @param {import('../core/config/types.ts').CodiffAgentBackend} backend */
 const selectAgentBackend = (backend) => {
   const agentBackend = normalizeAgentBackend(backend);
-  const focusedWindow = BrowserWindow.getFocusedWindow();
-  let clearedWindowOverride = false;
-  if (focusedWindow && !focusedWindow.isDestroyed()) {
-    const launchOptions = windowLaunchOptions.get(focusedWindow.webContents.id);
-    if (launchOptions?.agentBackend) {
-      const nextLaunchOptions = { ...launchOptions };
-      delete nextLaunchOptions.agentBackend;
-      windowLaunchOptions.set(focusedWindow.webContents.id, nextLaunchOptions);
-      clearedWindowOverride = true;
-    }
-  }
+  const id = BrowserWindow.getFocusedWindow()?.webContents.id;
+  const clearedWindowOverride = id != null && windowLaunchOptions.get(id)?.agentBackend;
+  updateWindowAgentPreferences(config.settings.agentBackend, agentBackend, id);
 
   if (config.settings.agentBackend !== agentBackend) {
     updateConfig({ settings: { ...config.settings, agentBackend } });
@@ -1568,23 +1575,7 @@ if (squirrelStartup || !lock) {
 } else {
   app.setName('Codiff');
 
-  app.on('second-instance', (event, commandLine, workingDirectory, additionalData) => {
-    const data = /** @type {SingleInstanceAdditionalData} */ (additionalData || {});
-    const launchOptions =
-      data.launchOptions || getCommandLineLaunchOptions(commandLine, workingDirectory);
-    const launchPath = resolve(
-      data.repositoryPath || getCommandLineRepositoryPath(commandLine) || workingDirectory,
-    );
-    void walkthroughLaunchController.open(
-      getInitialRepositoryPath(launchPath, launchOptions, config.settings.lastRepositoryPath),
-      launchOptions,
-    );
-    if (launchOptions.applyUpdate) {
-      void updater?.applyLatest().catch(() => {});
-    }
-  });
-
-  app.on('ready', () => {
+  const startup = app.whenReady().then(async () => {
     migrateFromPreferences(app.getPath('userData'), normalizeOpenAIModel);
     const shouldDetectInitialAgent = !existsSync(getConfigPath());
     config = readConfig();
@@ -1594,7 +1585,7 @@ if (squirrelStartup || !lock) {
     config.settings.claudeModel = normalizeClaudeModel(config.settings.claudeModel);
     config.settings.piModel = normalizePiModel(config.settings.piModel);
     config.settings.agentBackend = shouldDetectInitialAgent
-      ? detectInitialAgentBackend()
+      ? await detectInitialAgentBackend()
       : normalizeAgentBackend(config.settings.agentBackend);
     if (shouldDetectInitialAgent) {
       writeConfig(config);
@@ -1653,6 +1644,7 @@ if (squirrelStartup || !lock) {
           piModel: normalizePiModel(nextConfig.settings.piModel),
         },
       };
+      updateWindowAgentPreferences(previousAgent, config.settings.agentBackend);
       updater?.setUpdatesEnabled(config.settings.checkForUpdates);
       refreshInstalledAgentFiles();
       nativeTheme.themeSource = config.settings.theme;
@@ -1664,13 +1656,31 @@ if (squirrelStartup || !lock) {
     });
   });
 
+  app.on('second-instance', async (event, commandLine, workingDirectory, additionalData) => {
+    await startup;
+    const data = /** @type {SingleInstanceAdditionalData} */ (additionalData || {});
+    const launchOptions =
+      data.launchOptions || getCommandLineLaunchOptions(commandLine, workingDirectory);
+    const launchPath = resolve(
+      data.repositoryPath || getCommandLineRepositoryPath(commandLine) || workingDirectory,
+    );
+    void walkthroughLaunchController.open(
+      getInitialRepositoryPath(launchPath, launchOptions, config.settings.lastRepositoryPath),
+      launchOptions,
+    );
+    if (launchOptions.applyUpdate) {
+      void updater?.applyLatest().catch(() => {});
+    }
+  });
+
   app.on('will-quit', () => {
     agyModelDiscoveryAbort.abort();
     codexModelDiscoveryAbort.abort();
     piModelDiscoveryAbort.abort();
   });
 
-  app.on('activate', () => {
+  app.on('activate', async () => {
+    await startup;
     if (BrowserWindow.getAllWindows().length === 0 && !walkthroughLaunchController.hasPending()) {
       const launchOptions = getLaunchOptions();
       focusOrCreateWindow(

@@ -177,23 +177,18 @@ test('headless share uploads the canonical snapshot and prints its URL', async (
   });
 });
 
-test('headless plan share works outside Git without invoking it', async () => {
-  await using directory = await createTemporaryDirectory('codiff-headless-plan-share-');
-  const fakeBin = join(directory.path, 'bin');
-  const gitMarker = join(directory.path, 'git-invoked');
-  const planFile = join(directory.path, 'plan.md');
-  type PlanSnapshot = {
-    document: { content: string; name: string; title: string };
-    kind: string;
-    review: { threads: ReadonlyArray<unknown>; version: number };
-    source?: { agent?: string; sessionId?: string };
-    version: number;
-  };
-  type PlanUploadedBody =
-    | PlanSnapshot
-    | { snapshot: PlanSnapshot; uploader: { email?: string; name: string } };
-  let uploadedBody: PlanUploadedBody | null = null;
+type PlanSnapshot = {
+  document: { content: string; name: string; title: string };
+  kind: string;
+  review: { threads: ReadonlyArray<unknown>; version: number };
+  source?: { agent?: string; sessionId?: string };
+  version: number;
+};
+type PlanUploadedBody =
+  | PlanSnapshot
+  | { snapshot: PlanSnapshot; uploader: { email?: string; name: string } };
 
+const createPlanShareServer = (onUpload: (body: PlanUploadedBody) => void) => {
   const server = createServer((request, response) => {
     const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     if (request.method === 'POST' && request.url === '/api/upload-intents') {
@@ -214,7 +209,7 @@ test('headless plan share works outside Git without invoking it', async () => {
       const chunks: Array<Buffer> = [];
       request.on('data', (chunk) => chunks.push(chunk));
       request.on('end', () => {
-        uploadedBody = JSON.parse(Buffer.concat(chunks).toString('utf8')) as PlanUploadedBody;
+        onUpload(JSON.parse(Buffer.concat(chunks).toString('utf8')) as PlanUploadedBody);
         response.setHeader('content-type', 'application/json');
         response.end(
           JSON.stringify({
@@ -229,12 +224,23 @@ test('headless plan share works outside Git without invoking it', async () => {
     response.statusCode = 404;
     response.end();
   });
+  return bindDisposableHttpServer(server);
+};
+
+test('headless plan share works outside Git without invoking it', async () => {
+  await using directory = await createTemporaryDirectory('codiff-headless-plan-share-');
+  const fakeBin = join(directory.path, 'bin');
+  const gitMarker = join(directory.path, 'git-invoked');
+  const planFile = join(directory.path, 'plan.md');
+  let uploadedBody: PlanUploadedBody | null = null;
 
   await mkdir(fakeBin);
   await writeFile(join(fakeBin, 'git'), `#!/bin/sh\nprintf invoked > "${gitMarker}"\nexit 99\n`);
   await chmod(join(fakeBin, 'git'), 0o755);
   await writeFile(planFile, '# Ship plan sharing\n\nKeep walkthroughs stable.\n');
-  await using _server = await bindDisposableHttpServer(server);
+  await using server = await createPlanShareServer((body) => {
+    uploadedBody = body;
+  });
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
   const { stdout } = await execFileAsync(
@@ -281,6 +287,43 @@ test('headless plan share works outside Git without invoking it', async () => {
       sessionId: 'thread-id',
     },
     version: 1,
+  });
+});
+
+test('Antigravity shares a plan using the requested repository when its name matches a branch', async () => {
+  await using directory = await createTemporaryDirectory('codiff-agy-plan-repo-');
+  await git(directory.path, ['init', '-b', 'main']);
+  await git(directory.path, [
+    '-c',
+    'user.name=Parent',
+    '-c',
+    'user.email=parent@example.com',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'Initial commit',
+  ]);
+  await git(directory.path, ['init', 'main']);
+  const child = join(directory.path, 'main');
+  await git(child, ['config', 'user.email', 'child@cloudflare.com']);
+  await git(child, ['config', 'user.name', 'Child']);
+  await writeFile(join(directory.path, 'plan.md'), '# Test plan');
+
+  const uploads: Array<PlanUploadedBody> = [];
+  await using server = await createPlanShareServer((body) => uploads.push(body));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  await execFileAsync(
+    process.execPath,
+    [resolve('agy/skills/codiff/scripts/open-codiff.mjs'), '--share', '--plan', 'plan.md', 'main'],
+    {
+      cwd: directory.path,
+      env: { ...process.env, CODIFF_SHARE_SERVER_URL: origin, HOME: directory.path },
+    },
+  );
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0]).toMatchObject({
+    snapshot: { source: { agent: 'agy' } },
+    uploader: { email: 'child@cloudflare.com', name: 'Child' },
   });
 });
 

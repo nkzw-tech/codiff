@@ -157,7 +157,7 @@ for (let index = 0; index < rawArgs.length; index += 1) {
 if (isPathInside(skillRoot, realpathSync(process.cwd()))) {
   const { parseArguments } = await import('../../../../bin/arguments.js');
   const { requestedPath } = parseArguments(
-    planFile && !shareWalkthrough ? ['--plan', planFile, ...forwardedArgs] : forwardedArgs,
+    planFile ? ['--plan', planFile, ...forwardedArgs] : forwardedArgs,
   );
   if (
     !statSync(requestedPath, { throwIfNoEntry: false })?.isDirectory() ||

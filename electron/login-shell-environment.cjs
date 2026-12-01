@@ -1,6 +1,7 @@
 // @ts-check
 
 const { spawn } = require('node:child_process');
+const { delimiter } = require('node:path');
 
 // Marks where login shell startup noise (version manager banners, greetings)
 // ends and the `env -0` dump begins.
@@ -18,12 +19,18 @@ const cache = new Map();
  * `ANTHROPIC_API_KEY`, and the process environment wins for anything it
  * already defines.
  *
+ * @param {{ includeLoginShellPath?: boolean }} [options]
  * @returns {Promise<Record<string, string | undefined>>}
  */
-const getCommandEnvironment = async () => ({
-  ...(await getLoginShellEnvironment()),
-  ...process.env,
-});
+const getCommandEnvironment = async ({ includeLoginShellPath = false } = {}) => {
+  const shell = await getLoginShellEnvironment();
+  const env = { ...shell, ...process.env };
+  if (includeLoginShellPath && process.env.PATH && shell.PATH) {
+    const paths = [...process.env.PATH.split(delimiter), ...shell.PATH.split(delimiter)];
+    env.PATH = [...new Set(paths)].join(delimiter);
+  }
+  return env;
+};
 
 /**
  * The environment of the user's interactive login shell, resolved once per

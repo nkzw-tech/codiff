@@ -10,11 +10,13 @@ const {
   normalizeAgentBackend,
 } = require('../agent.cjs') as {
   detectInitialAgentBackend: (
-    isAvailable?: (agent: { id: 'codex' | 'claude' | 'opencode' | 'pi' | 'agy' }) => boolean,
-  ) => string;
+    isAvailable?: (agent: {
+      id: 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
+    }) => boolean | Promise<boolean>,
+  ) => Promise<string>;
   getAgent: (backendId: unknown) => {
     id: string;
-    isAvailable: () => boolean;
+    isAvailable: () => boolean | Promise<boolean>;
     label: string;
     models: ReadonlyArray<{ id: string; label: string }>;
     modelSettingKey: string;
@@ -85,6 +87,30 @@ test('applies a second launch to the existing review and replaces its agent sess
   expect(unseeded.codexSessionId).toBeUndefined();
 });
 
+test('changing the effective backend clears the conversation associated with the open review', () => {
+  const { applyAgentPreference } = require('../agent.cjs') as typeof import('../agent.cjs');
+  const review = {
+    repositoryPathProvided: true,
+    walkthrough: true,
+    walkthroughFile: '/review.json',
+  };
+  const seeded = {
+    ...review,
+    agyDataDir: '/profile',
+    agySessionId: 'first',
+    codexSessionId: 'second',
+    walkthroughContext: {
+      source: { generatedAt: '2026-12-01', type: 'codex-session' as const },
+      version: 1 as const,
+    },
+  };
+  const pinned = { ...seeded, agentBackend: 'codex' as const };
+  expect(applyAgentPreference(pinned, 'agy', 'agy', true)).toEqual(review);
+  expect(applyAgentPreference(seeded, 'codex', 'agy', false)).toEqual(review);
+  expect(applyAgentPreference(pinned, 'agy', 'pi', false)).toBe(pinned);
+  expect(applyAgentPreference(pinned, 'agy', 'codex', true)).toEqual(seeded);
+});
+
 test('lists all agent backends', () => {
   expect(listAgents().map((agent) => agent.id)).toEqual([
     'codex',
@@ -95,9 +121,9 @@ test('lists all agent backends', () => {
   ]);
 });
 
-test('detects the first available agent backend in priority order', () => {
+test('detects the first available agent backend in priority order', async () => {
   const checked: Array<string> = [];
-  const backend = detectInitialAgentBackend((agent) => {
+  const backend = await detectInitialAgentBackend((agent) => {
     checked.push(agent.id);
     return agent.id === 'opencode';
   });
@@ -106,8 +132,8 @@ test('detects the first available agent backend in priority order', () => {
   expect(checked).toEqual(['codex', 'claude', 'opencode']);
 });
 
-test('falls back to Codex when no agent backend is installed', () => {
-  expect(detectInitialAgentBackend(() => false)).toBe('codex');
+test('falls back to Codex when no agent backend is installed', async () => {
+  expect(await detectInitialAgentBackend(async () => false)).toBe('codex');
 });
 
 test('resolves the Codex agent with its session wiring', () => {

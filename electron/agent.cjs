@@ -46,7 +46,7 @@ const { readPiSessionContext } = require('./pi-session-context.cjs');
  *   reasoningEffortSettingKey?: 'agyReasoningEffort' | 'openAIReasoningEffort';
  *   normalizeModel: (value: unknown) => string;
  *   notFoundCode: string;
- *   isAvailable: () => boolean;
+ *   isAvailable: () => boolean | Promise<boolean>;
  *   isNotFoundError: (error: unknown) => boolean;
  *   run: (
  *     repoRoot: string,
@@ -178,7 +178,10 @@ const createAgyAgent = () => ({
   reasoningEffortSettingKey: 'agyReasoningEffort',
   normalizeModel: agy.normalizeAgyModel,
   notFoundCode: agy.AGY_NOT_FOUND_CODE,
-  isAvailable: () => canResolveCommand(agy.getAgyCommand, agy.isAgyNotFoundError),
+  isAvailable: async () => {
+    const env = await agy.getAgyEnvironment();
+    return canResolveCommand(() => agy.getAgyCommand(undefined, env), agy.isAgyNotFoundError);
+  },
   isNotFoundError: agy.isAgyNotFoundError,
   run: agy.runAgy,
   readSessionContext: readAgySessionContext,
@@ -223,11 +226,40 @@ const getAgentMenuModels = (agent, selectedModel, models = agent.models) =>
 
 /**
  * Select the first installed backend without launching a CLI process.
- * @param {(agent: Agent) => boolean} [isAvailable]
- * @returns {AgentBackendId}
+ * @param {(agent: Agent) => boolean | Promise<boolean>} [isAvailable]
+ * @returns {Promise<AgentBackendId>}
  */
-const detectInitialAgentBackend = (isAvailable = (agent) => agent.isAvailable()) =>
-  listAgents().find(isAvailable)?.id ?? DEFAULT_AGENT_BACKEND;
+const detectInitialAgentBackend = async (isAvailable = (agent) => agent.isAvailable()) => {
+  for (const agent of listAgents()) {
+    if (await isAvailable(agent)) return agent.id;
+  }
+  return DEFAULT_AGENT_BACKEND;
+};
+
+/** @param {import('../core/types.ts').CodiffLaunchOptions} current */
+const clearAgentSession = (current) => {
+  const next = { ...current };
+  delete next.walkthroughContext;
+  delete next.agyDataDir;
+  for (const { sessionLaunchOptionKey } of listAgents()) {
+    delete next[sessionLaunchOptionKey];
+  }
+  return next;
+};
+
+/** @param {import('../core/types.ts').CodiffLaunchOptions} current
+ * @param {AgentBackendId} previousDefault
+ * @param {AgentBackendId} nextDefault
+ * @param {boolean} clearOverride
+ */
+const applyAgentPreference = (current, previousDefault, nextDefault, clearOverride) => {
+  if (current.agentBackend && !clearOverride) return current;
+  const previous = current.agentBackend ?? previousDefault;
+  if (previous === nextDefault && !current.agentBackend) return current;
+  const next = previous === nextDefault ? { ...current } : clearAgentSession(current);
+  delete next.agentBackend;
+  return next;
+};
 
 /** Preserve the open review when an agent is selected by a second invocation.
  * @param {import('../core/types.ts').CodiffLaunchOptions} current
@@ -237,20 +269,18 @@ const applyAgentLaunchOverride = (current, launchOptions) => {
   if (!launchOptions.agentBackend) return current;
   const agent = getAgent(launchOptions.agentBackend);
   const next = {
-    ...current,
+    ...clearAgentSession(current),
     agentBackend: agent.id,
     agyDataDir: agent.id === 'agy' ? launchOptions.agyDataDir : undefined,
     walkthroughContext: launchOptions.walkthroughContext,
   };
-  for (const { sessionLaunchOptionKey } of listAgents()) {
-    delete next[sessionLaunchOptionKey];
-  }
   next[agent.sessionLaunchOptionKey] = launchOptions[agent.sessionLaunchOptionKey];
   return next;
 };
 
 module.exports = {
   applyAgentLaunchOverride,
+  applyAgentPreference,
   detectInitialAgentBackend,
   getAgentMenuModels,
   getAgent,

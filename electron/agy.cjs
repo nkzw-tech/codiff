@@ -3,7 +3,7 @@
 const { mkdtempSync, readFileSync } = require('node:fs');
 const { rm } = require('node:fs/promises');
 const { homedir, tmpdir } = require('node:os');
-const { join } = require('node:path');
+const { join, resolve } = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 const { resolveAgentCommandTransport } = require('./agent-command.cjs');
 const { getCommandEnvironment } = require('./login-shell-environment.cjs');
@@ -104,12 +104,14 @@ const getAgyInstallPaths = (platform = process.platform, home = homedir(), env =
         '/usr/local/bin/agy',
       ];
 
+const getAgyEnvironment = () => getCommandEnvironment({ includeLoginShellPath: true });
+
 /** @param {ReadonlyArray<string>} [installPaths] @param {NodeJS.ProcessEnv} [env] */
 const getAgyCommand = (installPaths, env = process.env) => {
   const agyPath = env.CODIFF_AGY_PATH?.trim();
   if (agyPath) {
     if (isExecutableFile(agyPath)) {
-      return agyPath;
+      return resolve(agyPath);
     }
 
     throw createAgyNotFoundError(
@@ -119,12 +121,12 @@ const getAgyCommand = (installPaths, env = process.env) => {
 
   const pathCommand = findExecutableOnPath('agy', env);
   if (pathCommand) {
-    return pathCommand;
+    return resolve(pathCommand);
   }
 
   for (const path of installPaths ?? getAgyInstallPaths(process.platform, homedir(), env)) {
     if (isExecutableFile(path)) {
-      return path;
+      return resolve(path);
     }
   }
 
@@ -371,7 +373,7 @@ const runAgy = async (
 
   /** @param {string} agyModel @param {string} effort @returns {Promise<string>} */
   const invokeAgy = async (agyModel, effort) => {
-    const environment = await getCommandEnvironment();
+    const environment = await getAgyEnvironment();
     // The prompt contains the review digest. An empty workspace keeps project hooks out of the run.
     const cwd = mkdtempSync(join(tmpdir(), 'codiff-agy-review-'));
     return /** @type {Promise<string>} */ (
@@ -542,6 +544,7 @@ module.exports = {
   DEFAULT_AGY_MODEL,
   FALLBACK_AGY_MODEL,
   getAgyCommand,
+  getAgyEnvironment,
   getAgyInstallPaths,
   isAgyNotFoundError,
   normalizeAgyModel,

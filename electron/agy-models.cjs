@@ -5,12 +5,12 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 const { resolveAgentCommandTransport } = require('./agent-command.cjs');
-const { getCommandEnvironment } = require('./login-shell-environment.cjs');
 const {
   AGY_MODELS,
   AGY_REASONING_EFFORTS,
   DEFAULT_AGY_MODEL,
   getAgyCommand,
+  getAgyEnvironment,
   readAgyConfiguredDefaultModel,
 } = require('./agy.cjs');
 const { oneLine } = require('./agent-shared.cjs');
@@ -213,7 +213,7 @@ const readAgyModels = async (options = {}) => {
   if (options.signal?.aborted) {
     throw new Error('Antigravity model discovery was cancelled.');
   }
-  const environment = await getCommandEnvironment();
+  const environment = await getAgyEnvironment();
   if (options.signal?.aborted) {
     throw new Error('Antigravity model discovery was cancelled.');
   }
