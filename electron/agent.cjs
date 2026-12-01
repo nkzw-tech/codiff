@@ -236,12 +236,17 @@ const detectInitialAgentBackend = (isAvailable = (agent) => agent.isAvailable())
 const applyAgentLaunchOverride = (current, launchOptions) => {
   if (!launchOptions.agentBackend) return current;
   const agent = getAgent(launchOptions.agentBackend);
-  return {
+  const next = {
     ...current,
     agentBackend: agent.id,
-    [agent.sessionLaunchOptionKey]: launchOptions[agent.sessionLaunchOptionKey],
-    ...(agent.id === 'agy' ? { agyDataDir: launchOptions.agyDataDir } : {}),
+    agyDataDir: agent.id === 'agy' ? launchOptions.agyDataDir : undefined,
+    walkthroughContext: launchOptions.walkthroughContext,
   };
+  for (const { sessionLaunchOptionKey } of listAgents()) {
+    delete next[sessionLaunchOptionKey];
+  }
+  next[agent.sessionLaunchOptionKey] = launchOptions[agent.sessionLaunchOptionKey];
+  return next;
 };
 
 module.exports = {

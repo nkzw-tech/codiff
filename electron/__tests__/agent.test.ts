@@ -46,31 +46,43 @@ test('normalizes unknown agent backends to the default', () => {
 test('applies a second launch to the existing review and replaces its agent session', () => {
   const { applyAgentLaunchOverride } = require('../agent.cjs') as typeof import('../agent.cjs');
   const review = {
-    agentBackend: 'codex' as const,
-    codexSessionId: 'codex-session',
     repositoryPathProvided: true,
     source: { type: 'commit' as const, ref: 'HEAD' },
     walkthrough: true,
     walkthroughFile: '/review.json',
   };
+  const context = {
+    source: { generatedAt: '2026-12-01', type: 'codex-session' as const },
+    version: 1 as const,
+  };
+  const first = {
+    ...review,
+    agentBackend: 'codex' as const,
+    codexSessionId: 'codex-session',
+    walkthroughContext: { ...context, objective: 'first launch' },
+  };
   const launch = { repositoryPathProvided: true, walkthrough: false };
-  expect(applyAgentLaunchOverride(review, launch)).toBe(review);
-  const switched = applyAgentLaunchOverride(review, {
+  expect(applyAgentLaunchOverride(first, launch)).toBe(first);
+  const nextContext = { ...context, objective: 'second launch' };
+  const switched = applyAgentLaunchOverride(first, {
     ...launch,
     agentBackend: 'agy',
     agySessionId: 'new-session',
     agyDataDir: '/custom/profile',
+    walkthroughContext: nextContext,
   });
-  expect(switched).toEqual({
+  expect(switched).toStrictEqual({
     ...review,
     agentBackend: 'agy',
     agySessionId: 'new-session',
     agyDataDir: '/custom/profile',
+    walkthroughContext: nextContext,
   });
-  expect(applyAgentLaunchOverride(switched, { ...launch, agentBackend: 'agy' })).toMatchObject({
-    agySessionId: undefined,
-    agyDataDir: undefined,
-  });
+  const unseeded = applyAgentLaunchOverride(switched, { ...launch, agentBackend: 'claude' });
+  expect(unseeded.walkthroughContext).toBeUndefined();
+  expect(unseeded.agySessionId).toBeUndefined();
+  expect(unseeded.agyDataDir).toBeUndefined();
+  expect(unseeded.codexSessionId).toBeUndefined();
 });
 
 test('lists all agent backends', () => {

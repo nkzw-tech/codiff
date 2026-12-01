@@ -136,6 +136,43 @@ test('resolves CODIFF_AGY_PATH and flags missing executables with AGY_NOT_FOUND'
   }
 });
 
+test.skipIf(process.platform === 'win32')(
+  'uses the login-shell executable override for both model discovery and generation',
+  async () => {
+    const { readAgyModels } = require('../agy-models.cjs') as typeof import('../agy-models.cjs');
+    await using directory = await createTemporaryDirectory('codiff-agy-login-shell-');
+    const shell = join(directory.path, 'shell');
+    await writeFile(
+      shell,
+      [
+        '#!/bin/sh',
+        'export CODIFF_AGY_PATH="$(dirname "$0")/custom-agy"',
+        'exec /bin/sh -c "$4"',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    await writeFile(
+      join(directory.path, 'custom-agy'),
+      [
+        '#!/bin/sh',
+        'if [ "$1" = models ]; then',
+        '  printf "sample\\tSample\\n"',
+        'else',
+        '  cat >/dev/null',
+        `  echo '{"event":"result","result":{"status":"SUCCESS","structured_output":{"reply":"from shell","version":1}}}'`,
+        'fi',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    using _env = createTemporaryEnvironment({ CODIFF_AGY_PATH: undefined, SHELL: shell });
+    expect(await readAgyModels()).toContainEqual(expect.objectContaining({ id: 'sample' }));
+    expect(JSON.parse(await runAgy(directory.path, 'Review', reviewSchema))).toEqual({
+      reply: 'from shell',
+      version: 1,
+    });
+  },
+);
+
 test('reads configured default model from Antigravity CLI settings.json', async () => {
   await using directory = await createTemporaryDirectory('codiff-agy-settings-');
   expect(readAgyConfiguredDefaultModel(directory.path)).toBe('');

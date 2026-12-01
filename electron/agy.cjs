@@ -104,9 +104,9 @@ const getAgyInstallPaths = (platform = process.platform, home = homedir(), env =
         '/usr/local/bin/agy',
       ];
 
-/** @param {ReadonlyArray<string>} [installPaths] */
-const getAgyCommand = (installPaths = getAgyInstallPaths()) => {
-  const agyPath = process.env.CODIFF_AGY_PATH?.trim();
+/** @param {ReadonlyArray<string>} [installPaths] @param {NodeJS.ProcessEnv} [env] */
+const getAgyCommand = (installPaths, env = process.env) => {
+  const agyPath = env.CODIFF_AGY_PATH?.trim();
   if (agyPath) {
     if (isExecutableFile(agyPath)) {
       return agyPath;
@@ -117,12 +117,12 @@ const getAgyCommand = (installPaths = getAgyInstallPaths()) => {
     );
   }
 
-  const pathCommand = findExecutableOnPath('agy');
+  const pathCommand = findExecutableOnPath('agy', env);
   if (pathCommand) {
     return pathCommand;
   }
 
-  for (const path of installPaths) {
+  for (const path of installPaths ?? getAgyInstallPaths(process.platform, homedir(), env)) {
     if (isExecutableFile(path)) {
       return path;
     }
@@ -384,9 +384,8 @@ const runAgy = async (
         const stderrDecoder = new StringDecoder('utf8');
         const stdoutTailDecoder = new StringDecoder('utf8');
 
-        const commandTransport = resolveAgentCommandTransport(
-          options.commandTransport,
-          getAgyCommand,
+        const commandTransport = resolveAgentCommandTransport(options.commandTransport, () =>
+          getAgyCommand(undefined, environment),
         );
         const agyArgs = [
           '--input-format',

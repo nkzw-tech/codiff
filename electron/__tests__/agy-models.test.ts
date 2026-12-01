@@ -21,8 +21,9 @@ const {
         label: string;
         reasoningEfforts?: ReadonlyArray<string>;
       }>,
+      diagnostic?: string,
     ) => void;
-  }) => () => Promise<void>;
+  }) => (options?: { retry?: boolean }) => Promise<void>;
   parseAgyModelsOutput: (
     stdout: string,
     configuredDefaultModel?: string,
@@ -225,28 +226,35 @@ test('runs agy models in an isolated temporary directory and cleans up afterward
   expect(existsSync(workingDirectory)).toBe(false);
 });
 
-test('retries a default-only catalog and caches the populated result', async () => {
+test('keeps discovery failures and empty catalogs until an explicit retry', async () => {
   const defaultModels = [{ id: 'agy-default', label: 'Antigravity default' }];
-  const availableModels = [
-    ...defaultModels,
-    { id: 'gemini-4-neon', label: 'Gemini 4 Neon', reasoningEfforts: ['low', 'high'] },
-  ];
-  let attempts = 0;
-  const loadedModels: Array<ReadonlyArray<{ id: string; label: string }>> = [];
-  const loadCatalog = createAgyModelCatalogLoader({
-    readModels: async () => {
-      attempts += 1;
-      return attempts === 1 ? defaultModels : availableModels;
-    },
-    onModels: (models) => loadedModels.push(models),
-  });
+  const availableModels = [...defaultModels, { id: 'gemini-4-neon', label: 'Gemini 4 Neon' }];
+  const diagnostic = 'Please sign in to view available models.';
+  const readModels = vi
+    .fn()
+    .mockRejectedValueOnce(new Error(diagnostic))
+    .mockResolvedValueOnce(defaultModels)
+    .mockResolvedValueOnce(availableModels);
+  const onModels = vi.fn();
+  const loadCatalog = createAgyModelCatalogLoader({ readModels, onModels });
 
   await loadCatalog();
-  expect(loadedModels).toEqual([defaultModels]);
   await loadCatalog();
-  expect(loadedModels).toEqual([defaultModels, availableModels]);
+  expect(readModels).toHaveBeenCalledTimes(1);
+  expect(onModels).toHaveBeenLastCalledWith(defaultModels, diagnostic);
+
+  const retry = loadCatalog({ retry: true });
+  expect(loadCatalog({ retry: true })).toBe(retry);
+  expect(loadCatalog()).toBe(retry);
+  await retry;
   await loadCatalog();
-  expect(attempts).toBe(2);
+  expect(readModels).toHaveBeenCalledTimes(2);
+  expect(onModels).toHaveBeenLastCalledWith(defaultModels, 'Antigravity returned no models.');
+
+  await loadCatalog({ retry: true });
+  await loadCatalog();
+  expect(readModels).toHaveBeenCalledTimes(3);
+  expect(onModels).toHaveBeenLastCalledWith(availableModels, undefined);
 });
 
 test('cancels pending Antigravity model discovery when aborted', async () => {

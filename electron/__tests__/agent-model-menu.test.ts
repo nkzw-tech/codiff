@@ -13,6 +13,7 @@ const {
   buildAgentModelMenu: (options: {
     agent: import('../agent.cjs').Agent;
     models?: ReadonlyArray<{ id: string; label: string; reasoningEfforts?: ReadonlyArray<string> }>;
+    modelDiscoveryDiagnostic?: string;
     onRetryModelDiscovery?: () => void;
     onRetryPiModelDiscovery?: () => void;
     onSelectModel: (model: string) => void;
@@ -90,10 +91,17 @@ test('Antigravity model menu exposes discovered models and retry action when nee
   const retryDiscovery = vi.fn();
   const retryItems = buildAgentModelMenu({
     agent: getAgent('agy'),
+    modelDiscoveryDiagnostic: 'Please sign in to view available models.',
     onRetryModelDiscovery: retryDiscovery,
     onSelectModel: vi.fn(),
     selectedModel: 'agy-default',
   });
+  expect(retryItems).toContainEqual(
+    expect.objectContaining({
+      enabled: false,
+      label: 'Please sign in to view available models.',
+    }),
+  );
   const retryItem = retryItems.find((item) => item.label === 'Retry model discovery');
   expect(retryItem?.click).toBeTypeOf('function');
   retryItem?.click?.({} as never, undefined, {} as never);

@@ -63,6 +63,7 @@ const findAgentModelInfo = (agent, models, selectedModel) => {
  * @param {{
  *   agent: import('./agent.cjs').Agent;
  *   models?: ReadonlyArray<AgentMenuModel>;
+ *   modelDiscoveryDiagnostic?: string;
  *   onRetryModelDiscovery?: () => void;
  *   onRetryPiModelDiscovery?: () => void;
  *   onSelectModel: (model: string) => void;
@@ -73,6 +74,7 @@ const findAgentModelInfo = (agent, models, selectedModel) => {
 const buildAgentModelMenu = ({
   agent,
   models,
+  modelDiscoveryDiagnostic,
   onRetryModelDiscovery,
   onRetryPiModelDiscovery,
   onSelectModel,
@@ -89,7 +91,18 @@ const buildAgentModelMenu = ({
   const retryHandler =
     onRetryModelDiscovery ?? (agent.id === 'pi' ? onRetryPiModelDiscovery : undefined);
   if ((agent.id === 'pi' || agent.id === 'agy') && retryHandler) {
-    items.push({ type: 'separator' }, { click: retryHandler, label: 'Retry model discovery' });
+    items.push({ type: 'separator' });
+    if (modelDiscoveryDiagnostic) {
+      items.push({
+        enabled: false,
+        label:
+          modelDiscoveryDiagnostic.length > 160
+            ? modelDiscoveryDiagnostic.slice(0, 159) + '…'
+            : modelDiscoveryDiagnostic,
+        toolTip: modelDiscoveryDiagnostic,
+      });
+    }
+    items.push({ click: retryHandler, label: 'Retry model discovery' });
   }
   return items;
 };

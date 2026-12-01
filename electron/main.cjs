@@ -180,6 +180,8 @@ const pendingCommentsClipboardController = createPendingCommentsClipboardControl
 let config = createDefaultConfig();
 /** @type {ReadonlyArray<import('./agy.cjs').AgyModel> | undefined} */
 let agyModels;
+/** @type {string | undefined} */
+let agyModelDiscoveryDiagnostic;
 const agyModelDiscoveryAbort = new AbortController();
 let initialModelDiscoveryScheduled = false;
 /** @type {ReadonlyArray<import('./codex-models.cjs').CodexModel> | undefined} */
@@ -693,11 +695,12 @@ const buildModelSubmenu = () => {
     agent.id === 'pi' && (piModels?.length ?? 0) <= agent.models.length
       ? () => void loadPiModels()
       : agent.id === 'agy' && (agyModels?.length ?? 0) <= agent.models.length
-        ? () => void loadAgyModels()
+        ? () => void loadAgyModels({ retry: true })
         : undefined;
   return buildAgentModelMenu({
     agent,
     models,
+    modelDiscoveryDiagnostic: agent.id === 'agy' ? agyModelDiscoveryDiagnostic : undefined,
     onRetryModelDiscovery,
     onSelectModel: (model) => selectAgentModel(agent, model),
     selectedModel,
@@ -706,8 +709,9 @@ const buildModelSubmenu = () => {
 
 const loadAgyModels = createAgyModelCatalogLoader({
   readModels: () => readAgyModels({ signal: agyModelDiscoveryAbort.signal }),
-  onModels: (models) => {
+  onModels: (models, diagnostic) => {
     if (!agyModelDiscoveryAbort.signal.aborted) {
+      agyModelDiscoveryDiagnostic = diagnostic;
       agyModels = models.length ? models : undefined;
       Menu.setApplicationMenu(buildApplicationMenu());
     }

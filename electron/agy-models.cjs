@@ -30,26 +30,39 @@ const HEADER_LABEL_TOKENS = new Set(['display name', 'label', 'model', 'name']);
  */
 
 /**
- * Cache populated catalogs, but retry a default-only result or transient error
- * on subsequent calls.
+ * Window focus reuses the last attempt. An explicit retry can replace a
+ * completed failure or empty catalog while concurrent requests share a promise.
  * @param {{
  *   readModels: () => Promise<ReadonlyArray<AgyModel>>;
- *   onModels: (models: ReadonlyArray<AgyModel>) => void;
+ *   onModels: (models: ReadonlyArray<AgyModel>, diagnostic?: string) => void;
  * }} options
  */
 const createAgyModelCatalogLoader = ({ readModels, onModels }) => {
   /** @type {Promise<void> | undefined} */
   let discovery;
-  return () => {
-    discovery ??= Promise.resolve()
-      .then(readModels)
-      .then((models) => {
-        onModels(models);
-        if (models.length <= AGY_MODELS.length) discovery = undefined;
-      })
-      .catch(() => {
-        discovery = undefined;
-      });
+  let canRetry = false;
+  return ({ retry = false } = {}) => {
+    if (!discovery || (retry && canRetry)) {
+      canRetry = false;
+      discovery = Promise.resolve()
+        .then(readModels)
+        .then(
+          (models) => {
+            canRetry = models.length <= AGY_MODELS.length;
+            onModels(models, canRetry ? 'Antigravity returned no models.' : undefined);
+          },
+          (error) => {
+            canRetry = true;
+            onModels(
+              AGY_MODELS,
+              oneLine(
+                error instanceof Error ? error.message : error,
+                'Antigravity model discovery failed.',
+              ),
+            );
+          },
+        );
+    }
     return discovery;
   };
 };
@@ -204,7 +217,9 @@ const readAgyModels = async (options = {}) => {
   if (options.signal?.aborted) {
     throw new Error('Antigravity model discovery was cancelled.');
   }
-  const transport = resolveAgentCommandTransport(options.commandTransport, getAgyCommand);
+  const transport = resolveAgentCommandTransport(options.commandTransport, () =>
+    getAgyCommand(undefined, environment),
+  );
   const workingDirectory = mkdtempSync(join(tmpdir(), 'codiff-agy-models-'));
   const cleanup = () => {
     try {
