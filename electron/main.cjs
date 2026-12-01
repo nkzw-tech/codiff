@@ -30,7 +30,7 @@ const {
 } = require('./git-state.cjs');
 const { attachExternalLinkHandling } = require('./external-links.cjs');
 const { listReviewRequests, readReviewProjects } = require('./git-state/review-requests.cjs');
-const { normalizeAgyModel } = require('./agy.cjs');
+const { DEFAULT_AGY_MODEL, normalizeAgyModel } = require('./agy.cjs');
 const {
   createAgyModelCatalogLoader,
   readAgyModels,
@@ -179,6 +179,8 @@ const openWindows = new Set();
 const pendingCommentsClipboardController = createPendingCommentsClipboardController({ clipboard });
 /** @type {CodiffConfig} */
 let config = createDefaultConfig();
+/** @type {Promise<void> | undefined} */
+let initialAgentDetection;
 /** @type {ReadonlyArray<import('./agy.cjs').AgyModel> | undefined} */
 let agyModels;
 /** @type {string | undefined} */
@@ -256,6 +258,14 @@ const resolveWindowAgent = (webContentsId) => {
       ? override
       : config.settings.agentBackend,
   );
+};
+
+/** @param {number} webContentsId */
+const resolveRequestAgent = async (webContentsId) => {
+  if (!windowLaunchOptions.get(webContentsId)?.agentBackend) {
+    await initialAgentDetection;
+  }
+  return resolveWindowAgent(webContentsId);
 };
 
 /** @param {import('../core/config/types.ts').CodiffAgentBackend} agentId */
@@ -482,6 +492,8 @@ const updateWindowAgentPreferences = (previous, next, clearOverrideId) => {
 
 /** @param {import('../core/config/types.ts').CodiffAgentBackend} backend */
 const selectAgentBackend = (backend) => {
+  // An explicit selection wins even if the user picks the provisional default.
+  initialAgentDetection = undefined;
   const agentBackend = normalizeAgentBackend(backend);
   const id = BrowserWindow.getFocusedWindow()?.webContents.id;
   const clearedWindowOverride = id != null && windowLaunchOptions.get(id)?.agentBackend;
@@ -541,10 +553,21 @@ const selectAgentModel = (agent, model) => {
 /** @param {import('./agent.cjs').Agent} agent */
 const getAgentOptions = (agent) => {
   const effortKey = agent.reasoningEffortSettingKey;
+  const model = config.settings[agent.modelSettingKey];
+  if (agent.id === 'agy' && model === DEFAULT_AGY_MODEL && config.settings.agyReasoningEffort) {
+    const modelInfo = findAgentModelInfo(agent, getDiscoveredModelsForAgent(agent), model);
+    const effort = resolveModelSelectionReasoningEffort({
+      modelInfo,
+      selectedEffort: config.settings.agyReasoningEffort,
+    });
+    if (!effort) {
+      updateConfig({ settings: { ...config.settings, agyReasoningEffort: '' } });
+    }
+  }
   const originalEffort = effortKey ? config.settings[effortKey] : undefined;
   return {
     fallbackModel: agent.fallbackModel,
-    model: config.settings[agent.modelSettingKey],
+    model,
     reasoningEffort: originalEffort || undefined,
     /** @param {string} fallbackModel @param {string} originalModel @param {string} [fallbackEffort] */
     onModelFallback: async (fallbackModel, originalModel, fallbackEffort) => {
@@ -1575,7 +1598,7 @@ if (squirrelStartup || !lock) {
 } else {
   app.setName('Codiff');
 
-  const startup = app.whenReady().then(async () => {
+  const startup = app.whenReady().then(() => {
     migrateFromPreferences(app.getPath('userData'), normalizeOpenAIModel);
     const shouldDetectInitialAgent = !existsSync(getConfigPath());
     config = readConfig();
@@ -1584,11 +1607,23 @@ if (squirrelStartup || !lock) {
     config.settings.opencodeModel = normalizeOpenCodeModel(config.settings.opencodeModel);
     config.settings.claudeModel = normalizeClaudeModel(config.settings.claudeModel);
     config.settings.piModel = normalizePiModel(config.settings.piModel);
-    config.settings.agentBackend = shouldDetectInitialAgent
-      ? await detectInitialAgentBackend()
-      : normalizeAgentBackend(config.settings.agentBackend);
+    config.settings.agentBackend = normalizeAgentBackend(config.settings.agentBackend);
     if (shouldDetectInitialAgent) {
       writeConfig(config);
+      // Agent-dependent requests can wait for a login-shell lookup. Opening the diff can proceed.
+      initialAgentDetection = detectInitialAgentBackend()
+        .then((agentBackend) => {
+          if (!initialAgentDetection || quitting || config.settings.agentBackend === agentBackend)
+            return;
+          const latest = readConfig();
+          if (latest.settings.agentBackend !== config.settings.agentBackend) return;
+          updateConfig({ ...latest, settings: { ...latest.settings, agentBackend } });
+          if (initialModelDiscoveryScheduled) ensureAgentModelsLoaded(getActiveAgent().id);
+        })
+        .catch((error) => console.warn('Initial agent detection failed.', error))
+        .finally(() => {
+          initialAgentDetection = undefined;
+        });
     }
     refreshInstalledAgentFiles();
     nativeTheme.themeSource = config.settings.theme;
@@ -1644,6 +1679,7 @@ if (squirrelStartup || !lock) {
           piModel: normalizePiModel(nextConfig.settings.piModel),
         },
       };
+      if (previousAgent !== config.settings.agentBackend) initialAgentDetection = undefined;
       updateWindowAgentPreferences(previousAgent, config.settings.agentBackend);
       updater?.setUpdatesEnabled(config.settings.checkForUpdates);
       refreshInstalledAgentFiles();
@@ -1885,13 +1921,13 @@ ipcMain.handle(
     },
 );
 
-ipcMain.handle('codiff:getAgentSkillStatus', (event) => {
-  const installer = skillInstallerFor(resolveWindowAgent(event.sender.id).id);
+ipcMain.handle('codiff:getAgentSkillStatus', async (event) => {
+  const installer = skillInstallerFor((await resolveRequestAgent(event.sender.id)).id);
   return installer ? installer.getStatus() : { installed: false, path: '' };
 });
 
 ipcMain.handle('codiff:installAgentSkill', async (event) => {
-  const installer = skillInstallerFor(resolveWindowAgent(event.sender.id).id);
+  const installer = skillInstallerFor((await resolveRequestAgent(event.sender.id)).id);
   if (!installer) {
     return { installed: false, path: '' };
   }
@@ -1908,7 +1944,6 @@ ipcMain.handle('codiff:installTerminalHelper', async (event) => {
 });
 
 ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) => {
-  const launchOptions = windowLaunchOptions.get(event.sender.id);
   const progressGeneration = (walkthroughProgressGenerations.get(event.sender.id) || 0) + 1;
   walkthroughProgressGenerations.set(event.sender.id, progressGeneration);
   const reportProgress = createWalkthroughProgressReporter(
@@ -1917,7 +1952,8 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
   );
 
   try {
-    const agent = resolveWindowAgent(event.sender.id);
+    const agent = await resolveRequestAgent(event.sender.id);
+    const launchOptions = windowLaunchOptions.get(event.sender.id);
     const readSessionContext = () =>
       agent.readSessionContext(
         launchOptions?.[agent.sessionLaunchOptionKey],
@@ -2099,7 +2135,7 @@ ipcMain.handle('codiff:sharePlan', async (event, review) => {
     { kind: 'plan', path: launchOptions.planFile },
     getMarkdownDocumentContext(event.sender.id),
   );
-  const agent = resolveWindowAgent(event.sender.id);
+  const agent = await resolveRequestAgent(event.sender.id);
   const sessionId = launchOptions[agent.sessionLaunchOptionKey];
   return shareSnapshot(
     getPlanShareContext(event.sender.id),
@@ -2124,7 +2160,7 @@ ipcMain.handle('codiff:getFeatureFlags', async (event) => {
 });
 
 ipcMain.handle('codiff:askReviewAssistant', async (event, request) => {
-  const agent = resolveWindowAgent(event.sender.id);
+  const agent = await resolveRequestAgent(event.sender.id);
   const agentOptions = getAgentOptions(agent);
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
   const launchOptions = windowLaunchOptions.get(event.sender.id);
@@ -2151,7 +2187,7 @@ ipcMain.handle('codiff:createWalkthroughCommit', async (event, request) => {
 
 ipcMain.handle('codiff:updateWalkthroughCommitMessage', async (event, request) => {
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
-  const agent = resolveWindowAgent(event.sender.id);
+  const agent = await resolveRequestAgent(event.sender.id);
   // Antigravity gets its patch context here, including whitespace changes that will be committed.
   const state =
     agent.id === 'agy'

@@ -65,6 +65,7 @@ import {
   defaultTerminalHelperStatus,
   getAgentLabel,
   HISTORY_PAGE_SIZE,
+  unavailableAgentByCode,
 } from './lib/app-constants.ts';
 import type {
   CodeViewInstance,
@@ -1781,15 +1782,12 @@ export default function App({
       canceled = true;
     };
   }, [activeAgentBackend, launchOptions.planFile]);
+  const unavailableAgent = walkthroughError?.code && unavailableAgentByCode[walkthroughError.code];
   const showAgentUnavailablePanel =
     sidebarMode === 'walkthrough' &&
     !narrativeWalkthrough &&
     !walkthroughLoading &&
-    (walkthroughError?.code === 'AGY_NOT_FOUND' ||
-      walkthroughError?.code === 'CODEX_NOT_FOUND' ||
-      walkthroughError?.code === 'CLAUDE_NOT_FOUND' ||
-      walkthroughError?.code === 'OPENCODE_NOT_FOUND' ||
-      walkthroughError?.code === 'PI_NOT_FOUND');
+    unavailableAgent;
   const markInitialContentReady = useInitialWindowReveal(
     configLoaded &&
       Boolean(
@@ -2241,10 +2239,9 @@ export default function App({
           <div className="empty-state">
             <div className="empty-panel squircle">
               <AgentUnavailablePanel
-                agentLabel={agentLabel}
+                agentLabel={getAgentLabel(unavailableAgent)}
                 onShowFiles={() => setSidebarMode('tree')}
                 reason={walkthroughError?.reason}
-                title={walkthroughError?.code === 'PI_NOT_FOUND' ? 'Pi CLI not found' : undefined}
               />
             </div>
           </div>

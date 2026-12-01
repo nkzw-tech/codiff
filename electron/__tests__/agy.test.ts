@@ -314,56 +314,69 @@ test('omits --model for agy-default and omits --effort when empty', async () => 
   expect(calls[0].args).not.toContain('--effort');
 });
 
-test('falls back to agy-default on model unavailability and reports fallback only after success', async () => {
-  const onModelFallback = vi.fn();
-  let attempt = 0;
-  const { calls, transport } = createCommandTransport(({ close, stdin, stdout }) => {
-    attempt += 1;
-    const current = attempt;
-    stdin.on('finish', () => {
-      if (current === 1) {
+test.each([
+  {
+    model: 'retired-model',
+    error:
+      'invalid model selection (--model "retired-model" --effort ""): model retired-model is not recognized as a known model',
+  },
+  {
+    model: 'agy-default',
+    error:
+      'invalid model selection (--model "" --effort "xhigh"): gemini-4-carbon has no "xhigh" effort (available: low, medium, high)',
+  },
+])(
+  'recovers from a rejected selection for $model and reports the fallback after success',
+  async ({ model, error }) => {
+    const onModelFallback = vi.fn();
+    let attempt = 0;
+    const { calls, transport } = createCommandTransport(({ close, stdin, stdout }) => {
+      attempt += 1;
+      const current = attempt;
+      stdin.on('finish', () => {
+        if (current === 1) {
+          stdout(
+            `${JSON.stringify({
+              event: 'result',
+              result: {
+                error,
+                response: '',
+                status: 'ERROR',
+              },
+            })}\n`,
+          );
+          close(1);
+          return;
+        }
         stdout(
           `${JSON.stringify({
             event: 'result',
             result: {
-              error:
-                'invalid model selection (--model "retired-model" --effort ""): model retired-model is not recognized as a known model',
-              response: '',
-              status: 'ERROR',
+              status: 'SUCCESS',
+              structured_output: { reply: 'Recovered', version: 1 },
             },
           })}\n`,
         );
-        close(1);
-        return;
-      }
-      stdout(
-        `${JSON.stringify({
-          event: 'result',
-          result: {
-            status: 'SUCCESS',
-            structured_output: { reply: 'Recovered', version: 1 },
-          },
-        })}\n`,
-      );
-      close(0);
+        close(0);
+      });
     });
-  });
 
-  const output = await runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
-    commandTransport: transport,
-    model: 'retired-model',
-    onModelFallback,
-    reasoningEffort: 'xhigh',
-  });
+    const output = await runAgy('/repo', 'Hello', reviewSchema, undefined, undefined, {
+      commandTransport: transport,
+      model,
+      onModelFallback,
+      reasoningEffort: 'xhigh',
+    });
 
-  expect(JSON.parse(output)).toEqual({ reply: 'Recovered', version: 1 });
-  expect(calls).toHaveLength(2);
-  expect(calls[0].args).toContain('retired-model');
-  expect(calls[1].args).not.toContain('--model');
-  expect(calls[0].args).toContain('xhigh');
-  expect(calls[1].args).not.toContain('--effort');
-  expect(onModelFallback).toHaveBeenCalledExactlyOnceWith('agy-default', 'retired-model', '');
-});
+    expect(JSON.parse(output)).toEqual({ reply: 'Recovered', version: 1 });
+    expect(calls).toHaveLength(2);
+    expect(calls[0].args.includes('--model')).toBe(model !== 'agy-default');
+    expect(calls[1].args).not.toContain('--model');
+    expect(calls[0].args).toContain('xhigh');
+    expect(calls[1].args).not.toContain('--effort');
+    expect(onModelFallback).toHaveBeenCalledExactlyOnceWith('agy-default', model, '');
+  },
+);
 
 test('does not fall back on unsupported reasoning effort errors', async () => {
   const onFallback = vi.fn();

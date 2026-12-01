@@ -134,7 +134,8 @@ const parseAgyModelsOutput = (stdout, configuredDefaultModel = '') => {
       continue;
     }
 
-    const columns = line.includes('\t')
+    const tabDelimited = line.includes('\t');
+    const columns = tabDelimited
       ? line
           .split(/\t+/)
           .map((column) => column.trim())
@@ -149,7 +150,8 @@ const parseAgyModelsOutput = (stdout, configuredDefaultModel = '') => {
 
     const slug = columns[0];
     const label = columns.slice(1).join(' ').trim();
-    if (!MODEL_SLUG_PATTERN.test(slug) || !label) {
+    // The CLI also emits custom display names as identifiers in tab-delimited output.
+    if (!tabDelimited && !MODEL_SLUG_PATTERN.test(slug)) {
       continue;
     }
     if (

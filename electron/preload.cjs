@@ -15,6 +15,14 @@ const launchOptions = ipcRenderer.invoke('codiff:getLaunchOptions');
 /** @type {Promise<import('../core/config/types.ts').CodiffConfig> | undefined} */
 let initialConfig = ipcRenderer.invoke('codiff:getConfig');
 initialConfig.catch(() => {});
+// First-run detection can finish between the renderer's initial config read and its subscription.
+/** @type {import('../core/config/types.ts').CodiffConfig | undefined} */
+let startupConfigChange;
+/** @param {Electron.IpcRendererEvent} _event @param {import('../core/config/types.ts').CodiffConfig} nextConfig */
+const rememberStartupConfigChange = (_event, nextConfig) => {
+  startupConfigChange = nextConfig;
+};
+ipcRenderer.on('codiff:configChanged', rememberStartupConfigChange);
 /** @type {Promise<import('../core/types.ts').RepositoryState | undefined> | undefined} */
 let initialRepositoryState = launchOptions.then((options) =>
   options.planFile ? undefined : ipcRenderer.invoke('codiff:getRepositoryState'),
@@ -82,7 +90,12 @@ const codiff = {
   onConfigChanged: (callback) => {
     /** @param {Electron.IpcRendererEvent} _event @param {import('../core/config/types.ts').CodiffConfig} nextConfig */
     const listener = (_event, nextConfig) => callback(nextConfig);
+    ipcRenderer.removeListener('codiff:configChanged', rememberStartupConfigChange);
     ipcRenderer.on('codiff:configChanged', listener);
+    if (startupConfigChange) {
+      callback(startupConfigChange);
+      startupConfigChange = undefined;
+    }
     return () => ipcRenderer.removeListener('codiff:configChanged', listener);
   },
   onCopyPendingCommentsRequest: (callback) => {

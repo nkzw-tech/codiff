@@ -171,6 +171,7 @@ test('ignores headers, banners, ANSI escapes, and mismatched effort suffixes', (
   const noisyOutput = [
     '\u001b[2KFetching available models...',
     'SLUG\tNAME',
+    'Local Review\tLocal Review',
     '  Welcome banner   with multiple spaces',
     'gemini-4-neon-high    Gemini 4 Neon (High)',
     'gemini-4-neon-low     Gemini 4 Neon (Low)',
@@ -182,6 +183,7 @@ test('ignores headers, banners, ANSI escapes, and mismatched effort suffixes', (
     models.map(({ id, label, reasoningEfforts }) => ({ id, label, reasoningEfforts })),
   ).toEqual([
     { id: 'agy-default', label: 'Antigravity default' },
+    { id: 'Local Review', label: 'Local Review', reasoningEfforts: [] },
     { id: 'gemini-4-neon', label: 'Gemini 4 Neon', reasoningEfforts: ['low', 'high'] },
     { id: 'weird-high', label: 'Weird Model (Low)', reasoningEfforts: [] },
   ]);

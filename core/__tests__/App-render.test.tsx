@@ -4270,6 +4270,7 @@ test('the reviewer follows backend changes after a window launched with --agent'
 test('Antigravity not-found walkthrough errors show the agent recovery panel', async () => {
   const config = createDefaultConfig();
   config.settings.agentBackend = 'agy';
+  let notifyConfig: ((nextConfig: typeof config) => void) | undefined;
   window.codiff = createCodiffMock({
     getConfig: vi.fn(async () => config),
     getLaunchOptions: vi.fn(async () => ({
@@ -4286,6 +4287,10 @@ test('Antigravity not-found walkthrough errors show the agent recovery panel', a
       ...repositoryState,
       files: [createChangedFile('src/app.ts')],
     })),
+    onConfigChanged: (callback) => {
+      notifyConfig = callback;
+      return () => {};
+    },
   });
 
   const container = document.createElement('div');
@@ -4307,6 +4312,9 @@ test('Antigravity not-found walkthrough errors show the agent recovery panel', a
   await waitFor(() => {
     expect(container.textContent).toContain('Antigravity CLI not found');
   });
+  await act(async () => notifyConfig?.(createDefaultConfig()));
+  expect(container.textContent).toContain('Antigravity CLI not found');
+  expect(container.textContent).not.toContain('Codex CLI not found');
   expect(container.textContent).toContain('Antigravity CLI was not found.');
   expect(container.textContent).toContain('Review Files');
 });

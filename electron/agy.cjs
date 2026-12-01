@@ -44,6 +44,7 @@ const AGY_READONLY_SETTINGS = JSON.stringify({
 const MAX_DIAGNOSTIC_CHARS = 16_384;
 
 class AgyModelUnavailableError extends Error {}
+class AgyDefaultEffortUnavailableError extends Error {}
 
 /**
  * @typedef {{
@@ -460,6 +461,13 @@ const runAgy = async (
             const diagnostic = envelopeError || stderr.trim();
             if (isAgyNotLoggedInError(stderr) || isAgyNotLoggedInError(envelopeError)) {
               reject(new Error(AGY_NOT_LOGGED_IN_MESSAGE));
+            } else if (
+              agyModel === DEFAULT_AGY_MODEL &&
+              effort &&
+              /invalid model selection/i.test(diagnostic) &&
+              isAgyEffortError(diagnostic)
+            ) {
+              reject(new AgyDefaultEffortUnavailableError(oneLine(diagnostic)));
             } else if (isAgyModelAvailabilityError(diagnostic)) {
               reject(new AgyModelUnavailableError(oneLine(diagnostic)));
             } else {
@@ -500,6 +508,13 @@ const runAgy = async (
   try {
     return await invokeAgy(model, reasoningEffort);
   } catch (error) {
+    // Headless runs and cold menus may have no catalog yet. The CLI validates
+    // the effort before inference, so retry the same default without the stale override.
+    if (error instanceof AgyDefaultEffortUnavailableError) {
+      const response = await invokeAgy(model, '');
+      await options.onModelFallback?.(model, model, '');
+      return response;
+    }
     if (model === fallbackModel || !(error instanceof AgyModelUnavailableError)) {
       throw error;
     }
