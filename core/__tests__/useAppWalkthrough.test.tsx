@@ -231,6 +231,7 @@ test('walkthrough controller routes progress, commit APIs, and sharing through c
         codeFontFamily: preferencesRef.current.codeFontFamily,
         codeFontSize: preferencesRef.current.codeFontSize,
         diffStyle: preferencesRef.current.diffStyle,
+        diffTheme: preferencesRef.current.diffTheme,
         showWhitespace: preferencesRef.current.showWhitespace,
         theme: preferencesRef.current.theme,
         wordWrap: preferencesRef.current.wordWrap,

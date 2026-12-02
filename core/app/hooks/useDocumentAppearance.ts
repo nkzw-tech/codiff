@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { CodiffPreferences } from '../../types.ts';
+import type { CodiffDiffTheme, CodiffPreferences } from '../../types.ts';
 
 export const CODE_FONT_SIZE_DEFAULT = 13;
 const CODE_FONT_SIZE_MAX = 32;
@@ -18,6 +18,7 @@ type UseDocumentAppearanceOptions = Pick<
 > & {
   cleanupCodeFontProperties?: boolean;
   clearEmptyCodeFontFamily?: boolean;
+  diffTheme?: CodiffDiffTheme;
 };
 
 export function useDocumentAppearance({
@@ -25,6 +26,7 @@ export function useDocumentAppearance({
   clearEmptyCodeFontFamily = false,
   codeFontFamily,
   codeFontSize,
+  diffTheme = 'default',
   theme,
 }: UseDocumentAppearanceOptions) {
   useEffect(() => {
@@ -35,6 +37,15 @@ export function useDocumentAppearance({
       root.setAttribute('data-theme', theme);
     }
   }, [theme]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (diffTheme === 'colorblind') {
+      root.setAttribute('data-diff-theme', 'colorblind');
+    } else {
+      root.removeAttribute('data-diff-theme');
+    }
+  }, [diffTheme]);
 
   useEffect(() => {
     const root = document.documentElement;

@@ -1,5 +1,5 @@
 import type { MarkdownAnnotationAnchor } from '@nkzw/mdx-editor';
-import type { CodiffAgentBackend, CodiffDiffStyle } from './config/types.ts';
+import type { CodiffAgentBackend, CodiffDiffStyle, CodiffDiffTheme } from './config/types.ts';
 
 export type DiffSection = {
   binary: boolean;
@@ -398,7 +398,9 @@ export type SharedWalkthroughSnapshot = {
   preferences: Pick<
     CodiffPreferences,
     'codeFontFamily' | 'codeFontSize' | 'diffStyle' | 'showWhitespace' | 'theme' | 'wordWrap'
-  >;
+  > & {
+    diffTheme?: CodiffDiffTheme;
+  };
   repository: {
     generalComments?: ReadonlyArray<PullRequestGeneralCommentThread>;
     root: string;
@@ -848,6 +850,7 @@ export type DiffImageContentResult =
       status: 'unavailable';
     };
 
+export type { CodiffDiffTheme };
 export type CodiffTheme = 'system' | 'light' | 'dark';
 
 export type CodiffPreferences = {
@@ -859,6 +862,7 @@ export type CodiffPreferences = {
   codeFontSize: number;
   copyCommentsOnClose: boolean;
   diffStyle: CodiffDiffStyle;
+  diffTheme: CodiffDiffTheme;
   editorCommand: string;
   expandUnchanged: boolean;
   lastRepositoryPath: string;
@@ -878,7 +882,13 @@ export type CodiffPreferences = {
 
 export type ReviewPreferences = Pick<
   CodiffPreferences,
-  'codeFontFamily' | 'codeFontSize' | 'diffStyle' | 'showWhitespace' | 'theme' | 'wordWrap'
+  | 'codeFontFamily'
+  | 'codeFontSize'
+  | 'diffStyle'
+  | 'diffTheme'
+  | 'showWhitespace'
+  | 'theme'
+  | 'wordWrap'
 >;
 
 export type CodiffUpdatePhase = 'available' | 'error' | 'idle' | 'installerReady' | 'updating';

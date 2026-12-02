@@ -15,6 +15,7 @@ const { getConfigDir } = require('./config-dir.cjs');
 /**
  * @typedef {import('../core/config/types.ts').CodiffConfig} CodiffConfig
  * @typedef {import('../core/config/types.ts').CodiffDiffStyle} CodiffDiffStyle
+ * @typedef {import('../core/config/types.ts').CodiffDiffTheme} CodiffDiffTheme
  * @typedef {import('../core/config/types.ts').CodiffTheme} CodiffTheme
  * @typedef {import('../core/types.ts').CodiffPreferences} CodiffPreferences
  */
@@ -151,6 +152,9 @@ const normalizeTheme = (theme) =>
 /** @param {unknown} diffStyle @returns {CodiffDiffStyle} */
 const normalizeDiffStyle = (diffStyle) =>
   diffStyle === 'split' || diffStyle === 'unified' ? diffStyle : 'split';
+
+/** @param {unknown} diffTheme @returns {CodiffDiffTheme} */
+const normalizeDiffTheme = (diffTheme) => (diffTheme === 'colorblind' ? 'colorblind' : 'default');
 
 /** @param {unknown} position @returns {'left' | 'right'} */
 const normalizeSidebarPosition = (position) => (position === 'right' ? 'right' : 'left');
@@ -307,6 +311,7 @@ const mergeConfig = (raw) => {
           ? rawSettings.copyCommentsOnClose
           : defaults.settings.copyCommentsOnClose,
       diffStyle: normalizeDiffStyle(rawSettings.diffStyle),
+      diffTheme: normalizeDiffTheme(rawSettings.diffTheme),
       editorCommand:
         typeof rawSettings.editorCommand === 'string'
           ? rawSettings.editorCommand

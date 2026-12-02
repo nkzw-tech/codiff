@@ -115,6 +115,7 @@ test('app commands register the complete command set and delegate dynamic action
     'toggle-sidebar',
     'toggle-outdated-comments',
     'toggle-diff-layout',
+    'toggle-diff-theme',
     'toggle-word-wrap',
     'increase-code-font-size',
     'decrease-code-font-size',
@@ -155,6 +156,9 @@ test('app commands register the complete command set and delegate dynamic action
   expect(command('toggle-word-wrap').description?.()).toBe('Enable Word Wrap');
   preferencesRef.current.wordWrap = true;
   expect(command('toggle-word-wrap').description?.()).toBe('Disable Word Wrap');
+  expect(command('toggle-diff-theme').description?.()).toBe('Switch to Colorblind');
+  preferencesRef.current.diffTheme = 'colorblind';
+  expect(command('toggle-diff-theme').description?.()).toBe('Switch to Default');
 });
 
 const keyboardKeymap = {

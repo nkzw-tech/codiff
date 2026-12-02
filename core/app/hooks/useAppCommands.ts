@@ -194,6 +194,19 @@ export function useAppCommands({
       }),
       registry.register({
         description: () =>
+          preferencesRef.current.diffTheme === 'colorblind'
+            ? 'Switch to Default'
+            : 'Switch to Colorblind',
+        execute: () => {
+          const nextDiffTheme =
+            preferencesRef.current.diffTheme === 'colorblind' ? 'default' : 'colorblind';
+          void window.codiff.setDiffTheme(nextDiffTheme).catch(() => {});
+        },
+        id: 'toggle-diff-theme',
+        title: 'Toggle Colorblind Diff Theme',
+      }),
+      registry.register({
+        description: () =>
           preferencesRef.current.wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap',
         execute: onToggleWordWrap,
         id: 'toggle-word-wrap',

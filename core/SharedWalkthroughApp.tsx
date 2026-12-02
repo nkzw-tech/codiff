@@ -485,6 +485,7 @@ export function ReviewSurface({
   useDocumentAppearance({
     codeFontFamily: snapshot.preferences.codeFontFamily,
     codeFontSize: snapshot.preferences.codeFontSize,
+    diffTheme: snapshot.preferences.diffTheme,
     theme: snapshot.preferences.theme,
   });
 
@@ -1107,6 +1108,7 @@ export function ReviewSurface({
   const walkthroughStatusDescription = walkthroughFailed
     ? (interactive?.walkthroughError ?? 'Fix the generation issue, then try again.')
     : null;
+  const shellDiffTheme = snapshot.preferences.diffTheme === 'colorblind' ? 'colorblind' : undefined;
   const shellTheme =
     snapshot.preferences.theme === 'system' ? undefined : snapshot.preferences.theme;
   const requestWalkthrough = () => {
@@ -1178,6 +1180,7 @@ export function ReviewSurface({
       className={`app-shell share-shell${interactive ? ' merge-request-shell' : ''}${
         sidebarCollapsed === null ? ' sidebar-auto' : sidebarCollapsed ? ' sidebar-collapsed' : ''
       }`}
+      data-diff-theme={shellDiffTheme}
       data-sidebar-position={sidebarPosition}
       data-theme={shellTheme}
       style={

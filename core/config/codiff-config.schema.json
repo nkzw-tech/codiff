@@ -64,6 +64,12 @@
           "default": "split",
           "description": "Diff layout style. 'split' shows deleted and added lines side by side; 'unified' shows them in one column."
         },
+        "diffTheme": {
+          "type": "string",
+          "enum": ["default", "colorblind"],
+          "default": "default",
+          "description": "Diff color palette. 'default' uses green for additions and red for deletions; 'colorblind' uses blue for additions and orange for deletions."
+        },
         "editorCommand": {
           "type": "string",
           "default": "",

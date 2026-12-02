@@ -9,6 +9,7 @@
     "codeFontSize": 13,
     "copyCommentsOnClose": false,
     "diffStyle": "split",
+    "diffTheme": "default",
     "editorCommand": "",
     "expandUnchanged": false,
     "lastRepositoryPath": "",

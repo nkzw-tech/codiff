@@ -142,6 +142,7 @@ const { createWalkthroughProgressReporter } = require('./walkthrough-progress.cj
 /**
  * @typedef {import('../core/config/types.ts').CodiffConfig} CodiffConfig
  * @typedef {import('../core/types.ts').CodiffLaunchOptions} CodiffLaunchOptions
+ * @typedef {import('../core/types.ts').CodiffDiffTheme} CodiffDiffTheme
  * @typedef {import('../core/types.ts').CodiffTheme} CodiffTheme
  * @typedef {import('../core/types.ts').ReviewSource} ReviewSource
  * @typedef {import('../core/types.ts').RepositoryState} RepositoryState
@@ -604,6 +605,11 @@ const updateTheme = (theme) => {
   updateConfig({ settings: { ...config.settings, theme } });
 };
 
+/** @param {CodiffDiffTheme} diffTheme */
+const updateDiffTheme = (diffTheme) => {
+  updateConfig({ settings: { ...config.settings, diffTheme } });
+};
+
 /** @param {number} size */
 const setCodeFontSize = (size) => {
   const codeFontSize = normalizeCodeFontSize(size);
@@ -1025,6 +1031,23 @@ const buildApplicationMenu = () => {
                 type: 'checkbox',
               },
               { type: 'separator' },
+              {
+                label: 'Theme',
+                submenu: [
+                  {
+                    checked: config.settings.diffTheme === 'default',
+                    click: () => updateDiffTheme('default'),
+                    label: 'Default',
+                    type: 'radio',
+                  },
+                  {
+                    checked: config.settings.diffTheme === 'colorblind',
+                    click: () => updateDiffTheme('colorblind'),
+                    label: 'Colorblind',
+                    type: 'radio',
+                  },
+                ],
+              },
               {
                 label: 'Font Size',
                 submenu: [
@@ -2314,6 +2337,10 @@ ipcMain.handle('codiff:setDiffStyle', (_event, value) => {
       diffStyle: value === 'unified' ? 'unified' : 'split',
     },
   });
+});
+
+ipcMain.handle('codiff:setDiffTheme', (_event, value) => {
+  updateDiffTheme(value === 'colorblind' ? 'colorblind' : 'default');
 });
 
 ipcMain.handle('codiff:setShowOutdated', (_event, value) => {

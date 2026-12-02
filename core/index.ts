@@ -7,6 +7,7 @@ export {
 } from './share.ts';
 export type {
   ChangedFile,
+  CodiffDiffTheme,
   CodiffFeatureFlags,
   CodiffPreferences,
   CommitMetadata,

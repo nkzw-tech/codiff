@@ -94,8 +94,11 @@ export const codeViewUnsafeCSS = `
     --diffs-line-height: var(--font-diff-line-height, 20px);
     --diffs-light-bg: var(--code-bg);
     --diffs-dark-bg: var(--code-bg);
-    --diffs-bg-selection-override: rgb(61 135 245 / 0.34);
-    --diffs-bg-selection-number-override: rgb(61 135 245 / 0.46);
+    --diffs-bg-selection-override: var(--codiff-diff-selection-bg, rgb(61 135 245 / 0.34));
+    --diffs-bg-selection-number-override: var(
+      --codiff-diff-selection-number-bg,
+      rgb(61 135 245 / 0.46)
+    );
   }
 
   [data-diff-type="split"][data-overflow="scroll"] {

@@ -111,6 +111,7 @@ const uploadWalkthrough = async ({
         codeFontFamily: config.settings.codeFontFamily,
         codeFontSize: config.settings.codeFontSize,
         diffStyle: config.settings.diffStyle,
+        diffTheme: config.settings.diffTheme,
         showWhitespace: config.settings.showWhitespace,
         theme: config.settings.theme,
         wordWrap: config.settings.wordWrap,

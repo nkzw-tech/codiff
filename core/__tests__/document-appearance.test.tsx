@@ -8,7 +8,7 @@ import {
   normalizeCodeFontSizePreference,
   useDocumentAppearance,
 } from '../app/hooks/useDocumentAppearance.ts';
-import type { CodiffTheme } from '../types.ts';
+import type { CodiffDiffTheme, CodiffTheme } from '../types.ts';
 import { renderReact } from './helpers/react.tsx';
 
 function DocumentAppearanceHarness({
@@ -16,12 +16,14 @@ function DocumentAppearanceHarness({
   clearEmptyCodeFontFamily,
   codeFontFamily,
   codeFontSize,
+  diffTheme,
   theme,
 }: {
   cleanupCodeFontProperties?: boolean;
   clearEmptyCodeFontFamily?: boolean;
   codeFontFamily: string;
   codeFontSize: number;
+  diffTheme?: CodiffDiffTheme;
   theme: CodiffTheme;
 }) {
   useDocumentAppearance({
@@ -29,6 +31,7 @@ function DocumentAppearanceHarness({
     clearEmptyCodeFontFamily,
     codeFontFamily,
     codeFontSize,
+    diffTheme,
     theme,
   });
   return null;
@@ -36,6 +39,7 @@ function DocumentAppearanceHarness({
 
 afterEach(() => {
   const root = document.documentElement;
+  root.removeAttribute('data-diff-theme');
   root.removeAttribute('data-theme');
   root.style.removeProperty('--font-diff-line-height');
   root.style.removeProperty('--font-diff-mono');
@@ -92,4 +96,31 @@ test('document appearance can preserve shared walkthrough font properties', asyn
   expect(root.style.getPropertyValue('--font-diff-mono')).toBe('existing');
   expect(root.style.getPropertyValue('--font-diff-size')).toBe('13px');
   expect(root.style.getPropertyValue('--font-diff-line-height')).toBe('20px');
+});
+
+test('document appearance toggles the colorblind diff theme attribute', async () => {
+  const root = document.documentElement;
+  {
+    await using _view = await renderReact(
+      <DocumentAppearanceHarness
+        codeFontFamily=""
+        codeFontSize={13}
+        diffTheme="colorblind"
+        theme="system"
+      />,
+    );
+
+    expect(root.getAttribute('data-diff-theme')).toBe('colorblind');
+  }
+
+  await using _defaultView = await renderReact(
+    <DocumentAppearanceHarness
+      codeFontFamily=""
+      codeFontSize={13}
+      diffTheme="default"
+      theme="system"
+    />,
+  );
+
+  expect(root.hasAttribute('data-diff-theme')).toBe(false);
 });

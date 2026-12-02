@@ -161,6 +161,7 @@ counts; when it is `false`, Codiff hides those changes from the working-tree rev
     "codeFontSize": 13,
     "copyCommentsOnClose": false,
     "diffStyle": "split",
+    "diffTheme": "default",
     "editorCommand": "",
     "lastRepositoryPath": "",
     "openAIModel": "gpt-6.1-terra",
@@ -197,6 +198,9 @@ the file sidebar.
 
 Choose `View > Diff > Split` or `View > Diff > Unified`, use Toggle Diff Layout in the command bar,
 or set `settings.diffStyle` to `split` for side-by-side diffs or `unified` for unified diffs.
+Choose `View > Diff > Theme > Colorblind`, use Toggle Colorblind Diff Theme in the command bar, or
+set `settings.diffTheme` to `colorblind` to use a blue/orange colorblind-friendly diff palette
+instead of green/red.
 Choose `View > Diff > Word Wrap`, use Toggle Word Wrap in the command bar, or set
 `settings.wordWrap` to `true` to wrap long diff lines.
 Choose `View > Diff > Expand Unchanged Lines` or set `settings.expandUnchanged` to `true` to show

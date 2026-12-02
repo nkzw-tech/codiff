@@ -18,7 +18,13 @@ import {
 
 export type OnlineCodiffPreferences = Pick<
   CodiffPreferences,
-  'codeFontFamily' | 'codeFontSize' | 'diffStyle' | 'showWhitespace' | 'theme' | 'wordWrap'
+  | 'codeFontFamily'
+  | 'codeFontSize'
+  | 'diffStyle'
+  | 'diffTheme'
+  | 'showWhitespace'
+  | 'theme'
+  | 'wordWrap'
 >;
 
 const CODE_FONT_SIZE_DEFAULT = 13;
@@ -31,6 +37,7 @@ export const defaultOnlineCodiffPreferences = {
   codeFontFamily: 'Fira Code',
   codeFontSize: CODE_FONT_SIZE_DEFAULT,
   diffStyle: 'split',
+  diffTheme: 'default',
   showWhitespace: false,
   theme: 'system',
   wordWrap: false,
@@ -87,6 +94,10 @@ const parseOnlineCodiffPreferences = (
         parsedPreferences.diffStyle === 'split' || parsedPreferences.diffStyle === 'unified'
           ? parsedPreferences.diffStyle
           : fallback.diffStyle,
+      diffTheme:
+        parsedPreferences.diffTheme === 'default' || parsedPreferences.diffTheme === 'colorblind'
+          ? parsedPreferences.diffTheme
+          : fallback.diffTheme,
       showWhitespace:
         typeof parsedPreferences.showWhitespace === 'boolean'
           ? parsedPreferences.showWhitespace
@@ -269,6 +280,21 @@ export const CodiffSettingsBar = ({
                       {theme}
                     </button>
                   ))}
+                </div>
+                <div className="codiff-web-settings-control">
+                  <span>Diff theme</span>
+                  <div className="codiff-web-settings-segmented">
+                    {(['default', 'colorblind'] as const).map((diffTheme) => (
+                      <button
+                        aria-pressed={preferences.diffTheme === diffTheme}
+                        key={diffTheme}
+                        onClick={() => setPreference('diffTheme', diffTheme)}
+                        type="button"
+                      >
+                        {diffTheme}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </fieldset>
               <fieldset className="codiff-web-settings-field">

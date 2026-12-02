@@ -1164,6 +1164,7 @@ export default function App({
     clearEmptyCodeFontFamily: true,
     codeFontFamily: preferences.codeFontFamily,
     codeFontSize: preferences.codeFontSize,
+    diffTheme: preferences.diffTheme,
     theme: preferences.theme,
   });
 
@@ -2014,6 +2015,7 @@ export default function App({
       className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${
         commandBarVisible ? ' command-bar-open' : ''
       }${isWindowFullScreen ? ' window-fullscreen' : ''}`}
+      data-diff-theme={preferences.diffTheme === 'colorblind' ? 'colorblind' : undefined}
       data-sidebar-position={preferences.sidebarPosition}
       style={
         sidebarCollapsed

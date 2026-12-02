@@ -1,4 +1,5 @@
 export type CodiffDiffStyle = 'split' | 'unified';
+export type CodiffDiffTheme = 'default' | 'colorblind';
 export type CodiffTheme = 'system' | 'light' | 'dark';
 export type CodiffAgentBackend = 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
 
@@ -12,6 +13,7 @@ export type CodiffSettings = {
   codeFontSize: number;
   copyCommentsOnClose: boolean;
   diffStyle: CodiffDiffStyle;
+  diffTheme: CodiffDiffTheme;
   editorCommand: string;
   expandUnchanged: boolean;
   lastRepositoryPath: string;

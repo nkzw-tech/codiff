@@ -117,6 +117,16 @@ test('electron config normalizes sidebar position', () => {
   ).toBe('left');
 });
 
+test('electron config normalizes diff theme', () => {
+  expect(readElectronConfig({}).settings.diffTheme).toBe('default');
+  expect(readElectronConfig({ settings: { diffTheme: 'colorblind' } }).settings.diffTheme).toBe(
+    'colorblind',
+  );
+  expect(readElectronConfig({ settings: { diffTheme: 'invalid' } }).settings.diffTheme).toBe(
+    'default',
+  );
+});
+
 test('old configurations retain automatic reasoning and custom values survive save and reload', async () => {
   expect(readElectronConfig({}).settings.openAIReasoningEffort).toBe('');
   expect(

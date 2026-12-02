@@ -4,6 +4,7 @@ export const defaultReviewPreferences: Readonly<ReviewPreferences> = Object.free
   codeFontFamily: 'Fira Code',
   codeFontSize: 13,
   diffStyle: 'split',
+  diffTheme: 'default',
   showWhitespace: false,
   theme: 'system',
   wordWrap: false,

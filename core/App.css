@@ -137,6 +137,58 @@
     color-scheme: dark;
   }
 
+  :root[data-diff-theme='colorblind'],
+  .app-shell[data-diff-theme='colorblind'],
+  .share-shell[data-diff-theme='colorblind'] {
+    --codiff-diff-selection-bg: rgb(155 102 245 / 0.3);
+    --codiff-diff-selection-number-bg: rgb(155 102 245 / 0.42);
+    --diff-addition: rgb(8 96 202);
+    --diff-deletion: rgb(184 71 0);
+    --diff-modified: rgb(122 79 214);
+    --diffs-dark-addition-color: #58a6ff;
+    --diffs-dark-deletion-color: #f0883e;
+    --diffs-fg-number-addition-override: light-dark(rgb(8 96 202), rgb(88 166 255));
+    --diffs-fg-number-deletion-override: light-dark(rgb(184 71 0), rgb(240 136 62));
+    --diffs-light-addition-color: #0969da;
+    --diffs-light-deletion-color: #c85000;
+    --trees-git-added-color-override: var(--diff-addition);
+    --trees-git-deleted-color-override: var(--diff-deletion);
+    --trees-git-modified-color-override: var(--diff-modified);
+    --trees-git-untracked-color-override: var(--diff-addition);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root[data-diff-theme='colorblind']:not([data-theme='light']),
+    .app-shell[data-diff-theme='colorblind']:not([data-theme='light']),
+    .share-shell[data-diff-theme='colorblind']:not([data-theme='light']) {
+      --codiff-diff-selection-bg: rgb(168 118 255 / 0.34);
+      --codiff-diff-selection-number-bg: rgb(168 118 255 / 0.46);
+      --diff-addition: rgb(88 166 255);
+      --diff-deletion: rgb(240 136 62);
+      --diff-modified: rgb(182 148 255);
+    }
+  }
+
+  :root[data-theme='light'][data-diff-theme='colorblind'],
+  .app-shell[data-theme='light'][data-diff-theme='colorblind'],
+  .share-shell[data-theme='light'][data-diff-theme='colorblind'] {
+    --codiff-diff-selection-bg: rgb(155 102 245 / 0.3);
+    --codiff-diff-selection-number-bg: rgb(155 102 245 / 0.42);
+    --diff-addition: rgb(8 96 202);
+    --diff-deletion: rgb(184 71 0);
+    --diff-modified: rgb(122 79 214);
+  }
+
+  :root[data-theme='dark'][data-diff-theme='colorblind'],
+  .app-shell[data-theme='dark'][data-diff-theme='colorblind'],
+  .share-shell[data-theme='dark'][data-diff-theme='colorblind'] {
+    --codiff-diff-selection-bg: rgb(168 118 255 / 0.34);
+    --codiff-diff-selection-number-bg: rgb(168 118 255 / 0.46);
+    --diff-addition: rgb(88 166 255);
+    --diff-deletion: rgb(240 136 62);
+    --diff-modified: rgb(182 148 255);
+  }
+
   *,
   *::before,
   *::after {
@@ -3667,6 +3719,14 @@ html[data-codiff-platform='darwin'] .sidebar {
 
 .codiff-section-badge.staged {
   color: rgb(143 93 24);
+}
+
+[data-diff-theme='colorblind'] .codiff-section-badge.unstaged {
+  color: var(--diff-addition);
+}
+
+[data-diff-theme='colorblind'] .codiff-section-badge.staged {
+  color: var(--diff-deletion);
 }
 
 .codiff-markdown-button,
