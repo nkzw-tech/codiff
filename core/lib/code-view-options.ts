@@ -1,5 +1,11 @@
-import { preloadHighlighter, registerCustomTheme, setCustomExtension } from '@pierre/diffs';
+import {
+  getHighlighterOptions,
+  preloadHighlighter,
+  registerCustomTheme,
+  setCustomExtension,
+} from '@pierre/diffs';
 import { getOrCreateWorkerPoolSingleton } from '@pierre/diffs/worker';
+import type { CodeTheme } from '../config/types.ts';
 import dunkelTheme from '../themes/dunkel.json' with { type: 'json' };
 import lichtTheme from '../themes/licht.json' with { type: 'json' };
 import type { DiffSection } from '../types.ts';
@@ -50,6 +56,47 @@ export const workerHighlighterOptions = {
   useTokenTransformer: true,
 };
 
+const customOptions = new Map<
+  string,
+  Omit<typeof workerHighlighterOptions, 'theme'> & { theme: string }
+>();
+
+export function getCodeHighlighterOptions(theme?: CodeTheme) {
+  if (!theme) {
+    return workerHighlighterOptions;
+  }
+  const existing = customOptions.get(theme.name);
+  if (existing) {
+    return existing;
+  }
+  registerCustomTheme(theme.name, async () => theme, 'zed');
+  const options = { ...workerHighlighterOptions, theme: theme.name };
+  customOptions.set(theme.name, options);
+  return options;
+}
+
+export type CodeHighlighterOptions = ReturnType<typeof getCodeHighlighterOptions>;
+
+export const getCodeThemeStyle = (theme?: CodeTheme) => {
+  if (!theme) {
+    return;
+  }
+  const { style } = theme;
+  const addition = style.created ?? style['terminal.ansi.green'];
+  const deletion = style.deleted ?? style['terminal.ansi.red'];
+  const modified = style.modified ?? style['terminal.ansi.blue'];
+  const selection = style.players?.[0]?.selection ?? style['element.selected'];
+  return {
+    '--codiff-code-selection': selection,
+    '--diff-addition': addition,
+    '--diff-deletion': deletion,
+    '--trees-git-added-color-override': addition,
+    '--trees-git-deleted-color-override': deletion,
+    '--trees-git-modified-color-override': modified,
+    '--trees-git-untracked-color-override': addition,
+  };
+};
+
 export const maxWorkerThreads = 3;
 
 export const getCodeViewWorkerPoolOptions = () => ({
@@ -64,25 +111,16 @@ export const getCodeViewWorkerPoolOptions = () => ({
     }),
 });
 
-export const preloadCodeView = () => {
+export const preloadCodeView = (highlighterOptions: CodeHighlighterOptions) => {
   void document.fonts.load('13px "Fira Code"').catch(() => {});
   void getOrCreateWorkerPoolSingleton({
-    highlighterOptions: workerHighlighterOptions,
+    highlighterOptions,
     poolOptions: getCodeViewWorkerPoolOptions(),
   })
     .initialize()
     .catch(() => {});
-  void preloadCodeViewHighlighter().catch(() => {});
+  void preloadHighlighter(getHighlighterOptions('text', highlighterOptions)).catch(() => {});
 };
-
-// File metadata is fetched over IPC before CodeView mounts. Use that time to
-// load the shared highlighter that small diffs will need on the main thread.
-export const preloadCodeViewHighlighter = () =>
-  preloadHighlighter({
-    langs: ['text'],
-    preferredHighlighter: workerHighlighterOptions.preferredHighlighter,
-    themes: ['Licht', 'Dunkel'],
-  });
 
 export const codeViewUnsafeCSS = `
   :host {
@@ -94,8 +132,8 @@ export const codeViewUnsafeCSS = `
     --diffs-line-height: var(--font-diff-line-height, 20px);
     --diffs-light-bg: var(--code-bg);
     --diffs-dark-bg: var(--code-bg);
-    --diffs-bg-selection-override: rgb(61 135 245 / 0.34);
-    --diffs-bg-selection-number-override: rgb(61 135 245 / 0.46);
+    --diffs-bg-selection-override: var(--codiff-code-selection, rgb(61 135 245 / 0.34));
+    --diffs-bg-selection-number-override: var(--codiff-code-selection, rgb(61 135 245 / 0.46));
   }
 
   [data-diff-type="split"][data-overflow="scroll"] {

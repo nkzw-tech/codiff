@@ -7,6 +7,7 @@
     "claudeModel": "sonnet",
     "codeFontFamily": "",
     "codeFontSize": 13,
+    "codeTheme": "",
     "copyCommentsOnClose": false,
     "diffStyle": "split",
     "editorCommand": "",

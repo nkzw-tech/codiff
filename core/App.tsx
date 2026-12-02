@@ -77,6 +77,7 @@ import type {
   SourceSession,
   WalkthroughNote,
 } from './lib/app-types.ts';
+import { getCodeHighlighterOptions, getCodeThemeStyle } from './lib/code-view-options.ts';
 import {
   getFailedSectionLoadState,
   shouldLoadDiffSectionContents,
@@ -1920,6 +1921,7 @@ export default function App({
     focusCommentId,
     focusCommentRequest,
     gitIdentity,
+    highlighterOptions: getCodeHighlighterOptions(codiffConfig.codeTheme),
     hunkNavigation,
     itemVersionByKey,
     keymap: codiffConfig.keymap,
@@ -2015,16 +2017,14 @@ export default function App({
         commandBarVisible ? ' command-bar-open' : ''
       }${isWindowFullScreen ? ' window-fullscreen' : ''}`}
       data-sidebar-position={preferences.sidebarPosition}
-      style={
-        sidebarCollapsed
+      style={{
+        ...getCodeThemeStyle(codiffConfig.codeTheme),
+        gridTemplateColumns: sidebarCollapsed
           ? undefined
-          : {
-              gridTemplateColumns:
-                preferences.sidebarPosition === 'right'
-                  ? `minmax(0, 1fr) 0 ${sidebarWidth}px`
-                  : `${sidebarWidth}px 0 minmax(0, 1fr)`,
-            }
-      }
+          : preferences.sidebarPosition === 'right'
+            ? `minmax(0, 1fr) 0 ${sidebarWidth}px`
+            : `${sidebarWidth}px 0 minmax(0, 1fr)`,
+      }}
     >
       <div aria-hidden className="window-drag-region" />
       <ReviewTopBar

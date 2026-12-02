@@ -53,6 +53,18 @@
           "default": 13,
           "description": "Font size in pixels used for diff and code rendering."
         },
+        "codeTheme": {
+          "oneOf": [
+            { "type": "string" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "light": { "type": "string" }, "dark": { "type": "string" } }
+            }
+          ],
+          "default": "",
+          "description": "Zed theme JSON file for code and diffs, or separate light and dark files. Relative paths and installed package names resolve from the config directory. An empty or omitted entry uses the bundled theme."
+        },
         "copyCommentsOnClose": {
           "type": "boolean",
           "default": false,

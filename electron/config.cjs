@@ -144,6 +144,16 @@ const stripTrailingCommas = (text) => {
  */
 const parseJsonc = (text) => JSON.parse(stripTrailingCommas(stripJsoncComments(text)));
 
+/** @param {unknown} value @returns {import('../core/config/types.ts').CodeThemeSetting} */
+const normalizeCodeThemeSetting = (value) => {
+  if (typeof value === 'string') return value.trim();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return '';
+  return {
+    ...('light' in value && typeof value.light === 'string' && { light: value.light.trim() }),
+    ...('dark' in value && typeof value.dark === 'string' && { dark: value.dark.trim() }),
+  };
+};
+
 /** @param {unknown} theme @returns {CodiffTheme} */
 const normalizeTheme = (theme) =>
   theme === 'system' || theme === 'light' || theme === 'dark' ? theme : 'system';
@@ -302,6 +312,7 @@ const mergeConfig = (raw) => {
           : defaults.settings.claudeModel,
       codeFontFamily: normalizeCodeFontFamily(rawSettings.codeFontFamily),
       codeFontSize: normalizeCodeFontSize(rawSettings.codeFontSize),
+      codeTheme: normalizeCodeThemeSetting(rawSettings.codeTheme),
       copyCommentsOnClose:
         typeof rawSettings.copyCommentsOnClose === 'boolean'
           ? rawSettings.copyCommentsOnClose
@@ -533,6 +544,7 @@ module.exports = {
   migrateFromPreferences,
   normalizeCodeFontFamily,
   normalizeCodeFontSize,
+  parseJsonc,
   readConfig,
   watchConfig,
   writeConfig,

@@ -30,7 +30,11 @@ import { defaultKeymap } from '../../config/defaults.ts';
 import { matchesShortcut } from '../../config/keymap.ts';
 import type { CodiffKeymap } from '../../config/types.ts';
 import type { CodeViewItemMetadata, ReviewAnnotationMetadata } from '../../lib/app-types.ts';
-import { DEFAULT_PADDING, workerHighlighterOptions } from '../../lib/code-view-options.ts';
+import {
+  type CodeHighlighterOptions,
+  DEFAULT_PADDING,
+  workerHighlighterOptions,
+} from '../../lib/code-view-options.ts';
 import { loadSectionContents } from '../../lib/diff.ts';
 import { getItemVersion } from '../../lib/item-version.ts';
 import { isNativeInputTarget } from '../../lib/keyboard.ts';
@@ -58,11 +62,11 @@ const loadEditor = () =>
     }));
 
 // Worker highlighting does not load the main-thread engine used by the editor.
-const prepareEditor = (fileDiff: FileDiffMetadata) => {
+const prepareEditor = (fileDiff: FileDiffMetadata, highlighterOptions: CodeHighlighterOptions) => {
   const lang = fileDiff.lang ?? getFiletypeFromFileName(fileDiff.name);
   return Promise.all([
     loadEditor(),
-    preloadHighlighter(getHighlighterOptions(lang, workerHighlighterOptions)),
+    preloadHighlighter(getHighlighterOptions(lang, highlighterOptions)),
   ]);
 };
 
@@ -114,6 +118,7 @@ const getFirstVisibleChangedLine = (root: ShadowRoot, viewport: HTMLElement) => 
 
 export function useCodeEditing({
   codeViewRef,
+  highlighterOptions = workerHighlighterOptions,
   items,
   keymap = defaultKeymap,
   onLoadSectionContents,
@@ -123,6 +128,7 @@ export function useCodeEditing({
   store: sharedStore,
 }: {
   codeViewRef: RefObject<CodeViewHandle<ReviewAnnotationMetadata, undefined> | null>;
+  highlighterOptions?: CodeHighlighterOptions;
   items: ReadonlyArray<CodeViewItem<ReviewAnnotationMetadata>>;
   keymap?: CodiffKeymap;
   onLoadSectionContents?: (file: ChangedFile, section: DiffSection) => Promise<FileDiffLoadedFiles>;
@@ -226,7 +232,7 @@ export function useCodeEditing({
     async (item: CodeViewItem<ReviewAnnotationMetadata>, metadata: CodeViewItemMetadata) => {
       if (item.type === 'diff' && onLoadSectionContents) {
         const [, loaded] = await Promise.all([
-          prepareEditor(item.fileDiff),
+          prepareEditor(item.fileDiff, highlighterOptions),
           loadEditContents(item, metadata),
         ]);
         const rendered = codeViewRef.current
@@ -243,7 +249,7 @@ export function useCodeEditing({
         }
       }
     },
-    [codeViewRef, loadEditContents, onLoadSectionContents],
+    [codeViewRef, highlighterOptions, loadEditContents, onLoadSectionContents],
   );
 
   const startEdit = useCallback(
@@ -261,7 +267,7 @@ export function useCodeEditing({
       setError(itemKey);
       try {
         const [, loaded, document] = await Promise.all([
-          prepareEditor(item.fileDiff),
+          prepareEditor(item.fileDiff, highlighterOptions),
           loadEditContents(item, metadata),
           window.codiff.getRepositoryFile(metadata.file.path),
         ]);
@@ -312,7 +318,16 @@ export function useCodeEditing({
         setBusy(itemKey, false);
       }
     },
-    [codeViewRef, loadEditContents, onLoadSectionContents, setBusy, setError, sourceKey, store],
+    [
+      codeViewRef,
+      highlighterOptions,
+      loadEditContents,
+      onLoadSectionContents,
+      setBusy,
+      setError,
+      sourceKey,
+      store,
+    ],
   );
 
   const finishEdit = useCallback(

@@ -206,6 +206,13 @@ of rendered previews.
 Choose `View > Diff > Font Size`, use the code font size commands in the command bar, or use
 <kbd>Cmd/Ctrl</kbd>+<kbd>+</kbd>, <kbd>Cmd/Ctrl</kbd>+<kbd>-</kbd>, and
 <kbd>Cmd/Ctrl</kbd>+<kbd>0</kbd> to change only diff and code rendering font size.
+Set `settings.codeTheme` to a Zed theme file such as `"themes/my-theme.json"` for all appearances,
+or to `{ "light": "themes/day.json", "dark": "themes/night.json" }`. Omitted modes use Codiff’s
+bundled [Licht](core/themes/licht.json) and [Dunkel](core/themes/dunkel.json). Paths and installed
+npm package entries (e.g. `"my-theme/themes/day.json"`) resolve from the config directory. In a
+Zed theme, `style.created` and `style.deleted` control addition and deletion colors. Save
+`codiff.jsonc` again after editing a theme file to reload its colors.
+
 Set `settings.codeFontFamily` manually to an installed CSS font family name, for example
 `"JetBrains Mono"` or `"SF Mono"`. Leave it empty to use Codiff's bundled mono stack.
 Use `Mod` for <kbd>Cmd</kbd> on macOS and <kbd>Ctrl</kbd> on other platforms. Shortcut strings can

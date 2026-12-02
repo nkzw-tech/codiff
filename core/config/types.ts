@@ -1,3 +1,8 @@
+import type { DiffsTheme } from '@pierre/diffs';
+
+export type CodeTheme = NonNullable<DiffsTheme['zed']>;
+export type CodeThemeSetting = string | { dark?: string; light?: string };
+
 export type CodiffDiffStyle = 'split' | 'unified';
 export type CodiffTheme = 'system' | 'light' | 'dark';
 export type CodiffAgentBackend = 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
@@ -10,6 +15,7 @@ export type CodiffSettings = {
   claudeModel: string;
   codeFontFamily: string;
   codeFontSize: number;
+  codeTheme: CodeThemeSetting;
   copyCommentsOnClose: boolean;
   diffStyle: CodiffDiffStyle;
   editorCommand: string;
@@ -55,6 +61,8 @@ export type CodiffKeymap = {
 };
 
 export type CodiffConfig = {
+  /** Resolved desktop theme sent to the renderer, separate from persisted settings. */
+  codeTheme?: CodeTheme;
   keymap: CodiffKeymap;
   settings: CodiffSettings;
 };

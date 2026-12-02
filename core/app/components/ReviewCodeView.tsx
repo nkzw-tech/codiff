@@ -26,6 +26,7 @@ import {
   EditProvider,
   WorkerPoolContextProvider,
 } from '@pierre/diffs/react';
+import { getOrCreateWorkerPoolSingleton } from '@pierre/diffs/worker';
 import { Copy as LucideCopy } from 'lucide-react';
 import {
   Fragment,
@@ -70,6 +71,7 @@ import type {
 import {
   codeViewItemMetrics,
   codeViewLayout,
+  type CodeHighlighterOptions,
   codeViewUnsafeCSS,
   DEFAULT_PADDING,
   DIFF_LINE_HEIGHT,
@@ -2614,6 +2616,7 @@ export function ReviewCodeView({
   focusCommentRequest,
   forceExpandedPaths,
   gitIdentity,
+  highlighterOptions: configuredHighlighterOptions,
   hunkNavigation,
   initialMarkdownPreviewSectionIds = emptyMarkdownPreviewSectionIds,
   isReadOnly = false,
@@ -2681,6 +2684,7 @@ export function ReviewCodeView({
   focusCommentRequest: number;
   forceExpandedPaths: ReadonlySet<string>;
   gitIdentity: GitIdentity | null;
+  highlighterOptions?: CodeHighlighterOptions;
   hunkNavigation: HunkNavigationRequest | null;
   initialMarkdownPreviewSectionIds?: ReadonlySet<string>;
   isReadOnly?: boolean;
@@ -2727,6 +2731,7 @@ export function ReviewCodeView({
   walkthroughNotes: ReadonlyMap<string, WalkthroughNote>;
   wordWrap: boolean;
 }) {
+  const highlighterOptions = configuredHighlighterOptions ?? workerHighlighterOptions;
   const codeViewRef = useRef<CodeViewHandle<ReviewAnnotationMetadata, undefined>>(null);
   const [codeViewElement, setCodeViewElement] = useState<HTMLDivElement | null>(null);
   const [compactHeaders, setCompactHeaders] = useState(false);
@@ -3333,6 +3338,7 @@ export function ReviewCodeView({
     highlightedCodeItems[0]?.id;
   const codeEditing = useCodeEditing({
     codeViewRef,
+    highlighterOptions,
     items: codeViewItems,
     keymap,
     onLoadSectionContents,
@@ -3906,16 +3912,13 @@ export function ReviewCodeView({
         },
         overflow: wordWrap ? 'wrap' : 'scroll',
         parseDiffOptions: getDiffParseOptions(showWhitespace),
-        preferredHighlighter: workerHighlighterOptions.preferredHighlighter,
+        preferredHighlighter: highlighterOptions.preferredHighlighter,
         stickyHeaders: true,
-        theme: {
-          dark: 'Dunkel',
-          light: 'Licht',
-        },
+        theme: highlighterOptions.theme,
         themeType: theme,
         tokenizeMaxLength: 100_000,
         unsafeCSS: codeViewUnsafeCSS,
-        useTokenTransformer: workerHighlighterOptions.useTokenTransformer,
+        useTokenTransformer: highlighterOptions.useTokenTransformer,
       }) satisfies CodeViewOptions<ReviewAnnotationMetadata, undefined>,
     [
       bottomInset,
@@ -3923,6 +3926,7 @@ export function ReviewCodeView({
       createCommentForRange,
       diffStyle,
       expandUnchanged,
+      highlighterOptions,
       isReadOnly,
       itemMetadata,
       itemMetrics,
@@ -4137,6 +4141,16 @@ export function ReviewCodeView({
   }, [itemMetadata, items, sourceKey]);
 
   const workerPoolOptions = useMemo(() => getCodeViewWorkerPoolOptions(), []);
+  useEffect(() => {
+    if (disableWorkerPool || !configuredHighlighterOptions) {
+      return;
+    }
+    const pool = getOrCreateWorkerPoolSingleton({
+      highlighterOptions,
+      poolOptions: workerPoolOptions,
+    });
+    void pool.setRenderOptions({ theme: highlighterOptions.theme }).catch(reportError);
+  }, [configuredHighlighterOptions, disableWorkerPool, highlighterOptions, workerPoolOptions]);
 
   const requestScrollTargetIntoView = useCallback(
     (
@@ -5086,7 +5100,7 @@ export function ReviewCodeView({
     codeView
   ) : (
     <WorkerPoolContextProvider
-      highlighterOptions={workerHighlighterOptions}
+      highlighterOptions={highlighterOptions}
       poolOptions={workerPoolOptions}
     >
       <CodeView

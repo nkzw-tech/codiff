@@ -28,6 +28,7 @@ const {
   submitPullRequestReview,
   validateRepositoryPath,
 } = require('./git-state.cjs');
+const { readCodeThemes } = require('./code-themes.cjs');
 const { attachExternalLinkHandling } = require('./external-links.cjs');
 const { listReviewRequests, readReviewProjects } = require('./git-state/review-requests.cjs');
 const { AGY_MODELS, DEFAULT_AGY_MODEL } = require('./agy.cjs');
@@ -183,6 +184,8 @@ const openWindows = new Set();
 const pendingCommentsClipboardController = createPendingCommentsClipboardController({ clipboard });
 /** @type {CodiffConfig} */
 let config = createDefaultConfig();
+/** @type {ReturnType<typeof readCodeThemes>} */
+let codeThemes = {};
 /** @type {Promise<void> | undefined} */
 let initialAgentDetection;
 /** @type {Map<string, ReturnType<typeof createAgyCatalog>>} */
@@ -430,6 +433,7 @@ const writePlanResult = (webContentsId, status, review) => {
 /** @param {number} webContentsId */
 const getWindowConfig = (webContentsId) => ({
   ...config,
+  codeTheme: codeThemes[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'],
   settings: { ...config.settings, agentBackend: resolveWindowAgent(webContentsId).id },
 });
 
@@ -1658,6 +1662,12 @@ if (!initialLaunchOptions || !lock) {
   const startup = app.whenReady().then(() => {
     migrateFromPreferences(app.getPath('userData'), normalizeOpenAIModel);
     config = readConfig();
+    codeThemes = readCodeThemes(config.settings.codeTheme);
+    nativeTheme.on('updated', () => {
+      if (config.settings.theme === 'system' && (codeThemes.light || codeThemes.dark)) {
+        sendConfigChanged();
+      }
+    });
     config.settings = normalizeSettings(config.settings);
     if (beginInitialAgentDetection(config)) {
       // Agent-dependent requests can wait for a login-shell lookup. Opening the diff can proceed.
@@ -1712,6 +1722,7 @@ if (!initialLaunchOptions || !lock) {
     }, 1000).unref();
 
     watchConfig((nextConfig) => {
+      codeThemes = readCodeThemes(nextConfig.settings.codeTheme);
       const previousAgent = config.settings.agentBackend;
       config = { ...nextConfig, settings: normalizeSettings(nextConfig.settings) };
       if (initialAgentDetection && previousAgent !== config.settings.agentBackend) {
