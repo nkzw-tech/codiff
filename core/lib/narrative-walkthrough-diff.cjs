@@ -288,5 +288,6 @@ module.exports = {
   isGeneratedWalkthroughFile,
   isGeneratedWalkthroughPath,
   isSyntheticWalkthroughHunk,
+  parseHunkHeader,
   sumHunkLineCounts,
 };

@@ -1986,7 +1986,7 @@ test('review comment typing stays local until a comment action commits it', asyn
     sectionId: 'src/comment.ts:unstaged',
     side: 'additions',
   } satisfies ReviewComment;
-  const onAskCodex = vi.fn();
+  const onAskAgent = vi.fn();
   const onCommentDraftChange = vi.fn();
   const onUpdateComment = vi.fn();
   const container = document.createElement('div');
@@ -2008,7 +2008,7 @@ test('review comment typing stays local until a comment action commits it', asyn
         comments={[comment]}
         diffStyle="unified"
         files={[file]}
-        onAskCodex={onAskCodex}
+        onAskAgent={onAskAgent}
         onCommentDraftChange={onCommentDraftChange}
         onUpdateComment={onUpdateComment}
       />,
@@ -2033,19 +2033,19 @@ test('review comment typing stays local until a comment action commits it', asyn
     askButton.click();
   });
   expect(onUpdateComment).toHaveBeenCalledWith('comment-1', 'Please check this.');
-  expect(onAskCodex).toHaveBeenCalledWith('comment-1');
+  expect(onAskAgent).toHaveBeenCalledWith('comment-1');
 });
 
 const renderLocalReviewComment = async ({
   body,
-  onAskCodex,
+  onAskAgent,
   onCommentDraftChange,
   onCreateComment,
   onDeleteComment,
   onUpdateComment,
 }: {
   body: string;
-  onAskCodex: () => void;
+  onAskAgent: () => void;
   onCommentDraftChange?: () => void;
   onCreateComment?: () => void;
   onDeleteComment?: () => void;
@@ -2064,7 +2064,7 @@ const renderLocalReviewComment = async ({
     <ReviewCodeViewHarness
       comments={[comment]}
       files={[file]}
-      onAskCodex={onAskCodex}
+      onAskAgent={onAskAgent}
       onCommentDraftChange={onCommentDraftChange}
       onCreateComment={onCreateComment}
       onDeleteComment={onDeleteComment}
@@ -2274,12 +2274,12 @@ test('pointer-driven comment blurs preserve each newly focused editor across rep
 
 test('local review comments are added with Mod+Enter instead of asking the agent', async () => {
   const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
-  const onAskCodex = vi.fn();
+  const onAskAgent = vi.fn();
   const onCommentDraftChange = vi.fn();
   const onUpdateComment = vi.fn();
   const { textarea, view } = await renderLocalReviewComment({
     body: '',
-    onAskCodex,
+    onAskAgent,
     onCommentDraftChange,
     onUpdateComment,
   });
@@ -2293,18 +2293,18 @@ test('local review comments are added with Mod+Enter instead of asking the agent
   await setInputValue(textarea, 'Please check this.');
   await pressCommentShortcut(textarea, false);
   expect(onUpdateComment).toHaveBeenCalledWith('comment-1', 'Please check this.');
-  expect(onAskCodex).not.toHaveBeenCalled();
+  expect(onAskAgent).not.toHaveBeenCalled();
   expect(document.activeElement).not.toBe(textarea);
   expect(onCommentDraftChange).toHaveBeenLastCalledWith(null);
 });
 
 test('local review comments ask the agent with Mod+Alt+Enter', async () => {
   const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
-  const onAskCodex = vi.fn();
+  const onAskAgent = vi.fn();
   const onUpdateComment = vi.fn();
   const { textarea, view } = await renderLocalReviewComment({
     body: '',
-    onAskCodex,
+    onAskAgent,
     onUpdateComment,
   });
 
@@ -2316,19 +2316,19 @@ test('local review comments ask the agent with Mod+Alt+Enter', async () => {
   };
   await setInputValue(textarea, 'Explain this change.');
   await pressCommentShortcut(textarea, true);
-  expect(onAskCodex).toHaveBeenCalledWith('comment-1');
+  expect(onAskAgent).toHaveBeenCalledWith('comment-1');
   expect(onUpdateComment).toHaveBeenCalledWith('comment-1', 'Explain this change.');
   expect(document.activeElement).toBe(textarea);
 });
 
 test('adding an empty local review comment with Mod+Enter discards it', async () => {
   const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
-  const onAskCodex = vi.fn();
+  const onAskAgent = vi.fn();
   const onDeleteComment = vi.fn();
   const onUpdateComment = vi.fn();
   const { textarea, view } = await renderLocalReviewComment({
     body: '',
-    onAskCodex,
+    onAskAgent,
     onDeleteComment,
     onUpdateComment,
   });
@@ -2341,74 +2341,12 @@ test('adding an empty local review comment with Mod+Enter discards it', async ()
   };
   await pressCommentShortcut(textarea, false);
   expect(onUpdateComment).not.toHaveBeenCalled();
-  expect(onAskCodex).not.toHaveBeenCalled();
+  expect(onAskAgent).not.toHaveBeenCalled();
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
   });
   expect(onDeleteComment).toHaveBeenCalledTimes(1);
   expect(onDeleteComment).toHaveBeenCalledWith('comment-1');
-});
-
-test('a Codex reply does not repeatedly invalidate the diff item layout', async () => {
-  const file = createChangedFile('src/comment.ts');
-  const comment = {
-    body: 'Please explain this change.',
-    filePath: file.path,
-    id: 'comment-1',
-    lineNumber: 1,
-    sectionId: 'src/comment.ts:unstaged',
-    side: 'additions',
-  } satisfies ReviewComment;
-  markdownEditorMock.heightByAriaLabel.set('Comment on src/comment.ts New line 1', 100);
-  markdownEditorMock.heightByAriaLabel.set('Codex reply', 320);
-  markdownEditorMock.heightReportLimit = 6;
-  await using view = await renderReact(
-    <ReviewCodeViewHarness comments={[comment]} files={[file]} />,
-  );
-
-  const renderCountBeforeReply = codeViewMock.renderCount;
-  await view.rerender(
-    <ReviewCodeViewHarness
-      comments={[
-        {
-          ...comment,
-          codexReply: {
-            body: 'This reply is tall enough to use a different markdown measurement.',
-            status: 'ready',
-          },
-        },
-      ]}
-      files={[file]}
-    />,
-  );
-  expect(view.container.querySelector('[aria-label="Codex reply"]')).not.toBeNull();
-  expect(codeViewMock.renderCount).toBe(renderCountBeforeReply + 1);
-});
-
-test('an inline reply keeps its author when the active agent changes', async () => {
-  const file = createChangedFile('src/comment.ts');
-  const comment: ReviewComment = {
-    body: 'Explain this change.',
-    codexReply: { agentId: 'codex', body: 'It reuses the parser.', status: 'ready' },
-    filePath: file.path,
-    id: 'comment-1',
-    lineNumber: 1,
-    sectionId: 'src/comment.ts:unstaged',
-    side: 'additions',
-  };
-  await using view = await renderReact(
-    <ReviewCodeViewHarness comments={[comment]} files={[file]} />,
-  );
-  await view.rerender(
-    <ReviewCodeViewHarness
-      agentId="agy"
-      agentLabel="Antigravity"
-      comments={[comment]}
-      files={[file]}
-    />,
-  );
-  expect(view.container.querySelector('.review-comment-header.codex')?.textContent).toBe('Codex');
-  expect(view.container.querySelector('[aria-label="Codex reply"]')).not.toBeNull();
 });
 
 test('failed pull request comments keep their draft and can be retried', async () => {

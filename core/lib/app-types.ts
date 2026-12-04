@@ -1,6 +1,5 @@
 import type { CodeViewHandle } from '@pierre/diffs/react';
 import type { ReactNode } from 'react';
-import type { CodiffAgentBackend } from '../config/types.ts';
 import type {
   ChangedFile,
   DiffSection,
@@ -102,12 +101,6 @@ export type ReviewComment = {
   canEdit?: boolean;
   canReplyThread?: boolean;
   canResolveThread?: boolean;
-  codexReply?: {
-    agentId?: CodiffAgentBackend;
-    body?: string;
-    error?: string;
-    status: 'error' | 'loading' | 'ready';
-  };
   filePath: string;
   id: string;
   isOutdated?: boolean;

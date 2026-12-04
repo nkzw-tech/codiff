@@ -18,6 +18,10 @@ const FALLBACK_CLAUDE_MODEL = 'haiku';
 const CLAUDE_NOT_FOUND_CODE = 'CLAUDE_NOT_FOUND';
 const CLAUDE_NOT_FOUND_MESSAGE =
   'Claude Code CLI was not found. Install Claude Code and verify `claude --version` works in Terminal. Codiff searches PATH, ~/.local/bin/claude, /opt/homebrew/bin/claude, and /usr/local/bin/claude. If Claude Code is installed somewhere else, launch Codiff with `CODIFF_CLAUDE_PATH=/absolute/path/to/claude codiff -w`.';
+/** The tools a run gets when it may look around the repository. None of them can change a file. */
+const REPOSITORY_READ_TOOLS = 'Read,Grep,Glob';
+/** Claude Code's name for the tool call that carries a `--json-schema` answer. */
+const STRUCTURED_OUTPUT_TOOL = 'StructuredOutput';
 const CLAUDE_NOT_LOGGED_IN_MESSAGE =
   'Claude Code is not logged in. Run `claude` in Terminal and complete `/login`, then try again.';
 
@@ -27,7 +31,9 @@ const CLAUDE_NOT_LOGGED_IN_MESSAGE =
  *   commandTransport?: import('./agent-command.cjs').AgentCommandTransport;
  *   model?: string;
  *   onModelFallback?: (fallbackModel: string, originalModel: string) => Promise<void> | void;
+ *   onPartialText?: (delta: string) => void;
  *   onProgress?: (phase: import('../core/types.ts').WalkthroughProgressPhase) => void;
+ *   readRepository?: boolean;
  *   timeoutMs?: number;
  * }} ClaudeOptions
  */
@@ -135,15 +141,19 @@ const getClaudeLaunchError = (error) => {
 };
 
 /**
- * Consume Claude Code `stream-json` events. Thinking and text deltas only
- * update semantic progress; no model text is forwarded outside this process.
+ * Consume Claude Code `stream-json` events. Thinking deltas only update
+ * semantic progress. Answer text also goes to `onPartialText` when a caller
+ * wants to show it while it is written.
  *
- * @param {ClaudeOptions['onProgress']} onProgress
+ * @param {Pick<ClaudeOptions, 'onPartialText' | 'onProgress'>} callbacks
  */
-const createClaudeStreamParser = (onProgress) => {
+const createClaudeStreamParser = ({ onPartialText, onProgress }) => {
   /** @type {any} */
   let resultEnvelope = null;
   let lineBuffer = '';
+  // A run that may read the repository also streams the inputs of its file
+  // tools. Only the structured-output tool's input is the answer.
+  let insideAnswerBlock = false;
 
   /** @param {unknown} input */
   const handleEvent = (input) => {
@@ -162,6 +172,8 @@ const createClaudeStreamParser = (onProgress) => {
     const streamEvent = event.event;
     if (streamEvent?.type === 'content_block_start') {
       const blockType = streamEvent.content_block?.type;
+      insideAnswerBlock =
+        blockType === 'text' || streamEvent.content_block?.name === STRUCTURED_OUTPUT_TOOL;
       if (blockType === 'thinking') {
         onProgress?.('agent-generation');
       } else if (blockType === 'text' || blockType === 'tool_use') {
@@ -172,11 +184,17 @@ const createClaudeStreamParser = (onProgress) => {
     if (streamEvent?.type !== 'content_block_delta') {
       return;
     }
-    const deltaType = streamEvent.delta?.type;
-    if (deltaType === 'thinking_delta') {
+    const delta = streamEvent.delta;
+    if (delta?.type === 'thinking_delta') {
       onProgress?.('agent-generation');
-    } else if (deltaType === 'text_delta' || deltaType === 'input_json_delta') {
+    } else if (delta?.type === 'text_delta' || delta?.type === 'input_json_delta') {
       onProgress?.('response-received');
+      // With a JSON schema the answer arrives as the input of a structured-output
+      // tool call, so its text is in `partial_json`.
+      const text = delta.type === 'text_delta' ? delta.text : delta.partial_json;
+      if (insideAnswerBlock && typeof text === 'string' && text) {
+        onPartialText?.(text);
+      }
     }
   };
 
@@ -254,7 +272,7 @@ const runClaude = async (
           options.commandTransport,
           getClaudeCommand,
         );
-        const streamProgress = Boolean(options.onProgress);
+        const streamProgress = Boolean(options.onProgress || options.onPartialText);
         const claudeArgs = [
           '-p',
           '--output-format',
@@ -270,14 +288,18 @@ const runClaude = async (
           'dontAsk',
           '--no-session-persistence',
           '--tools',
-          '',
+          // No allow rule is added for these tools on purpose. In `dontAsk` mode
+          // Claude Code then lets them read inside the repository and refuses
+          // any path outside it, so text in a diff can't steer a run into
+          // reading the reviewer's other files.
+          options.readRepository ? REPOSITORY_READ_TOOLS : '',
         ];
         const child = commandTransport.spawn(commandTransport.command, claudeArgs, {
           cwd: repoRoot,
           env: environment,
           stdio: ['pipe', 'pipe', 'pipe'],
         });
-        const streamParser = streamProgress ? createClaudeStreamParser(options.onProgress) : null;
+        const streamParser = streamProgress ? createClaudeStreamParser(options) : null;
 
         const timer = setTimeout(() => {
           if (!finished) {

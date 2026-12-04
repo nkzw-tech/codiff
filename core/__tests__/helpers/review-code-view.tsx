@@ -199,7 +199,7 @@ export function ReviewCodeViewHarness({ files, ...overrides }: ReviewCodeViewHar
       itemVersionByKey={{}}
       keymap={defaultKeymap}
       loadingSectionIds={new Set()}
-      onAskCodex={() => {}}
+      onAskAgent={() => {}}
       onCreateComment={() => {}}
       onDeleteComment={() => {}}
       onLoadSection={() => {}}

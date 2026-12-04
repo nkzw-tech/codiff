@@ -1904,8 +1904,167 @@ html[data-codiff-platform='darwin'] .sidebar {
   position: relative;
 }
 
-.app-shell > .review {
+/* The review's own content sits beside the chat pane, so layout that adapts
+   to the review's width measures this box and not the pane. */
+.review-content {
   container: desktop-review / inline-size;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.app-shell[data-sidebar-position='right'] > .review {
+  flex-direction: row-reverse;
+}
+
+.app-shell .review > .review-chat-resizer {
+  /* The sidebar's own resizer hides when the sidebar collapses. This one belongs to the chat pane. */
+  display: block;
+  flex: none;
+}
+
+.review-chat-pane {
+  background: var(--sidebar-bg);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  font-family: var(--font-mono);
+  /* Dragging can't squeeze the diff out of view. */
+  max-width: 70%;
+  min-height: 0;
+}
+
+.review-chat-header {
+  align-items: center;
+  border-bottom: 1px solid var(--sidebar-border);
+  color: var(--sidebar-text);
+  display: flex;
+  flex: none;
+  font: 12px/1 var(--font-mono);
+  justify-content: space-between;
+  padding: 8px 8px 8px 14px;
+}
+
+.review-chat-scroller {
+  display: flex;
+  flex: 1;
+  flex-direction: column-reverse;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+}
+
+.review-chat-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.review-chat-empty {
+  color: var(--muted);
+  font: 12px/1.5 var(--font-mono);
+  margin: auto 0;
+  text-align: center;
+}
+
+.review-chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.review-chat-question {
+  align-items: flex-end;
+  align-self: flex-end;
+  background: var(--hover-wash);
+  border-radius: 16px;
+  color: var(--text);
+  corner-shape: squircle;
+  display: flex;
+  flex-direction: column;
+  font: 13px/1.45 var(--font-mono);
+  gap: 4px;
+  max-width: 90%;
+  padding: 8px 12px;
+}
+
+.review-chat-question p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.review-chat-anchor {
+  background: transparent;
+  border: 0;
+  color: var(--codiff-link);
+  cursor: pointer;
+  font: 11px/1.4 var(--font-mono);
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-chat-anchor:hover {
+  text-decoration: underline;
+}
+
+/* The composer is a review comment's card: the same surface, border and corners. */
+.review-chat-composer {
+  background: var(--file-bg);
+  border: 1px solid var(--file-border);
+  border-radius: 24px;
+  corner-shape: squircle;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin: 0 10px 10px;
+  transition: border-color 160ms ease;
+}
+
+.review-chat-composer:focus-within {
+  border-color: var(--tree-selection-focus);
+}
+
+.review-chat-composer textarea {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  field-sizing: content;
+  font: 13px/1.45 var(--font-mono);
+  /* A long question scrolls inside the card, so the conversation keeps its room. */
+  max-height: 40vh;
+  min-height: 44px;
+  outline: none;
+  padding: 12px 14px 4px;
+  resize: none;
+}
+
+.review-chat-composer textarea::placeholder {
+  color: var(--muted);
+}
+
+.review-chat-composer-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 8px 8px;
+}
+
+.review-chat-retry {
+  background: transparent;
+  border: 0;
+  color: var(--codiff-link);
+  cursor: pointer;
+  display: block;
+  font: inherit;
+  margin-top: 6px;
+  padding: 0;
 }
 
 @container desktop-review (max-width: 680px) {
@@ -3982,18 +4141,6 @@ diffs-container .review-comment-thread {
   align-items: center;
 }
 
-.review-comment-avatar-codex {
-  background: transparent;
-  border-radius: 24px;
-  corner-shape: squircle;
-  display: inline-flex;
-  flex: none;
-  height: 34px;
-  object-fit: cover;
-  padding: 0;
-  width: 34px;
-}
-
 .review-comment-body {
   background: var(--file-bg);
   border: 1px solid var(--file-border);
@@ -4003,10 +4150,6 @@ diffs-container .review-comment-thread {
   min-width: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
-}
-
-.review-comment-body.codex {
-  overflow: hidden;
 }
 
 .code-quality-finding {
@@ -4300,85 +4443,55 @@ diffs-container .review-comment-thread {
   padding: 8px 10px;
 }
 
-.review-comment-codex-reply {
+/* Replies reuse the review comment's Markdown look, in the app's code font. */
+.review-chat-reply {
+  --mdx-editor-font: var(--codiff-font-mono);
+  --mdx-editor-padding: 0;
   color: var(--text);
-  font: 13px/1.5 var(--font-sans);
-  inline-size: 100%;
-  max-width: 100%;
+  font: 13px/1.45 var(--font-mono);
+  min-height: 0;
   min-width: 0;
-  overflow-wrap: break-word;
-  padding: 16px 12px 12px;
-  white-space: normal;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
-.review-comment-codex-reply.is-loading {
+.review-chat-reply .review-comment-input {
+  font-family: var(--font-mono);
+  min-height: 0;
+  padding: 0;
+}
+
+/* A link to a file reads as a reference to code, not as a web link. The address
+   is the one linkRepositoryFiles writes in review-chat-links.ts. */
+.review-chat-reply a[href^='https://file.codiff.invalid'] {
+  background: var(--inline-code-bg);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 1px 5px;
+  text-decoration: none;
+}
+
+.review-chat-reply a[href^='https://file.codiff.invalid']:hover {
+  color: var(--codiff-link);
+}
+
+/* The arrow marks a link that leaves the review: a web page, or a file that
+   is not part of the change and opens in the editor. */
+.review-chat-reply a:not([href^='https://file.codiff.invalid'])::after,
+.review-chat-reply a[href*='opens=editor']::after {
+  content: '\2197';
+  font-size: 0.85em;
+  margin-left: 2px;
+  opacity: 0.7;
+}
+
+.review-chat-reply.is-waiting {
   animation: codex-loading-pulse 1600ms ease-in-out infinite;
   color: var(--muted);
-  display: grid;
-  min-height: 76px;
-  padding: 0;
-  place-items: center;
 }
 
-.review-comment-codex-loading {
-  display: block;
-  font: 13px/1 var(--font-mono);
-  padding: 0 12px;
-  text-align: center;
-}
-
-.review-comment-codex-reply.error {
+.review-chat-reply.error {
   color: var(--danger);
-}
-
-.review-comment-codex-reply p,
-.review-comment-codex-reply ul,
-.review-comment-codex-reply pre {
-  max-width: 100%;
-  margin: 0;
-  min-width: 0;
-}
-
-.review-comment-codex-reply p,
-.review-comment-codex-reply li {
-  overflow-wrap: break-word;
-  white-space: normal;
-  word-break: break-word;
-}
-
-.review-comment-codex-reply p + p,
-.review-comment-codex-reply p + ul,
-.review-comment-codex-reply ul + p,
-.review-comment-codex-reply pre + p,
-.review-comment-codex-reply p + pre {
-  margin-top: 8px;
-}
-
-.review-comment-codex-reply ul {
-  padding-left: 18px;
-}
-
-.review-comment-codex-reply li + li {
-  margin-top: 4px;
-}
-
-.review-comment-codex-reply pre {
-  background: rgb(127 127 127 / 0.1);
-  border-radius: 24px;
-  color: var(--text);
-  corner-shape: squircle;
-  font: 12px/1.5 var(--font-mono);
-  overflow-x: auto;
-  padding: 8px;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.review-comment-codex-reply .walkthrough-inline-code {
-  overflow-wrap: break-word;
-  white-space: normal;
-  word-break: break-word;
 }
 
 /* Matches .review-top-bar-icon-button, the sidebar toggle two controls over,
@@ -4601,7 +4714,7 @@ diffs-container .review-comment-thread {
   justify-content: center;
 }
 
-.review > .empty-state {
+.review-content > .empty-state {
   flex: 1;
   min-width: 0;
   width: 100%;

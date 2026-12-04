@@ -22,8 +22,9 @@ import type {
   RepositoryHistory,
   RepositoryFileDocument,
   RepositoryState,
-  ReviewAssistantRequest,
-  ReviewAssistantResult,
+  ReviewChatReplyTextEvent,
+  ReviewChatRequest,
+  ReviewChatResult,
   ReviewProject,
   ReviewRequestListQuery,
   ReviewRequestPage,
@@ -53,7 +54,7 @@ declare global {
   interface Window {
     codiff: {
       applyUpdate: () => Promise<CodiffUpdateStatus>;
-      askReviewAssistant: (request: ReviewAssistantRequest) => Promise<ReviewAssistantResult>;
+      askReviewChat: (request: ReviewChatRequest) => Promise<ReviewChatResult>;
       completePlan: (review: PlanReview, status: PlanHandoffStatus) => Promise<void>;
       createWalkthroughCommit: (
         request: WalkthroughCommitRequest,
@@ -107,6 +108,9 @@ declare global {
       onPlanCloseRequested: (callback: () => void) => () => void;
       onRefreshRequest: (callback: () => void) => () => void;
       onRepositoryChanged: (callback: (change: { root: string }) => void) => () => void;
+      onReviewChatReplyText: (
+        callback: (replyText: ReviewChatReplyTextEvent) => void,
+      ) => () => void;
       onUpdateStatusChanged: (callback: (status: CodiffUpdateStatus) => void) => () => void;
       onWalkthroughCommitOutput: (callback: (chunk: string) => void) => () => void;
       onWalkthroughProgress: (callback: (progress: WalkthroughProgressEvent) => void) => () => void;

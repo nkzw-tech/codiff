@@ -145,7 +145,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
     currentVersion: '1.9.2',
     phase: 'idle' as const,
   })),
-  askReviewAssistant: vi.fn(async () => ({
+  askReviewChat: vi.fn(async () => ({
     agentId: 'codex' as const,
     reason: 'Unavailable in tests.',
     status: 'unavailable' as const,
@@ -271,6 +271,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
   onPlanCloseRequested: vi.fn(() => () => {}),
   onRefreshRequest: vi.fn(() => () => {}),
   onRepositoryChanged: vi.fn(() => () => {}),
+  onReviewChatReplyText: vi.fn(() => () => {}),
   onUpdateStatusChanged: vi.fn(() => () => {}),
   onWalkthroughCommitOutput: vi.fn(() => () => {}),
   onWalkthroughProgress: vi.fn(() => () => {}),
@@ -723,11 +724,11 @@ test('empty repository state fills the review pane for centered layout', async (
   });
 
   await waitFor(() => {
-    const emptyState = container.querySelector<HTMLElement>('.review > .empty-state');
+    const emptyState = container.querySelector<HTMLElement>('.review-content > .empty-state');
     expect(emptyState?.textContent).toContain('No local changes');
   });
   const css = readFileSync(resolve('core/App.css'), 'utf8');
-  const emptyStateRule = css.match(/\.review > \.empty-state \{([^}]*)\}/)?.[1];
+  const emptyStateRule = css.match(/\.review-content > \.empty-state \{([^}]*)\}/)?.[1];
   expect(emptyStateRule).toContain('flex: 1;');
   expect(emptyStateRule).toContain('min-width: 0;');
   expect(emptyStateRule).toContain('width: 100%;');

@@ -1,4 +1,5 @@
 import { ArrowSquareOutIcon as ArrowSquareOut } from '@phosphor-icons/react/ArrowSquareOut';
+import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from '@phosphor-icons/react/ClockCounterClockwise';
 import { GitPullRequestIcon as GitPullRequest } from '@phosphor-icons/react/GitPullRequest';
 import { PathIcon as Path } from '@phosphor-icons/react/Path';
@@ -23,6 +24,7 @@ import {
   UpdatePill,
   WalkthroughOutdatedBanner,
 } from './app/components/Panels.tsx';
+import { ReviewChatPane } from './app/components/ReviewChatPane.tsx';
 import {
   preloadReviewMarkdown,
   PullRequestSourceDescription,
@@ -54,6 +56,12 @@ import {
 import { useInitialWindowReveal } from './app/hooks/useInitialWindowReveal.ts';
 import { usePullRequestViewedSync } from './app/hooks/usePullRequestViewedSync.ts';
 import { useResizableSidebar } from './app/hooks/useResizableSidebar.ts';
+import {
+  getReviewChatKey,
+  useIsReviewChatReplying,
+  useReviewChatStore,
+  type ReviewChatContext,
+} from './app/hooks/useReviewChat.ts';
 import { useReviewProjects } from './app/hooks/useReviewProjects.ts';
 import { useReviewFileState } from './app/hooks/useReviewState.ts';
 import { createDefaultConfig } from './config/defaults.ts';
@@ -96,10 +104,12 @@ import {
   haveReloadedFilesChanged,
   writeReloadSelection,
 } from './lib/reload-selection.ts';
+import type { RepositoryFileLink } from './lib/review-chat-links.ts';
 import { resolveReviewCommandTarget } from './lib/review-command-target.ts';
 import {
   buildReviewCommentsMarkdown,
   getRefreshedReviewComments,
+  getReviewCommentRangeProps,
   getReviewCommentsFromState,
   getVisibleReviewComments,
 } from './lib/review-comments.ts';
@@ -178,6 +188,10 @@ const getReloadSourceForLaunch = (
     ? reloadSelection.source
     : undefined;
 };
+
+/** A design choice: wide enough for a paragraph, narrow enough to keep the diff readable. */
+/** The chat pane's starting width, wide enough for a line of prose beside the diff. A design choice. */
+const REVIEW_CHAT_DEFAULT_WIDTH = 380;
 
 export default function App({
   initialConfig,
@@ -300,7 +314,6 @@ export default function App({
   );
   const {
     activeReviewCommentDraftRef,
-    askCodex,
     createComment,
     deleteComment,
     focusCommentId,
@@ -316,7 +329,6 @@ export default function App({
     updateActiveReviewCommentDraft,
     updateComment,
   } = useAppReviewComments({
-    agentId: codiffConfig.settings.agentBackend,
     isReviewActionDisabled: isPullRequestReviewActionDisabled,
     onCommentFileChange: bumpItemVersion,
     stateRef,
@@ -373,6 +385,55 @@ export default function App({
     stateGenerationRef,
     stateRef,
   });
+  const [reviewChatOpen, setReviewChatOpen] = useState(false);
+  // The chat pane sits on the far side of the review from the sidebar, and
+  // resizes the same way the sidebar does.
+  const { resizeSidebar: resizeReviewChat, sidebarWidth: reviewChatWidth } = useResizableSidebar({
+    position: preferences.sidebarPosition === 'right' ? 'left' : 'right',
+    readWidth: () => REVIEW_CHAT_DEFAULT_WIDTH,
+  });
+  const reviewChatStore = useReviewChatStore();
+  const walkthroughStopIdOnScreen =
+    showNarrativeWalkthrough && narrativeNavigation.mode === 'stop'
+      ? narrativeNavigation.walkthroughView?.sequence[narrativeNavigation.index]?.id
+      : undefined;
+  const reviewChatContext = useMemo<ReviewChatContext | null>(
+    () =>
+      state
+        ? {
+            agentId: codiffConfig.settings.agentBackend,
+            state,
+            walkthrough: narrativeWalkthrough,
+            walkthroughStopId: walkthroughStopIdOnScreen,
+          }
+        : null,
+    [codiffConfig.settings.agentBackend, narrativeWalkthrough, state, walkthroughStopIdOnScreen],
+  );
+  const reviewChatKey = state ? getReviewChatKey(state) : null;
+  const reviewChatReplying = useIsReviewChatReplying(reviewChatStore, reviewChatKey);
+  // Asking from a note moves it into the chat: the question is for the agent,
+  // so it shouldn't stay behind as a review comment.
+  const askAboutComment = useCallback(
+    (commentId: string) => {
+      const comment = reviewCommentsRef.current.find((candidate) => candidate.id === commentId);
+      if (!comment || !reviewChatContext) {
+        return;
+      }
+
+      setReviewChatOpen(true);
+      const asked = reviewChatStore.ask(reviewChatContext, comment.body, {
+        filePath: comment.filePath,
+        ...(comment.lineNumber != null ? { lineNumber: comment.lineNumber } : {}),
+        sectionId: comment.sectionId,
+        ...(comment.side ? { side: comment.side } : {}),
+        ...getReviewCommentRangeProps(comment),
+      });
+      if (asked) {
+        deleteComment(commentId);
+      }
+    },
+    [deleteComment, reviewChatContext, reviewChatStore, reviewCommentsRef],
+  );
   const [hunkNavigation, setHunkNavigation] = useState<{
     direction: 1 | -1;
     request: number;
@@ -1367,6 +1428,45 @@ export default function App({
     [scrollPathIntoReview, setMainMode, setSelectedPath],
   );
 
+  // A file the chat points at is shown where the reader already is: at its
+  // walkthrough stop, or in the diff. A file outside the change has no place
+  // in the review, so it opens in the editor.
+  const openReviewChatFile = useCallback(
+    ({ lineNumber, path }: RepositoryFileLink) => {
+      // A file can be spread over several stops, so the stop that holds the
+      // linked line wins over the first stop that touches the file.
+      const stops = showNarrativeWalkthrough
+        ? (narrativeNavigation.walkthroughView?.sequence ?? [])
+        : [];
+      const stopWithLine = stops.findIndex((stop) =>
+        stop.hunks.some(
+          (hunk) =>
+            hunk.path === path &&
+            lineNumber != null &&
+            hunk.additionStart != null &&
+            hunk.additionEnd != null &&
+            lineNumber >= hunk.additionStart &&
+            lineNumber <= hunk.additionEnd,
+        ),
+      );
+      const stopIndex =
+        stopWithLine !== -1
+          ? stopWithLine
+          : stops.findIndex((stop) => stop.hunks.some((hunk) => hunk.path === path));
+      if (stopIndex !== -1) {
+        narrativeNavigation.goStop(stopIndex);
+      } else if (
+        !showNarrativeWalkthrough &&
+        stateRef.current?.files.some((file) => file.path === path)
+      ) {
+        activatePath(path);
+      } else {
+        void window.codiff.openFile(path, lineNumber).catch(() => {});
+      }
+    },
+    [activatePath, narrativeNavigation, showNarrativeWalkthrough],
+  );
+
   // Refresh the current review in place.
   // Unlike a window reload, this keeps all review UI state (selection, scroll,
   // search, walkthrough navigation, commit drafts, pending comments) and only
@@ -1926,7 +2026,8 @@ export default function App({
     itemVersionByKey,
     keymap: codiffConfig.keymap,
     loadingSectionIds,
-    onAskCodex: askCodex,
+    // One question runs at a time, so a note can't be asked while a reply is being written.
+    onAskAgent: reviewChatReplying ? undefined : askAboutComment,
     onCommentDraftChange: updateActiveReviewCommentDraft,
     onCreateComment: createComment,
     onDeleteComment: deleteComment,
@@ -2029,12 +2130,24 @@ export default function App({
       <div aria-hidden className="window-drag-region" />
       <ReviewTopBar
         actions={
-          <CopyCommentsButton
-            comments={isSwitchingSource ? emptyReviewComments : reviewComments}
-            files={orderedFiles}
-            reviewCommentsPrefix={preferences.reviewCommentsPrefix}
-            showWhitespace={showWhitespace}
-          />
+          <>
+            <CopyCommentsButton
+              comments={isSwitchingSource ? emptyReviewComments : reviewComments}
+              files={orderedFiles}
+              reviewCommentsPrefix={preferences.reviewCommentsPrefix}
+              showWhitespace={showWhitespace}
+            />
+            <button
+              aria-label={`${reviewChatOpen ? 'Close' : 'Open'} chat with ${agentLabel}`}
+              aria-pressed={reviewChatOpen}
+              className="review-top-bar-icon-button"
+              onClick={() => setReviewChatOpen((open) => !open)}
+              title={`Ask ${agentLabel} about this change`}
+              type="button"
+            >
+              <ChatCircle aria-hidden size={18} weight={reviewChatOpen ? 'fill' : 'bold'} />
+            </button>
+          </>
         }
         context={
           <>
@@ -2187,120 +2300,143 @@ export default function App({
       </aside>
       <div aria-hidden className="sidebar-resizer" onPointerDown={resizeSidebar} />
       <main className="review">
-        {isSwitchingSource ? (
-          <ReviewSourceLoading />
-        ) : browserReviewError && sidebarMode === 'pull-requests' ? (
-          <div className="empty-state">
-            <div className="empty-panel squircle" role="alert">
-              <strong>Could not open {getSourceLabel(browserReviewError.source)}</strong>
-              <p>
-                {browserReviewError.message.replace(
-                  /^Error invoking remote method '[^']+': Error: /,
-                  '',
-                )}
-              </p>
-              <div className="empty-panel-actions">
-                <Button
-                  onClick={() =>
-                    void selectSource(browserReviewError.source, { fromBrowser: true })
-                  }
-                  type="button"
-                >
-                  Retry
-                </Button>
-                <Button onClick={() => setBrowserReviewError(null)} type="button">
-                  Dismiss
-                </Button>
+        <div className="review-content">
+          {isSwitchingSource ? (
+            <ReviewSourceLoading />
+          ) : browserReviewError && sidebarMode === 'pull-requests' ? (
+            <div className="empty-state">
+              <div className="empty-panel squircle" role="alert">
+                <strong>Could not open {getSourceLabel(browserReviewError.source)}</strong>
+                <p>
+                  {browserReviewError.message.replace(
+                    /^Error invoking remote method '[^']+': Error: /,
+                    '',
+                  )}
+                </p>
+                <div className="empty-panel-actions">
+                  <Button
+                    onClick={() =>
+                      void selectSource(browserReviewError.source, { fromBrowser: true })
+                    }
+                    type="button"
+                  >
+                    Retry
+                  </Button>
+                  <Button onClick={() => setBrowserReviewError(null)} type="button">
+                    Dismiss
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
-        ) : showPlainCommitView ? (
-          <CommitView
-            branch={state.branch}
-            draft={narrativeNavigation}
-            model={plainCommitModel}
-            onCommit={commitWalkthrough}
-            onCommitOutput={subscribeToCommitOutput}
-            onUpdateMessage={updateWalkthroughCommitMessage}
-          />
-        ) : showNarrativeWalkthrough && narrativeWalkthrough ? (
-          <NarrativeWalkthroughView
-            files={state.files}
-            navigation={narrativeNavigation}
-            onActiveReviewTargetChange={updateActiveWalkthroughReviewTarget}
-            onCommit={commitWalkthrough}
-            onCommitOutput={subscribeToCommitOutput}
-            onShareWalkthrough={enabledShareWalkthrough}
-            onUpdateCommitMessage={updateWalkthroughCommitMessage}
-            renderDiffBlocks={renderWalkthroughDiffBlocks}
-            shareWalkthroughDisabled={walkthroughSharing}
-            showWhitespace={showWhitespace}
-            walkthrough={narrativeWalkthrough}
-          />
-        ) : showAgentUnavailablePanel ? (
-          <div className="empty-state">
-            <div className="empty-panel squircle">
-              <AgentUnavailablePanel
-                agentLabel={getAgentLabel(unavailableAgent)}
-                onRetry={() => changeSidebarMode('walkthrough')}
-                onShowFiles={() => setSidebarMode('tree')}
-                reason={walkthroughError?.reason}
-              />
-            </div>
-          </div>
-        ) : state.source.type === 'pull-request' && visibleFiles.length === 0 ? (
-          <div className="review-request-empty">
-            <PullRequestSourceDescription
-              actions={commonReviewProps.sourceDescriptionActions}
-              descriptionAssetUrls={state.descriptionAssetUrls}
-              key={state.source.url}
-              keymap={codiffConfig.keymap}
-              source={state.source}
+          ) : showPlainCommitView ? (
+            <CommitView
+              branch={state.branch}
+              draft={narrativeNavigation}
+              model={plainCommitModel}
+              onCommit={commitWalkthrough}
+              onCommitOutput={subscribeToCommitOutput}
+              onUpdateMessage={updateWalkthroughCommitMessage}
             />
-            <p>
-              {state.files.length === 0
-                ? getEmptySourceTitle(state.source)
-                : hasDiffSearchQuery
-                  ? 'No matches in diffs'
-                  : fileSearchQuery
-                    ? 'No matching files'
-                    : 'Whitespace-only changes hidden'}
-            </p>
-          </div>
-        ) : state.files.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-panel squircle">
-              <strong>{getEmptySourceTitle(state.source)}</strong>
-              {emptySourceDetail.kind === 'code' ? (
-                <code className="walkthrough-inline-code" title={emptySourceDetail.title}>
-                  {emptySourceDetail.text}
-                </code>
-              ) : (
-                <span>{emptySourceDetail.text}</span>
-              )}
+          ) : showNarrativeWalkthrough && narrativeWalkthrough ? (
+            <NarrativeWalkthroughView
+              files={state.files}
+              navigation={narrativeNavigation}
+              onActiveReviewTargetChange={updateActiveWalkthroughReviewTarget}
+              onCommit={commitWalkthrough}
+              onCommitOutput={subscribeToCommitOutput}
+              onShareWalkthrough={enabledShareWalkthrough}
+              onUpdateCommitMessage={updateWalkthroughCommitMessage}
+              renderDiffBlocks={renderWalkthroughDiffBlocks}
+              shareWalkthroughDisabled={walkthroughSharing}
+              showWhitespace={showWhitespace}
+              walkthrough={narrativeWalkthrough}
+            />
+          ) : showAgentUnavailablePanel ? (
+            <div className="empty-state">
+              <div className="empty-panel squircle">
+                <AgentUnavailablePanel
+                  agentLabel={getAgentLabel(unavailableAgent)}
+                  onRetry={() => changeSidebarMode('walkthrough')}
+                  onShowFiles={() => setSidebarMode('tree')}
+                  reason={walkthroughError?.reason}
+                />
+              </div>
             </div>
-          </div>
-        ) : visibleFiles.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-panel squircle">
-              <strong>{hasDiffSearchQuery ? 'No matches in diffs' : 'No matching files'}</strong>
-              <span>
-                {diffSearchQuery ||
-                  fileSearchQuery ||
-                  (showWhitespace ? state.root : 'Whitespace-only changes hidden')}
-              </span>
+          ) : state.source.type === 'pull-request' && visibleFiles.length === 0 ? (
+            <div className="review-request-empty">
+              <PullRequestSourceDescription
+                actions={commonReviewProps.sourceDescriptionActions}
+                descriptionAssetUrls={state.descriptionAssetUrls}
+                key={state.source.url}
+                keymap={codiffConfig.keymap}
+                source={state.source}
+              />
+              <p>
+                {state.files.length === 0
+                  ? getEmptySourceTitle(state.source)
+                  : hasDiffSearchQuery
+                    ? 'No matches in diffs'
+                    : fileSearchQuery
+                      ? 'No matching files'
+                      : 'Whitespace-only changes hidden'}
+              </p>
             </div>
-          </div>
-        ) : (
-          <ReviewCodeView
-            {...commonReviewProps}
-            files={visibleFiles}
-            forceExpandedPaths={diffSearchMatchPathSet}
-            scrollTarget={scrollTarget}
-            selectedPath={visibleSelectedPath}
-            walkthroughNotes={emptyWalkthroughNotes}
+          ) : state.files.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-panel squircle">
+                <strong>{getEmptySourceTitle(state.source)}</strong>
+                {emptySourceDetail.kind === 'code' ? (
+                  <code className="walkthrough-inline-code" title={emptySourceDetail.title}>
+                    {emptySourceDetail.text}
+                  </code>
+                ) : (
+                  <span>{emptySourceDetail.text}</span>
+                )}
+              </div>
+            </div>
+          ) : visibleFiles.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-panel squircle">
+                <strong>{hasDiffSearchQuery ? 'No matches in diffs' : 'No matching files'}</strong>
+                <span>
+                  {diffSearchQuery ||
+                    fileSearchQuery ||
+                    (showWhitespace ? state.root : 'Whitespace-only changes hidden')}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <ReviewCodeView
+              {...commonReviewProps}
+              files={visibleFiles}
+              forceExpandedPaths={diffSearchMatchPathSet}
+              scrollTarget={scrollTarget}
+              selectedPath={visibleSelectedPath}
+              walkthroughNotes={emptyWalkthroughNotes}
+            />
+          )}
+        </div>
+        {reviewChatOpen && reviewChatContext && reviewChatKey ? (
+          <div
+            aria-hidden
+            className="sidebar-resizer review-chat-resizer"
+            onPointerDown={resizeReviewChat}
           />
-        )}
+        ) : null}
+        {reviewChatOpen && reviewChatContext && reviewChatKey ? (
+          <ReviewChatPane
+            agentLabel={agentLabel}
+            context={reviewChatContext}
+            isReplying={reviewChatReplying}
+            // A half-typed question belongs to the review it was typed in.
+            key={reviewChatKey}
+            onClose={() => setReviewChatOpen(false)}
+            onOpenFile={openReviewChatFile}
+            reviewKey={reviewChatKey}
+            store={reviewChatStore}
+            width={reviewChatWidth}
+          />
+        ) : null}
       </main>
     </div>
   );

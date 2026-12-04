@@ -34,12 +34,14 @@ const { readPiSessionContext } = require('./pi-session-context.cjs');
  *   onModelFallback?: (fallbackModel: string, originalModel: string, fallbackEffort?: string) => Promise<void> | void;
  *   onPartialText?: (delta: string) => void;
  *   onProgress?: (phase: import('../core/types.ts').WalkthroughProgressPhase) => void;
+ *   readRepository?: boolean;
  *   reasoningEffort?: string;
  *   timeoutMs?: number;
  * }} AgentOptions
  * @typedef {{
  *   id: AgentBackendId;
  *   agyExecutablePath?: string;
+ *   canReadRepository: boolean;
  *   label: string;
  *   cliName: string;
  *   cliPathEnvVar: string;
@@ -90,6 +92,8 @@ const canResolveCommand = (getCommand, isNotFoundError) => {
 /** @returns {Agent} */
 const createCodexAgent = () => ({
   id: 'codex',
+  // The read-only sandbox already lets Codex read files.
+  canReadRepository: true,
   label: 'Codex',
   cliName: 'codex',
   cliPathEnvVar: 'CODIFF_CODEX_PATH',
@@ -111,6 +115,7 @@ const createCodexAgent = () => ({
 /** @returns {Agent} */
 const createClaudeAgent = () => ({
   id: 'claude',
+  canReadRepository: true,
   label: 'Claude Code',
   cliName: 'claude',
   cliPathEnvVar: 'CODIFF_CLAUDE_PATH',
@@ -131,6 +136,7 @@ const createClaudeAgent = () => ({
 /** @returns {Agent} */
 const createOpenCodeAgent = () => ({
   id: 'opencode',
+  canReadRepository: true,
   label: 'OpenCode',
   cliName: 'opencode',
   cliPathEnvVar: 'CODIFF_OPENCODE_PATH',
@@ -152,6 +158,8 @@ const createOpenCodeAgent = () => ({
 /** @returns {Agent} */
 const createPiAgent = () => ({
   id: 'pi',
+  // Pi always runs with its read tools.
+  canReadRepository: true,
   label: 'Pi',
   cliName: 'pi',
   cliPathEnvVar: 'CODIFF_PI_PATH',
@@ -173,6 +181,8 @@ const createPiAgent = () => ({
 const createAgyAgent = (agyExecutablePath) => ({
   agyExecutablePath,
   id: 'agy',
+  // Antigravity runs with every file tool denied.
+  canReadRepository: false,
   label: 'Antigravity',
   cliName: 'agy',
   cliPathEnvVar: 'CODIFF_AGY_PATH',

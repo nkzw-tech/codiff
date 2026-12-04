@@ -54,7 +54,6 @@ import opencodeIconUrl from '../../assets/opencode.svg';
 import piIconUrl from '../../assets/pi.svg';
 import { getShortcutLabel, matchesShortcut } from '../../config/keymap.ts';
 import type { CodiffAgentBackend, CodiffDiffStyle, CodiffKeymap } from '../../config/types.ts';
-import { getAgentLabel } from '../../lib/app-constants.ts';
 import type {
   CodeViewInstance,
   CodeViewItemMetadata,
@@ -450,17 +449,6 @@ function IdentityReviewAvatar({ identity }: { identity: GitIdentity | null }) {
   );
 }
 
-function AgentAvatar({ agentId }: { agentId: CodiffAgentBackend }) {
-  return (
-    <img
-      alt=""
-      className="review-comment-avatar-codex"
-      draggable={false}
-      src={agentIconUrl(agentId)}
-    />
-  );
-}
-
 const agentIconUrl = (agentId: CodiffAgentBackend) => {
   return agentId === 'agy'
     ? agyIconUrl
@@ -473,8 +461,8 @@ const agentIconUrl = (agentId: CodiffAgentBackend) => {
           : codexIconUrl;
 };
 
-const canAskCodexForComment = (comment: ReviewComment) =>
-  !comment.isReadOnly && comment.body.trim().length > 0 && comment.codexReply?.status !== 'loading';
+const canAskAgentForComment = (comment: ReviewComment) =>
+  !comment.isReadOnly && comment.body.trim().length > 0;
 
 const canSubmitComment = (comment: ReviewComment) =>
   !comment.isReadOnly &&
@@ -1382,7 +1370,7 @@ function ReviewCommentEditor({
   focusEditorRef,
   identity,
   keymap,
-  onAskCodex,
+  onAskAgent,
   onCommentBlur,
   onCommentDraftChange,
   onCommentFocus,
@@ -1400,7 +1388,7 @@ function ReviewCommentEditor({
   focusEditorRef: (node: MarkdownEditorHandle | null) => void;
   identity: GitIdentity | null;
   keymap: CodiffKeymap;
-  onAskCodex?: (commentId: string) => void;
+  onAskAgent?: (commentId: string) => void;
   onCommentBlur: (comment: ReviewComment, body: string, flushDraft: () => void) => void;
   onCommentDraftChange?: (comment: Pick<ReviewComment, 'body' | 'id'> | null) => void;
   onCommentFocus: (comment: ReviewComment) => void;
@@ -1410,8 +1398,6 @@ function ReviewCommentEditor({
   onUpdateComment: (commentId: string, body: string) => void;
   supportsReviewCommentActions: boolean;
 }) {
-  const replyAgentId = comment.codexReply?.agentId ?? agentId;
-  const replyAgentLabel = getAgentLabel(replyAgentId);
   const [editState, setEditState] = useState(() => ({
     commentId: comment.id,
     draft: comment.body,
@@ -1465,7 +1451,7 @@ function ReviewCommentEditor({
     editEditorReadyState.commentId === comment.id && editEditorReadyState.ready;
 
   const draftComment = withCommentBody(comment, draft);
-  const canAskCodex = onAskCodex != null && canAskCodexForComment(draftComment);
+  const canAskAgent = onAskAgent != null && canAskAgentForComment(draftComment);
   const commentCanSubmit = canSubmitComment(draftComment);
   const canEditExistingComment =
     supportsReviewCommentActions && comment.isReadOnly && comment.canEdit === true;
@@ -1538,12 +1524,12 @@ function ReviewCommentEditor({
     [comment.body, comment.id, onCommentDraftChange],
   );
 
-  const handleAskCodex = useCallback(() => {
+  const handleAskAgent = useCallback(() => {
     const flushed = flushDraft();
-    if (onAskCodex && canAskCodexForComment(flushed)) {
-      onAskCodex(comment.id);
+    if (onAskAgent && canAskAgentForComment(flushed)) {
+      onAskAgent(comment.id);
     }
-  }, [comment.id, flushDraft, onAskCodex]);
+  }, [comment.id, flushDraft, onAskAgent]);
 
   const handleSubmitComment = useCallback(() => {
     const flushed = flushDraft();
@@ -1679,10 +1665,10 @@ function ReviewCommentEditor({
       }
 
       if (matchesShortcut(event, keymap, 'askAgent')) {
-        if (canAskCodex) {
+        if (canAskAgent) {
           event.preventDefault();
           event.stopPropagation();
-          handleAskCodex();
+          handleAskAgent();
         }
         return;
       }
@@ -1703,13 +1689,13 @@ function ReviewCommentEditor({
       }
     },
     [
-      canAskCodex,
+      canAskAgent,
       commentCanSubmit,
       comment.id,
       comment.isReadOnly,
       draft,
       handleAddComment,
-      handleAskCodex,
+      handleAskAgent,
       handleSubmitComment,
       keymap,
       onDeleteComment,
@@ -1777,13 +1763,13 @@ function ReviewCommentEditor({
                 <X aria-hidden className="review-comment-delete-icon" size={14} weight="bold" />
               </button>
             ) : null}
-            {!comment.isReadOnly && onAskCodex ? (
+            {!comment.isReadOnly && onAskAgent ? (
               <button
                 className="review-comment-action"
-                disabled={!canAskCodex}
-                onClick={handleAskCodex}
+                disabled={!canAskAgent}
+                onClick={handleAskAgent}
                 title={
-                  canAskCodex
+                  canAskAgent
                     ? `Ask ${agentLabel} (${getShortcutLabel(keymap, 'askAgent')})`
                     : `Write a note before asking ${agentLabel}`
                 }
@@ -1917,33 +1903,6 @@ function ReviewCommentEditor({
           ) : null}
         </div>
       </div>
-      {comment.codexReply ? (
-        <div className="review-comment codex">
-          <AgentAvatar agentId={replyAgentId} />
-          <div className="review-comment-body codex">
-            <div className="review-comment-header codex">
-              <strong>{replyAgentLabel}</strong>
-            </div>
-            <div
-              className={`review-comment-codex-reply${
-                comment.codexReply.status === 'loading' ? ' is-loading' : ''
-              }${comment.codexReply.status === 'error' ? ' error' : ''}`}
-            >
-              {comment.codexReply.status === 'loading' ? (
-                <span className="review-comment-codex-loading">Waiting for {replyAgentLabel}…</span>
-              ) : (
-                <ReadOnlyMarkdown
-                  ariaLabel={`${replyAgentLabel} reply`}
-                  className="review-comment-codex-reply-markdown"
-                  density="compact"
-                  value={comment.codexReply.body ?? comment.codexReply.error ?? ''}
-                  variant="embedded"
-                />
-              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
     </Fragment>
   );
 }
@@ -1985,7 +1944,7 @@ function ReviewCommentThreadGroup({
   focusEditorRef,
   identity,
   keymap,
-  onAskCodex,
+  onAskAgent,
   onCommentBlur,
   onCommentDraftChange,
   onCommentFocus,
@@ -2005,7 +1964,7 @@ function ReviewCommentThreadGroup({
   focusEditorRef: (node: MarkdownEditorHandle | null) => void;
   identity: GitIdentity | null;
   keymap: CodiffKeymap;
-  onAskCodex?: (commentId: string) => void;
+  onAskAgent?: (commentId: string) => void;
   onCommentBlur: (comment: ReviewComment, body: string, flushDraft: () => void) => void;
   onCommentDraftChange?: (comment: Pick<ReviewComment, 'body' | 'id'> | null) => void;
   onCommentFocus: (comment: ReviewComment) => void;
@@ -2093,7 +2052,7 @@ function ReviewCommentThreadGroup({
             identity={identity}
             key={comment.id}
             keymap={keymap}
-            onAskCodex={onAskCodex}
+            onAskAgent={onAskAgent}
             onCommentBlur={onCommentBlur}
             onCommentDraftChange={onCommentDraftChange}
             onCommentFocus={onCommentFocus}
@@ -2156,7 +2115,7 @@ function ReviewAnnotation({
   focusCommentRequest,
   identity,
   keymap,
-  onAskCodex,
+  onAskAgent,
   onCommentBlur,
   onCommentDraftChange,
   onCommentFocus,
@@ -2177,7 +2136,7 @@ function ReviewAnnotation({
   focusCommentRequest: number;
   identity: GitIdentity | null;
   keymap: CodiffKeymap;
-  onAskCodex?: (commentId: string) => void;
+  onAskAgent?: (commentId: string) => void;
   onCommentBlur: (comment: ReviewComment, body: string, flushDraft: () => void) => void;
   onCommentDraftChange?: (comment: Pick<ReviewComment, 'body' | 'id'> | null) => void;
   onCommentFocus: (comment: ReviewComment) => void;
@@ -2244,7 +2203,7 @@ function ReviewAnnotation({
           identity={identity}
           key={group.key}
           keymap={keymap}
-          onAskCodex={onAskCodex}
+          onAskAgent={onAskAgent}
           onCommentBlur={onCommentBlur}
           onCommentDraftChange={onCommentDraftChange}
           onCommentFocus={onCommentFocus}
@@ -2624,7 +2583,7 @@ export function ReviewCodeView({
   keymap,
   loadingSectionIds,
   onActiveBlockChange,
-  onAskCodex,
+  onAskAgent,
   onCommentDraftChange,
   onCreateComment,
   onDeleteComment,
@@ -2692,7 +2651,7 @@ export function ReviewCodeView({
   keymap: CodiffKeymap;
   loadingSectionIds: ReadonlySet<string>;
   onActiveBlockChange?: (blockId: string) => void;
-  onAskCodex?: (commentId: string) => void;
+  onAskAgent?: (commentId: string) => void;
   onCommentDraftChange?: (comment: Pick<ReviewComment, 'body' | 'id'> | null) => void;
   onCreateComment: (comment: Omit<ReviewComment, 'body' | 'id'>) => void;
   onDeleteComment: (commentId: string) => void;
@@ -4992,7 +4951,7 @@ export function ReviewCodeView({
           focusCommentRequest={focusCommentRequest}
           identity={gitIdentity}
           keymap={keymap}
-          onAskCodex={onAskCodex}
+          onAskAgent={onAskAgent}
           onCommentBlur={blurComment}
           onCommentDraftChange={onCommentDraftChange}
           onCommentFocus={focusComment}
@@ -5022,7 +4981,7 @@ export function ReviewCodeView({
       markdownPreviewHeights,
       markImagePreviewLayoutReady,
       markCommentLayoutChanged,
-      onAskCodex,
+      onAskAgent,
       onCommentDraftChange,
       onLoadImageContent,
       onResolveThread,
