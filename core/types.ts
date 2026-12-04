@@ -740,29 +740,51 @@ export type WalkthroughCommitMessageResult =
       status: 'unavailable';
     };
 
-export type ReviewAssistantRequest = {
-  comment: {
-    anchor?: 'file' | 'line';
-    body: string;
-    filePath: string;
-    lineNumber?: number;
-    sectionId: string;
-    side?: 'additions' | 'deletions';
-    startLineNumber?: number;
-    startSide?: 'additions' | 'deletions';
-  };
-  source?: ReviewSource;
-  walkthroughNote?: {
-    action: 'review' | 'scan' | 'skim';
-    context: string;
-    groupReason: string;
-    groupTitle: string;
-    impact: 'wide' | 'contained' | 'mechanical';
-    reason: string;
-  };
+/** The code a chat question points at: a line, a range of lines, or a whole file. */
+export type ReviewChatAnchor = {
+  anchor?: 'file' | 'line';
+  filePath: string;
+  lineNumber?: number;
+  sectionId: string;
+  side?: 'additions' | 'deletions';
+  startLineNumber?: number;
+  startSide?: 'additions' | 'deletions';
 };
 
-export type ReviewAssistantResult =
+/** One finished question and answer, sent back to the agent as earlier conversation. */
+export type ReviewChatExchange = {
+  anchor?: ReviewChatAnchor;
+  question: string;
+  reply: string;
+};
+
+/**
+ * One turn of the review chat.
+ *
+ * Agent runs keep no memory, so each request carries everything the agent needs:
+ * the question, the code it points at, the earlier exchanges, and the walkthrough
+ * the reviewer is reading.
+ */
+export type ReviewChatRequest = {
+  /** Left out when the question was typed in the chat box without pointing at code. */
+  anchor?: ReviewChatAnchor;
+  history: ReadonlyArray<ReviewChatExchange>;
+  question: string;
+  source?: ReviewSource;
+  /** Matches streamed reply text to the turn it belongs to. */
+  turnId: string;
+  walkthrough?: NarrativeWalkthrough;
+  /** The walkthrough stop on screen when the question was asked. */
+  walkthroughStopId?: string;
+};
+
+/** The reply written so far for one turn, sent each time more of it arrives. */
+export type ReviewChatReplyTextEvent = {
+  text: string;
+  turnId: string;
+};
+
+export type ReviewChatResult =
   | {
       agentId: CodiffAgentBackend;
       reply: string;

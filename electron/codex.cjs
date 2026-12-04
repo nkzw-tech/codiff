@@ -40,6 +40,7 @@ const CODEX_NOT_FOUND_MESSAGE =
  *     };
  *   }) => void;
  *   onModelFallback?: (fallbackModel: string, originalModel: string) => Promise<void> | void;
+ *   onPartialText?: (delta: string) => void;
  *   onProgress?: (phase: import('../core/types.ts').WalkthroughProgressPhase) => void;
  *   reasoningEffort?: string;
  *   timeoutMs?: number;
@@ -632,6 +633,7 @@ const runCodex = async (
           options.onProgress?.('response-received');
           if (typeof params?.delta === 'string') {
             streamedMessage += params.delta;
+            options.onPartialText?.(params.delta);
           }
           return;
         }
@@ -787,7 +789,8 @@ const runCodex = async (
 
   /** @param {string} codexModel */
   const invokeCodex = async (codexModel) => {
-    if (!options.onProgress) {
+    // Only the app server reports progress and text as they happen.
+    if (!options.onProgress && !options.onPartialText) {
       return invokeCodexExec(codexModel);
     }
     try {

@@ -42,7 +42,7 @@ if (document.documentElement) {
 /** @type {Window['codiff']} */
 const codiff = {
   applyUpdate: () => ipcRenderer.invoke('codiff:applyUpdate'),
-  askReviewAssistant: (request) => ipcRenderer.invoke('codiff:askReviewAssistant', request),
+  askReviewChat: (request) => ipcRenderer.invoke('codiff:askReviewChat', request),
   dismissUpdate: () => ipcRenderer.invoke('codiff:dismissUpdate'),
   createWalkthroughCommit: (request) =>
     ipcRenderer.invoke('codiff:createWalkthroughCommit', request),
@@ -167,6 +167,12 @@ const codiff = {
     const listener = (_event, progress) => callback(progress);
     ipcRenderer.on('codiff:walkthroughProgress', listener);
     return () => ipcRenderer.removeListener('codiff:walkthroughProgress', listener);
+  },
+  onReviewChatReplyText: (callback) => {
+    /** @param {Electron.IpcRendererEvent} _event @param {import('../core/types.ts').ReviewChatReplyTextEvent} replyText */
+    const listener = (_event, replyText) => callback(replyText);
+    ipcRenderer.on('codiff:reviewChatReplyText', listener);
+    return () => ipcRenderer.removeListener('codiff:reviewChatReplyText', listener);
   },
   onRefreshRequest: (callback) => {
     const listener = () => callback();

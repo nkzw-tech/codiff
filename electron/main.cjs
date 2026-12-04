@@ -73,7 +73,7 @@ const {
   watchConfig,
   writeConfig,
 } = require('./config.cjs');
-const { readReviewAssistantReply } = require('./review-assist.cjs');
+const { readReviewChatReply } = require('./review-chat.cjs');
 const { releasePageUrl } = require('./update-check.cjs');
 const { createUpdater, resolveUpdateStrategy } = require('./updater.cjs');
 const { parseReviewUrl, resolveReviewUrl } = require('./review-source.cjs');
@@ -2203,7 +2203,7 @@ ipcMain.handle('codiff:getFeatureFlags', async (event) => {
   };
 });
 
-ipcMain.handle('codiff:askReviewAssistant', async (event, request) => {
+ipcMain.handle('codiff:askReviewChat', async (event, request) => {
   const agent = await resolveRequestAgent(event.sender.id);
   const agentOptions = getAgentOptions(agent);
   const handoffKeys = windowHandoffKeys.get(event.sender.id);
@@ -2214,12 +2214,19 @@ ipcMain.handle('codiff:askReviewAssistant', async (event, request) => {
     request?.source || launchOptions?.source,
   );
   const sessionOptions = await getReviewHandoffOptions(agent, launchOptions, handoffKeys, state);
-  const result = await readReviewAssistantReply(
+  const result = await readReviewChatReply(
     state,
     request,
     agent,
     agentOptions,
     sessionOptions,
+    (text) => {
+      if (!event.sender.isDestroyed()) {
+        /** @type {import('../core/types.ts').ReviewChatReplyTextEvent} */
+        const replyText = { text, turnId: request.turnId };
+        event.sender.send('codiff:reviewChatReplyText', replyText);
+      }
+    },
   );
   return { ...result, agentId: agent.id };
 });

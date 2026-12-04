@@ -4,7 +4,8 @@ import { clampSidebarWidth } from '../../lib/sidebar-width.ts';
 type UseResizableSidebarOptions = {
   collapseThreshold?: number;
   onCollapse?: () => void;
-  onWidthCommit: (width: number) => void;
+  /** Saves the width once a drag ends. A pane that doesn't remember its width leaves this out. */
+  onWidthCommit?: (width: number) => void;
   position: 'left' | 'right';
   readWidth: () => number;
 };
@@ -65,7 +66,7 @@ export function useResizableSidebar({
         cleanup();
         if (!collapsed) {
           setSidebarWidth((width) => {
-            onWidthCommit(width);
+            onWidthCommit?.(width);
             return width;
           });
         }
