@@ -20,6 +20,8 @@ pub const CARD_BAR: &str = "  ┃ ";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Draft {
     pub id: u64,
+    pub posting: bool,
+    pub head_sha: Option<String>,
     pub path: String,
     pub line: u32,
     pub old_side: bool,
@@ -102,8 +104,6 @@ pub struct Cards<'a> {
     pub agent: &'a str,
     pub composing: Option<(&'a Purpose, &'a str)>,
     pub author: &'a str,
-    /// Whether the review is a pull request's, whose drafts are on their way to GitHub.
-    pub pull_request: bool,
 }
 
 /// A review thread: its first comment and the replies to it, by index.
@@ -167,7 +167,7 @@ pub fn card(cards: &Cards, reference: CommentRef, width: usize) -> Vec<(String, 
             .drafts
             .get(id)
             .map(|draft| {
-                let state = if cards.pull_request { "sending" } else { "draft" };
+                let state = if draft.posting { "sending" } else { "draft" };
                 said(&format!("{} · {state}", cards.author), &draft.body).collect()
             })
             .unwrap_or_default(),
@@ -458,7 +458,13 @@ pub fn attach(rows: &mut Rows, files: &[ChangedFile], code: &Code, cards: &Cards
         ));
     }
     let composing = match cards.composing {
-        Some((Purpose::Ask(target) | Purpose::NewDraft(target), _)) => Some(target),
+        Some((
+            Purpose::Ask(target)
+            | Purpose::NewDraft(target)
+            | Purpose::PostComment(target)
+            | Purpose::EditDraft(target, _),
+            _,
+        )) => Some(target),
         _ => None,
     };
     if let Some(target) = composing
@@ -641,7 +647,6 @@ mod tests {
             agent: "codex",
             composing: None,
             author: "",
-            pull_request: true,
         };
         let card: Vec<String> =
             card(&cards, CommentRef::Thread(0), 80).into_iter().map(|(line, _)| line).collect();

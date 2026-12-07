@@ -1529,7 +1529,7 @@ fn a_pull_requests_comment_goes_to_github_on_enter_and_comes_back_when_refused()
         )
         .unwrap();
     move_to(&mut app, hello);
-    press(&mut app, KeyCode::Char('c'));
+    press(&mut app, KeyCode::Char('C'));
     assert_eq!(app.composer.as_ref().unwrap().title, "Comment on src/main.rs:2");
     for character in "Why louder?".chars() {
         press(&mut app, KeyCode::Char(character));
@@ -1544,7 +1544,7 @@ fn a_pull_requests_comment_goes_to_github_on_enter_and_comes_back_when_refused()
     let send = app.send.pop_front().unwrap();
     let went = app.drafts.get(1).unwrap().clone();
     move_to(&mut app, hello);
-    press(&mut app, KeyCode::Char('c'));
+    press(&mut app, KeyCode::Char('C'));
     press(&mut app, KeyCode::Char('x'));
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.send, [super::app::Send::Comment(2)]);
@@ -1575,7 +1575,7 @@ fn a_refused_comment_waits_for_the_one_being_written() {
     render(&mut app, 110, 40);
     let comment = |app: &mut App, text: &str| {
         move_on_text(app, "hello");
-        press(app, KeyCode::Char('c'));
+        press(app, KeyCode::Char('C'));
         for character in text.chars() {
             press(app, KeyCode::Char(character));
         }
@@ -1596,7 +1596,7 @@ fn a_refused_comment_waits_for_a_search_or_a_choice() {
     let mut app = pull_request_app(Vec::new());
     render(&mut app, 110, 40);
     move_on_text(&mut app, "hello");
-    press(&mut app, KeyCode::Char('c'));
+    press(&mut app, KeyCode::Char('C'));
     press(&mut app, KeyCode::Char('x'));
     press(&mut app, KeyCode::Enter);
     let send = app.send.pop_front().unwrap();
@@ -1662,7 +1662,7 @@ fn a_refused_comment_comes_back_into_view() {
     render(&mut app, 110, 12);
     move_on_text(&mut app, "hello");
     let hello = app.cursor;
-    press(&mut app, KeyCode::Char('c'));
+    press(&mut app, KeyCode::Char('C'));
     press(&mut app, KeyCode::Char('x'));
     press(&mut app, KeyCode::Enter);
     let send = app.send.pop_front().unwrap();
@@ -1680,7 +1680,7 @@ fn a_comment_on_its_way_to_github_stays_on_its_way() {
     app.agent = "claude".into();
     render(&mut app, 110, 40);
     move_on_text(&mut app, "hello");
-    press(&mut app, KeyCode::Char('c'));
+    press(&mut app, KeyCode::Char('C'));
     press(&mut app, KeyCode::Char('x'));
     press(&mut app, KeyCode::Enter);
     let card = app.rows.rows.iter().position(|row| matches!(row, Row::Comment { .. })).unwrap();
@@ -1792,7 +1792,12 @@ fn a_review_is_chosen_and_sent_with_its_summary() {
     press(&mut app, KeyCode::Enter);
     assert_eq!(
         app.send,
-        [super::app::Send::Review { event: ReviewEvent::RequestChanges, body: String::new() }]
+        [super::app::Send::Review {
+            drafts: vec![],
+            head_sha: "abc".into(),
+            event: ReviewEvent::RequestChanges,
+            body: String::new()
+        }]
     );
     let send = app.send.pop_front().unwrap();
     app.sent(send, None);
@@ -1821,7 +1826,12 @@ fn a_review_github_refused_keeps_its_summary() {
 fn a_refused_reviews_summary_outlasts_a_comment_sent_and_shows_on_quitting() {
     use codiff_core::repo::pull_request::ReviewEvent;
     let mut app = pull_request_app(Vec::new());
-    let review = super::app::Send::Review { event: ReviewEvent::Comment, body: "Looks off".into() };
+    let review = super::app::Send::Review {
+        drafts: vec![],
+        head_sha: "abc".into(),
+        event: ReviewEvent::Comment,
+        body: "Looks off".into(),
+    };
     app.send_failed(review, None, "HTTP 502".into());
     app.sent(super::app::Send::Comment(1), None);
     assert_eq!(app.unsent(), ["A review wasn't sent to GitHub. Its summary was:\nLooks off"]);
@@ -1832,7 +1842,12 @@ fn a_refused_reviews_summary_outlasts_a_comment_sent_and_shows_on_quitting() {
     assert_eq!(app.unsent(), ["A review wasn't sent to GitHub. Its summary was:\nLooks off!"]);
     press(&mut app, KeyCode::Esc);
     app.sent(
-        super::app::Send::Review { event: ReviewEvent::Comment, body: "Looks off".into() },
+        super::app::Send::Review {
+            drafts: vec![],
+            head_sha: "abc".into(),
+            event: ReviewEvent::Comment,
+            body: "Looks off".into(),
+        },
         None,
     );
     assert!(app.unsent().is_empty());

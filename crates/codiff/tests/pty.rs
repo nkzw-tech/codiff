@@ -1112,6 +1112,11 @@ fn a_review_goes_to_github_with_its_summary() {
     let codiff_home = TempDir::new().unwrap();
     let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
+    session.send(b"jc");
+    session.wait_for("Comment on src/app.rs:1");
+    session.send(b"Keep this explicit.\r");
+    session.wait_for("· draft");
+    assert!(!gh.path().join("posts").exists());
     session.send(b"S");
     session.wait_for("Submit a review");
     session.send(b"a");
@@ -1120,6 +1125,9 @@ fn a_review_goes_to_github_with_its_summary() {
     session.wait_for("Review submitted.");
     let posts = std::fs::read_to_string(gh.path().join("posts")).unwrap();
     let review: serde_json::Value = serde_json::from_str(posts.lines().next().unwrap()).unwrap();
+    assert_eq!(review["comments"][0]["body"], "Keep this explicit.");
+    assert_eq!(review["commit_id"], "abc123");
+    assert_eq!(posts.lines().count(), 1);
     assert_eq!(review["body"], "LGTM");
     assert_eq!(review["event"], "APPROVE");
     session.send(b"q");
@@ -1136,11 +1144,11 @@ fn quitting_prints_a_refused_comment_that_waits_for_the_text_being_written() {
     let codiff_home = TempDir::new().unwrap();
     let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
-    session.send(b"jc");
+    session.send(b"jC");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"Refused one\r");
     session.wait_for("Sending to GitHub");
-    session.send(b"c");
+    session.send(b"C");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"Being written");
     let answered = gh.path().join("answered");
@@ -1162,11 +1170,11 @@ fn quitting_sends_the_comments_on_their_way_first() {
     let codiff_home = TempDir::new().unwrap();
     let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
-    session.send(b"jc");
+    session.send(b"jC");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"Why?\r");
     session.wait_for("Sending to GitHub");
-    session.send(b"c");
+    session.send(b"C");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"And this?\r");
     session.send(b"q");
@@ -1185,7 +1193,7 @@ fn a_comment_github_refuses_for_a_pending_review_comes_back_to_be_written() {
     let codiff_home = TempDir::new().unwrap();
     let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
-    session.send(b"jc");
+    session.send(b"jC");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"Why?\r");
     let screen = session.wait_for("You already have a pending GitHub review on this pull request.");
@@ -1270,7 +1278,7 @@ fn a_comment_being_written_shows_when_the_terminal_fails() {
     let mut session =
         Session::start_program(shell, &repo, &["-c", script], None, &codiff_home, &env);
     session.wait_for("fn pr() {}");
-    session.send(b"jc");
+    session.send(b"jC");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"Why?");
     session.wait_for("Why?");
@@ -1293,7 +1301,7 @@ fn quitting_says_when_a_comment_on_its_way_fails() {
     let codiff_home = TempDir::new().unwrap();
     let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
-    session.send(b"jc");
+    session.send(b"jC");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"Why?\r");
     session.wait_for("Sending to GitHub");
@@ -1366,7 +1374,7 @@ fn quitting_says_when_a_retried_comment_fails_again() {
     let codiff_home = TempDir::new().unwrap();
     let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
-    session.send(b"jc");
+    session.send(b"jC");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"Why?\r");
     session.wait_for("Validation Failed");
@@ -1391,7 +1399,7 @@ fn a_comment_being_written_outlives_the_refresh_a_sent_one_asks_for() {
     let codiff_home = TempDir::new().unwrap();
     let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
-    session.send(b"jc");
+    session.send(b"jC");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"First\r");
     session.wait_for("Sending to GitHub");
@@ -1402,7 +1410,7 @@ fn a_comment_being_written_outlives_the_refresh_a_sent_one_asks_for() {
     )
     .unwrap();
     // A second comment, begun while the first is on its way.
-    session.send(b"c");
+    session.send(b"C");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"Half written");
     let screen = session.wait_until("the first sent", |frame| frame.contains("Comment sent."));
@@ -1475,7 +1483,7 @@ fn a_refresh_that_changes_only_comments_lets_the_agent_finish() {
     std::fs::write(claude.path().join("wait"), "").unwrap();
     let mut session = start_pull_request_agent(&repo, &gh, &claude, &state);
     session.wait_for("Writing a walkthrough");
-    session.send(b"jc");
+    session.send(b"jC");
     session.wait_for("Comment on src/app.rs:1");
     std::fs::write(gh.path().join("comments.json"), ONE_COMMENT).unwrap();
     session.send(b"First\r");

@@ -72,7 +72,10 @@ impl Composer {
     #[cfg(test)]
     pub fn target(&self) -> Option<&Target> {
         match &self.purpose {
-            Purpose::Ask(target) | Purpose::NewDraft(target) => Some(target),
+            Purpose::Ask(target)
+            | Purpose::NewDraft(target)
+            | Purpose::PostComment(target)
+            | Purpose::EditDraft(target, _) => Some(target),
             Purpose::ReviewBody(_) => None,
         }
     }
@@ -83,6 +86,8 @@ impl Composer {
 pub enum Purpose {
     Ask(Target),
     NewDraft(Target),
+    EditDraft(Target, u64),
+    PostComment(Target),
     /// The summary of a review, which may be empty.
     ReviewBody(ReviewEvent),
 }
@@ -140,6 +145,8 @@ pub enum Send {
     Review {
         event: ReviewEvent,
         body: String,
+        drafts: Vec<Draft>,
+        head_sha: String,
     },
 }
 
@@ -410,7 +417,6 @@ impl App {
             agent: "",
             composing: None,
             author: "",
-            pull_request: false,
         };
         comments::attach(&mut rows, &state.files, &code, &cards, true);
         let mut app = Self {
@@ -1341,7 +1347,6 @@ impl App {
                 .as_ref()
                 .map(|composer| (&composer.purpose, composer.text.as_str())),
             author: &self.author,
-            pull_request: self.state.pull_request.is_some(),
         };
         comments::attach(rows, &self.state.files, &self.code, &cards, tree);
     }
@@ -1388,7 +1393,10 @@ impl App {
         }
         self.notice = Some(match send {
             Send::Comment(_) => "Comment sent.".to_owned(),
-            Send::Review { .. } => {
+            Send::Review { drafts, .. } => {
+                for draft in drafts {
+                    self.drafts.sent(&draft);
+                }
                 self.review_summary.clear();
                 "Review submitted.".to_owned()
             }
@@ -1424,12 +1432,22 @@ impl App {
         let writing = self
             .composer
             .as_ref()
-            .filter(|composer| matches!(composer.purpose, Purpose::NewDraft(_)))
+            .filter(|composer| {
+                matches!(
+                    composer.purpose,
+                    Purpose::NewDraft(_) | Purpose::PostComment(_) | Purpose::EditDraft(_, _)
+                )
+            })
             .filter(|_| self.state.pull_request.is_some())
             .map(|composer| composer.text.trim().to_owned())
             .filter(|text| !text.is_empty());
         let refused = self.refused.iter().map(|(draft, _)| draft.body.clone());
-        let comments = writing.into_iter().chain(refused);
+        let pending = self
+            .drafts
+            .written()
+            .filter(|draft| draft.head_sha.is_some() && !draft.posting)
+            .map(|draft| format!("{}: {}", draft.label(), draft.body));
+        let comments = writing.into_iter().chain(refused).chain(pending);
         let summary = match &self.composer {
             Some(composer) if matches!(composer.purpose, Purpose::ReviewBody(_)) => {
                 composer.text.trim()
@@ -1460,7 +1478,7 @@ impl App {
         // Its line comes into view, as it is written under it.
         self.go_to(&target);
         let title = format!("Comment on {}", target.label());
-        self.open_composer(Purpose::NewDraft(target), title, draft.body);
+        self.open_composer(Purpose::PostComment(target), title, draft.body);
         // The text being written hides the bottom line's error, so it shows beside it.
         self.notice = Some(format!("Not sent: {error}"));
     }
@@ -1535,7 +1553,10 @@ impl App {
     /// Whether the cursor is on a pull request's comment on its way to GitHub, which
     /// stays as it went, and says so.
     fn on_its_way(&mut self) -> bool {
-        let on_its_way = self.state.pull_request.is_some() && self.draft_at_cursor().is_some();
+        let on_its_way = self
+            .draft_at_cursor()
+            .and_then(|id| self.drafts.get(id))
+            .is_some_and(|draft| draft.posting || self.sending);
         if on_its_way {
             self.notice = Some("This comment is on its way to GitHub.".to_owned());
         }
@@ -1557,18 +1578,42 @@ impl App {
     pub fn finish_input(&mut self, purpose: Purpose, text: String) {
         let text = text.trim().to_owned();
         if let Purpose::ReviewBody(event) = purpose {
-            self.send.push_back(Send::Review { event, body: text });
+            let Some(pr) = &self.state.pull_request else { return };
+            let drafts: Vec<_> =
+                self.drafts.written().filter(|draft| !draft.posting).cloned().collect();
+            if drafts.iter().any(|draft| draft.head_sha.as_ref() != Some(&pr.head_sha)) {
+                self.notice =
+                    Some("The PR changed. Remove or edit older drafts before submitting.".into());
+                self.review_summary = text;
+                return;
+            }
+            self.send.push_back(Send::Review {
+                event,
+                body: text,
+                drafts,
+                head_sha: pr.head_sha.clone(),
+            });
             return;
         }
         if text.is_empty() {
             return;
         }
+        let posting = matches!(purpose, Purpose::PostComment(_));
         match purpose {
             Purpose::Ask(target) => self.ask_about(target, None, text),
-            Purpose::NewDraft(target) => {
+            Purpose::EditDraft(_, id) => {
+                if let Some(draft) = self.drafts.drafts.iter_mut().find(|draft| draft.id == id) {
+                    draft.body = text;
+                    draft.head_sha = self.state.pull_request.as_ref().map(|pr| pr.head_sha.clone());
+                }
+                self.rebuild_keeping_lines();
+            }
+            Purpose::NewDraft(target) | Purpose::PostComment(target) => {
                 let section = self.state.pull_request.is_none().then(|| self.section_of(&target));
                 let id = self.drafts.add(Draft {
                     id: 0,
+                    posting,
+                    head_sha: self.state.pull_request.as_ref().map(|pr| pr.head_sha.clone()),
                     path: target.path,
                     line: target.line,
                     old_side: target.old_side,
@@ -1576,7 +1621,7 @@ impl App {
                     body: text,
                     section,
                 });
-                if self.state.pull_request.is_some() {
+                if posting {
                     self.send.push_back(Send::Comment(id));
                 }
                 self.rebuild_keeping_lines();
@@ -1951,10 +1996,43 @@ impl App {
                     None => self.ask_line(target),
                 }
             }
-            Action::Comment => {
+            Action::PostComment if self.state.pull_request.is_none() => {
+                self.notice = Some("Posting a comment requires a pull request.".into());
+            }
+            Action::Comment | Action::PostComment => {
+                if let Some(id) = self.draft_at_cursor() {
+                    if self.on_its_way() || self.outdated_at_cursor() {
+                        return;
+                    }
+                    if action == Action::PostComment {
+                        let draft = self
+                            .drafts
+                            .drafts
+                            .iter_mut()
+                            .find(|draft| draft.id == id)
+                            .expect("selected draft");
+                        draft.posting = true;
+                        self.send.push_back(Send::Comment(id));
+                        self.rebuild_keeping_lines();
+                        return;
+                    }
+                    let draft = self.drafts.get(id).expect("selected draft");
+                    let target = self.draft_target(draft);
+                    self.open_composer(
+                        Purpose::EditDraft(target, id),
+                        format!("Edit {}", draft.label()),
+                        draft.body.clone(),
+                    );
+                    return;
+                }
                 if let Some(target) = self.target_at(self.cursor, self.cursor_old) {
                     let title = format!("Comment on {}", target.label());
-                    self.open_composer(Purpose::NewDraft(target), title, String::new());
+                    let purpose = if action == Action::PostComment {
+                        Purpose::PostComment(target)
+                    } else {
+                        Purpose::NewDraft(target)
+                    };
+                    self.open_composer(purpose, title, String::new());
                 }
             }
             Action::SubmitReview => match &self.state.pull_request {

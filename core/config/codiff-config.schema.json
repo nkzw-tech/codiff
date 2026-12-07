@@ -374,6 +374,11 @@
               "description": "Comment on the cursor's line.",
               "default": "c"
             },
+            "post_comment": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Post one PR comment immediately.",
+              "default": "C"
+            },
             "delete_comment": {
               "$ref": "#/definitions/terminalKey",
               "description": "Delete the draft or answer.",

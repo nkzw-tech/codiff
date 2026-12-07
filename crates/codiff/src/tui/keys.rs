@@ -31,6 +31,7 @@ pub enum Action {
     ToggleDiffStyle,
     SwitchSide,
     Comment,
+    PostComment,
     DeleteComment,
     SubmitReview,
     SendComments,
@@ -41,7 +42,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 29] = [
+    pub const ALL: [Action; 30] = [
         Action::MoveDown,
         Action::MoveUp,
         Action::ScrollLeft,
@@ -64,6 +65,7 @@ impl Action {
         Action::ToggleDiffStyle,
         Action::SwitchSide,
         Action::Comment,
+        Action::PostComment,
         Action::DeleteComment,
         Action::SubmitReview,
         Action::SendComments,
@@ -104,6 +106,7 @@ impl Action {
             Action::ToggleDiffStyle => ("toggle_diff_style", &["s"], "switch split and unified"),
             Action::SwitchSide => ("switch_side", &["o"], "move the cursor to the other side"),
             Action::Comment => ("comment", &["c"], "comment on the cursor's line"),
+            Action::PostComment => ("post_comment", &["C"], "post one PR comment immediately"),
             Action::DeleteComment => ("delete_comment", &["d"], "delete the draft or answer"),
             Action::SubmitReview => {
                 ("submit_review", &["S"], "submit a review of the pull request")

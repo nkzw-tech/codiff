@@ -415,7 +415,7 @@ impl Session {
     /// Sends the next thing waiting for GitHub, unless something is on its way, and says
     /// whether it did.
     fn start_send(&mut self, app: &mut App) -> bool {
-        let Some(pull_request) = app.state.pull_request.clone() else {
+        let Some(mut pull_request) = app.state.pull_request.clone() else {
             return false;
         };
         if self.sending.is_some() {
@@ -429,16 +429,22 @@ impl Session {
             app::Send::Review { .. } => None,
         };
         let root = app.state.root.clone();
+        let draft_head = draft.as_ref().and_then(|draft| draft.head_sha.clone());
         let (job, comment) = (send.clone(), draft.as_ref().map(Draft::comment));
         let (sender, result) = oneshot::channel();
         tokio::spawn(async move {
             let sent = match (&job, &comment) {
                 (app::Send::Comment(_), Some(comment)) => {
+                    if let Some(head) = draft_head {
+                        pull_request.head_sha = head;
+                    }
                     send_comment(&root, &pull_request, comment).await
                 }
                 (app::Send::Comment(_), None) => Ok(()),
-                (app::Send::Review { event, body }, _) => {
-                    submit_review(&root, &pull_request, *event, body, &[]).await
+                (app::Send::Review { event, body, drafts, head_sha }, _) => {
+                    pull_request.head_sha.clone_from(head_sha);
+                    let comments = drafts.iter().map(Draft::comment).collect::<Vec<_>>();
+                    submit_review(&root, &pull_request, *event, body, &comments).await
                 }
             };
             let _ = sender.send(sent.map_err(|error| format!("{error:#}")));
