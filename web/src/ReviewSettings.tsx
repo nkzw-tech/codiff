@@ -258,7 +258,7 @@ export const CodiffSettingsBar = ({
             <div className="codiff-web-settings-content">
               <fieldset className="codiff-web-settings-field">
                 <legend>Appearance</legend>
-                <div className="codiff-web-settings-segmented">
+                <div className="codiff-web-segmented">
                   {(['system', 'light', 'dark'] as const).map((theme) => (
                     <button
                       aria-pressed={preferences.theme === theme}
@@ -273,7 +273,7 @@ export const CodiffSettingsBar = ({
               </fieldset>
               <fieldset className="codiff-web-settings-field">
                 <legend>Diffs</legend>
-                <div className="codiff-web-settings-segmented">
+                <div className="codiff-web-segmented">
                   {(['split', 'unified'] as const).map((diffStyle) => (
                     <button
                       aria-pressed={preferences.diffStyle === diffStyle}

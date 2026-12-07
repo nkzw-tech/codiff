@@ -214,7 +214,7 @@ body {
   font: 700 13px/1.25 var(--font-sans);
 }
 
-.codiff-web-settings-segmented {
+.codiff-web-segmented {
   background: var(--code-bg);
   border: 1px solid var(--file-border);
   border-radius: 24px;
@@ -225,7 +225,7 @@ body {
   padding: 2px;
 }
 
-.codiff-web-settings-segmented button {
+.codiff-web-segmented button {
   background: transparent;
   border-radius: 18px;
   color: var(--muted);
@@ -236,12 +236,12 @@ body {
   text-transform: capitalize;
 }
 
-.codiff-web-settings-segmented button:hover {
+.codiff-web-segmented button:hover {
   background: var(--hover-wash);
   color: var(--text);
 }
 
-.codiff-web-settings-segmented button[aria-pressed='true'] {
+.codiff-web-segmented button[aria-pressed='true'] {
   background: color-mix(in srgb, var(--hover-wash) 78%, var(--code-bg));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent);
   color: var(--text);
@@ -722,23 +722,52 @@ body {
 .codiff-web-guide {
   display: grid;
   gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .codiff-web-guide-hero {
   align-items: center;
   display: grid;
   gap: 36px;
-  grid-template-columns: minmax(300px, 0.7fr) minmax(480px, 1.3fr);
+  grid-template-columns: minmax(240px, 0.7fr) minmax(0, 1.3fr);
 }
 
 .codiff-web-guide-preview {
+  display: grid;
+  justify-items: center;
   min-width: 0;
 }
 
-.codiff-web-guide-preview img {
+.codiff-web-guide-preview picture {
   display: block;
-  height: auto;
   width: 100%;
+}
+
+.codiff-web-guide-preview img {
+  aspect-ratio: 1600 / 1052;
+  display: block;
+  object-fit: contain;
+  width: 100%;
+}
+
+.codiff-web-guide-preview .codiff-web-segmented {
+  grid-template-columns: repeat(2, 1fr);
+  margin-bottom: 16px;
+}
+
+.codiff-web-guide-preview button {
+  align-items: center;
+  display: flex;
+  gap: 7px;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 14px;
+  text-transform: none;
+}
+
+.codiff-web-guide-preview button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 .codiff-web-guide-intro {
@@ -976,7 +1005,7 @@ body {
   }
 
   .codiff-web-guide-section {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .codiff-web-command-item {

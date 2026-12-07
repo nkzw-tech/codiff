@@ -5,12 +5,18 @@
 </p>
 
 <p align="center">
-  Codiff is a beautiful, minimal, local diff viewer for reviewing Git changes and committing them.
+  Review local Git changes in the Codiff desktop app or in your terminal with <code>codiff --tui</code>.
 </p>
 
 <p align="center">
-  <img alt="Codiff walkthrough in light mode" width="48%" src="./web/src/assets/codiff-light.webp" />
-  <img alt="Codiff walkthrough in dark mode" width="48%" src="./web/src/assets/codiff-dark.webp" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./web/src/assets/codiff-dark.webp" />
+    <img alt="Codiff desktop app showing a code walkthrough" width="48%" src="./web/src/assets/codiff-light.webp" />
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./web/src/assets/codiff-tui-dark.webp" />
+    <img alt="Codiff TUI showing a walkthrough and split diff in the terminal" width="48%" src="./web/src/assets/codiff-tui-light.webp" />
+  </picture>
 </p>
 
 ## Why Codiff

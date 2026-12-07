@@ -111,19 +111,17 @@ test('shows the aligned public guide and starts GitHub sign-in from the header',
 
   await act(async () => root.render(<App />));
 
-  expect(container.textContent).toContain('Effective code reviews locally and on the web');
+  expect(container.textContent).toContain('Review code in the desktop app or your terminal.');
   expect(container.textContent).toContain('$codiff plan');
   expect(container.textContent).toContain('$codiff share');
   expect(container.textContent).toContain('$codiff share pr 131');
   expect(container.textContent).toContain('codiff --share pr 232');
   expect(container.textContent).not.toContain('codiff mr');
   expect(container.textContent).not.toContain('$codiff share mr');
-  expect(container.querySelectorAll('button')).toHaveLength(2);
-  expect(
-    [...container.querySelectorAll('button')].every(
-      (button) => button.textContent === 'Continue with GitHub',
-    ),
-  ).toBe(true);
+  const signInButtons = [...container.querySelectorAll('button')].filter(
+    (button) => button.textContent === 'Continue with GitHub',
+  );
+  expect(signInButtons).toHaveLength(2);
   const footerCredit = container.querySelector('.codiff-web-footer-credit');
   expect(footerCredit?.textContent).toContain(
     'Created by Nakazawa Tech • Tokens sponsored by Cloudflare & OpenAI',
@@ -135,13 +133,32 @@ test('shows the aligned public guide and starts GitHub sign-in from the header',
   expect(githubLink?.target).toBe('_blank');
   expect(githubLink?.textContent).toBe('Star on GitHub');
 
-  await click(container.querySelector('button')!);
+  await click(signInButtons[0]);
 
   expect(auth.signIn.social).toHaveBeenCalledWith({
     callbackURL: '/?source=homepage#guide',
     errorCallbackURL: '/?source=homepage#guide',
     provider: 'github',
   });
+});
+
+test('switches the homepage preview between desktop and terminal in both themes', async () => {
+  auth.useSession.mockReturnValue({ data: null, isPending: false });
+  await act(async () => root.render(<App />));
+
+  const preview = container.querySelector('aside[aria-label="Codiff preview"]')!;
+  const [desktop, terminal] = preview.querySelectorAll('button');
+  for (const [button, filename] of [
+    [terminal, 'codiff-tui'],
+    [desktop, 'codiff'],
+  ] as const) {
+    await click(button);
+    expect(preview.querySelector('[aria-pressed="true"]')).toBe(button);
+    expect(preview.querySelector('img')?.src).toContain(filename + '-light.webp');
+    expect(
+      preview.querySelector('source[media="(prefers-color-scheme: dark)"]')?.getAttribute('srcset'),
+    ).toContain(filename + '-dark.webp');
+  }
 });
 
 test('shows the matching authenticated account menu and signs out', async () => {

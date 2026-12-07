@@ -1,13 +1,39 @@
+import { DesktopIcon } from '@phosphor-icons/react/Desktop';
+import { TerminalWindowIcon } from '@phosphor-icons/react/TerminalWindow';
+import { useState } from 'react';
 import { auth } from 'void/client/react';
 import darkPreview from './assets/codiff-dark.webp';
 import lightPreview from './assets/codiff-light.webp';
+import darkTerminal from './assets/codiff-tui-dark.webp';
+import lightTerminal from './assets/codiff-tui-light.webp';
 import icon from './assets/icon.webp';
 import SignInButton from './SignInButton.tsx';
+
+const previews = [
+  {
+    alt: 'Desktop app showing a walkthrough with a chapter list and an annotated diff',
+    dark: darkPreview,
+    icon: DesktopIcon,
+    label: 'Desktop app',
+    light: lightPreview,
+  },
+  {
+    alt: 'Terminal showing walkthrough stops beside a split diff with syntax highlighting',
+    dark: darkTerminal,
+    icon: TerminalWindowIcon,
+    label: 'Terminal',
+    light: lightTerminal,
+  },
+];
 
 const cliCommands = [
   {
     command: 'codiff',
     description: 'Open the current Git repository in Codiff.',
+  },
+  {
+    command: 'codiff --tui',
+    description: 'Review the current repository in your terminal.',
   },
   {
     command: 'codiff -w',
@@ -24,6 +50,7 @@ const cliCommands = [
 ];
 
 export default function HomeGuide() {
+  const [preview, setPreview] = useState(previews[0]);
   const { data: session, isPending } = auth.useSession();
 
   return (
@@ -32,7 +59,7 @@ export default function HomeGuide() {
         <section className="codiff-web-guide-intro">
           <img alt="" className="codiff-web-hero-icon" draggable={false} src={icon} />
           <h1>Codiff</h1>
-          <p>Effective code reviews locally and on the web</p>
+          <p>Review code in the desktop app or your terminal. Share walkthroughs on the web.</p>
           <div className="codiff-web-guide-cta">
             {!isPending && !session?.user ? (
               <SignInButton size="lg" variant="default">
@@ -43,15 +70,22 @@ export default function HomeGuide() {
         </section>
         <aside aria-label="Codiff preview" className="codiff-web-guide-preview">
           <picture>
-            <source media="(prefers-color-scheme: dark)" srcSet={darkPreview} />
-            <img
-              alt="A Codiff walkthrough reviewing code changes"
-              draggable={false}
-              height={1052}
-              src={lightPreview}
-              width={1600}
-            />
+            <source media="(prefers-color-scheme: dark)" srcSet={preview.dark} />
+            <img alt={preview.alt} draggable={false} src={preview.light} />
           </picture>
+          <div aria-label="Preview interface" className="codiff-web-segmented" role="group">
+            {previews.map((option) => (
+              <button
+                aria-pressed={option === preview}
+                key={option.label}
+                onClick={() => setPreview(option)}
+                type="button"
+              >
+                <option.icon aria-hidden size={16} />
+                {option.label}
+              </button>
+            ))}
+          </div>
         </aside>
       </div>
 
@@ -70,11 +104,12 @@ export default function HomeGuide() {
         <div className="codiff-web-guide-content">
           <h2>Install the terminal helper and agent skill</h2>
           <p>
-            Open Codiff and choose <code>Codiff &gt; Install Terminal Helper</code> to make the{' '}
-            <code>codiff</code> command available in your shell.
+            If you downloaded the macOS app directly, choose{' '}
+            <code>Codiff &gt; Install Terminal Helper</code> to enable the <code>codiff</code>{' '}
+            command.
           </p>
           <p>
-            Then choose <code>Codiff &gt; Install Skill</code> and select Codex, Claude Code, Pi,
+            Choose <code>Codiff &gt; Install Skill</code> and select Codex, Claude Code, Pi,
             OpenCode, or Antigravity.
           </p>
         </div>
