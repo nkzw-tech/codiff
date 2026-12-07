@@ -19,16 +19,16 @@ use codiff_core::source::{Source, parse_target};
 
 use crate::cli::Cli;
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().collect();
-    let result = match gateway::route(&args) {
-        Ok(gateway::Route::App(app, args)) => gateway::open_app(&app, &args),
-        Ok(gateway::Route::Terminal) => {
-            run(Cli::parse_from(&args)).await.map(|()| ExitCode::SUCCESS)
+    let result = gateway::route(&args).and_then(|route| match route {
+        gateway::Route::App(app, args) => gateway::open_app(&app, &args),
+        gateway::Route::Terminal => {
+            let cli = Cli::parse_from(&args);
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+            runtime.block_on(run(cli)).map(|()| ExitCode::SUCCESS)
         }
-        Err(error) => Err(error),
-    };
+    });
     match result {
         Ok(code) => code,
         Err(error) => {

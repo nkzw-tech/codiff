@@ -328,10 +328,14 @@ fn asks_once_where_codiff_opens_and_hands_the_app_its_arguments() {
     let saved = std::fs::read_to_string(home.path().join("codiff.jsonc")).unwrap();
     assert!(saved.contains(r#""interface": "terminal""#), "{saved}");
 
+    let mut session = Session::start_with(&repo, &[], None, &home, &app);
+    session.wait_for("fn top() {}");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+
     let mut session = Session::start_with(&repo, &["-wa", "main"], None, &home, &app);
     assert!(session.wait_exit().success());
     session.wait_for_output("-w main");
-    assert!(!session.contents().contains("[A/t]"), "it asks only once");
 }
 
 #[test]
