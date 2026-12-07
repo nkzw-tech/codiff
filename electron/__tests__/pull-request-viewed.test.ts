@@ -50,7 +50,8 @@ const createFixture = async (path: string) => {
   await writeFile(
     fakeGh,
     `#!/usr/bin/env node
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, existsSync, writeFileSync } = require('node:fs');
+const pushed = process.env.CODIFF_VIEWED_TEST_PUSH;
 const args = process.argv.slice(2);
 let input = '';
 process.stdin.on('data', chunk => { input += chunk; });
@@ -82,6 +83,10 @@ process.stdin.on('end', () => {
     }
   } else if (args.some(arg => arg.includes('/files?'))) {
     response = [[...['viewed.ts', 'dismissed.ts', 'unviewed.ts', 'renamed.ts'].map(filename => ({filename, status: 'modified', patch: '@@ -1 +1 @@\\n-old\\n+new'}))]];
+    if (pushed) {
+      response = [[{filename: existsSync(pushed) ? 'new.ts' : 'old.ts', status: 'modified', patch: '@@ -1 +1 @@\\n-a\\n+b'}]];
+      writeFileSync(pushed, '');
+    }
   } else if (args.some(arg => arg.includes('/comments?'))) {
     response = [[]];
   } else if (args.includes('Accept: application/vnd.github.v3.diff')) {
@@ -90,6 +95,7 @@ process.stdin.on('end', () => {
   } else {
     response = {node_id: 'PR_test', head: {sha: 'head-sha'}, ...JSON.parse(process.env.CODIFF_PR_TEST_METADATA || '{}')};
   }
+    if (response?.head && pushed && existsSync(pushed)) response.head.sha = 'new-head';
   process.stdout.write(JSON.stringify(response));
 });
 `,
@@ -107,6 +113,18 @@ process.stdin.on('end', () => {
     }),
   };
 };
+
+test('reloads the file list if the PR head changes during the read', async () => {
+  await using directory = await createTemporaryDirectory('codiff-moving-head-');
+  const fixture = await createFixture(directory.path);
+  using _environment = fixture.environment;
+  using _push = createTemporaryEnvironment({
+    CODIFF_VIEWED_TEST_PUSH: join(directory.path, 'pushed'),
+  });
+  const state = await readPullRequestState(directory.path, source);
+  expect(state.source).toMatchObject({ headSha: 'new-head' });
+  expect(state.files.map((file) => file.path)).toEqual(['new.ts']);
+});
 
 test('loads viewed progress across pages and attaches current file fingerprints', async () => {
   await using directory = await createTemporaryDirectory('codiff-viewed-');

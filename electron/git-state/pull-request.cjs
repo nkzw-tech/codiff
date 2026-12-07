@@ -902,19 +902,38 @@ const createPullRequestSection = (pullRequest, file, patch, oldFile, newFile) =>
   };
 };
 
+/** @param {string} repoRoot @param {PullRequestReference} pullRequest */
+const readPullRequestSnapshot = async (repoRoot, pullRequest) => {
+  let before = await readPullRequestMetadata(repoRoot, pullRequest);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const [apiFiles, diff, reviewComments, viewedFiles] = await Promise.all([
+      readPullRequestFiles(repoRoot, pullRequest),
+      readPullRequestDiff(repoRoot, pullRequest),
+      readPullRequestComments(repoRoot, pullRequest),
+      readPullRequestViewedFiles(repoRoot, pullRequest).catch(() => undefined),
+    ]);
+    const metadata = await readPullRequestMetadata(repoRoot, pullRequest);
+    if (
+      metadata.head?.sha &&
+      metadata.head.sha === before.head?.sha &&
+      metadata.base?.sha === before.base?.sha
+    ) {
+      return { metadata, apiFiles, diff, reviewComments, viewedFiles };
+    }
+    before = metadata;
+  }
+  throw new Error('The pull request changed while loading. Refresh to review the latest diff.');
+};
+
 /** @param {string} launchPath @param {Extract<ReviewSource, {type: 'pull-request'}>} source @returns {Promise<RepositoryState>} */
 const readPullRequestState = async (launchPath, source) => {
   const repoRoot = (await git(launchPath, ['rev-parse', '--show-toplevel'])).trim();
   const pullRequest = parseGitHubPullRequestUrl(source.url);
 
-  const [metadata, apiFiles, diff, reviewComments, viewedFiles] = await Promise.all([
-    readPullRequestMetadata(repoRoot, pullRequest),
-    readPullRequestFiles(repoRoot, pullRequest),
-    readPullRequestDiff(repoRoot, pullRequest),
-    readPullRequestComments(repoRoot, pullRequest),
-    // Viewing a PR must still work when GitHub's optional progress lookup fails.
-    readPullRequestViewedFiles(repoRoot, pullRequest).catch(() => undefined),
-  ]);
+  const { metadata, apiFiles, diff, reviewComments, viewedFiles } = await readPullRequestSnapshot(
+    repoRoot,
+    pullRequest,
+  );
   const remote = await selectPullRequestRemote(repoRoot, pullRequest, metadata.head?.sha);
   const diffByPath = splitPullRequestDiff(diff);
   // Load every file's base and head contents up front from the local refs, so
