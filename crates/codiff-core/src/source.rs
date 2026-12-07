@@ -64,12 +64,14 @@ pub async fn parse_target(args: &[String], cwd: &Path) -> Result<Target> {
     let mut range_candidate: Option<(&str, (String, String, bool))> = None;
     let mut pull_request: Option<PullRequestRef> = None;
     let mut pull_request_number: Option<u32> = None;
+    let mut pull_request_branch = None;
 
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
         index += 1;
-        if pull_request.is_none() && pull_request_number.is_none() {
+        if pull_request.is_none() && pull_request_number.is_none() && pull_request_branch.is_none()
+        {
             if let Some(reference) = parse_review_url(arg)? {
                 pull_request = Some(reference);
                 continue;
@@ -93,6 +95,9 @@ pub async fn parse_target(args: &[String], cwd: &Path) -> Result<Target> {
                         index += 1;
                         continue;
                     }
+                    pull_request_branch = Some(next);
+                    index += 1;
+                    continue;
                 }
                 ("mr" | "merge-request", Some(next)) if pull_request_number_in(next).is_some() => {
                     bail!("GitLab merge requests are not supported")
@@ -154,6 +159,27 @@ pub async fn parse_target(args: &[String], cwd: &Path) -> Result<Target> {
     };
 
     let repo = repo_for(requested_path);
+    if let Some(branch) = pull_request_branch {
+        let output = tokio::process::Command::new("gh")
+            .args(["pr", "view", "--json", "state,url", "--", branch])
+            .current_dir(&repo)
+            .kill_on_drop(true)
+            .output()
+            .await;
+        let info = output
+            .ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| serde_json::from_slice::<serde_json::Value>(&out.stdout).ok());
+        pull_request = match info {
+            Some(info) if info["state"] == "OPEN" => {
+                parse_review_url(info["url"].as_str().unwrap_or_default())?
+            }
+            _ => None,
+        };
+        if pull_request.is_none() {
+            bail!("Could not find an open GitHub pull request for branch {branch:?}.");
+        }
+    }
     let pull_request = match (pull_request, pull_request_number) {
         (Some(reference), _) => Some(reference),
         (None, Some(number)) => Some(resolve_pull_request(&repo, number).await?),

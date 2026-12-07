@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::Parser;
 use codiff_core::repo::{Options, read_state, read_walkthrough_state};
-use codiff_core::source::{Source, parse_target};
+use codiff_core::source::Source;
 
 use crate::cli::Cli;
 
@@ -52,7 +52,7 @@ async fn run(cli: Cli) -> Result<()> {
     {
         return Ok(());
     }
-    let target = parse_target(&cli.target, &cwd).await?;
+    let target = cli.review_target(&cwd).await?;
     let location = config::location();
     let config = location.as_deref().map(config::load).transpose()?.unwrap_or_default();
     let options = Options { show_whitespace: config.show_whitespace };

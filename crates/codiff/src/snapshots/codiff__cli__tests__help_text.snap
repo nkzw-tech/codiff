@@ -10,6 +10,9 @@ Arguments:
   [TARGET]...  What to review: a repository path, a commit, a branch, a `base..head` range, or a pull request as `pr 75`, `#75`, or a URL. Defaults to local changes
 
 Options:
+  -v, --version                  Show the version number and exit
+      --commit <REF>             Review a specific commit in the optional repository path
+      --branch <REF>             Review the current branch against a target branch, including local changes
   -w, --walkthrough              Start an LLM walkthrough; use HEAD when there are no local changes
       --walkthrough-file <PATH>  Open a pre-authored narrative walkthrough JSON file
       --check                    Check that the walkthrough file fits the diff, and exit
@@ -17,4 +20,3 @@ Options:
       --walkthrough-guide        Print how to write a walkthrough file, with its JSON schema, and exit
       --agent <AGENT>            Override the agent backend for this session [possible values: codex, claude, pi]
   -h, --help                     Print help
-  -V, --version                  Print version

@@ -12,6 +12,7 @@ use crate::config::Config;
     version,
     // An option given again, such as by Rex's action and then the words typed, takes its
     // last value.
+    disable_version_flag = true,
     args_override_self = true
 )]
 pub struct Cli {
@@ -19,6 +20,18 @@ pub struct Cli {
     /// or a pull request as `pr 75`, `#75`, or a URL. Defaults to local changes.
     #[arg(value_name = "TARGET")]
     pub target: Vec<String>,
+
+    /// Show the version number and exit.
+    #[arg(short = 'v', short_alias = 'V', long, action = clap::ArgAction::Version)]
+    pub version: Option<bool>,
+
+    /// Review a specific commit in the optional repository path.
+    #[arg(long, value_name = "REF", conflicts_with = "branch")]
+    pub commit: Option<String>,
+
+    /// Review the current branch against a target branch, including local changes.
+    #[arg(long, value_name = "REF")]
+    pub branch: Option<String>,
 
     /// Start an LLM walkthrough; use HEAD when there are no local changes.
     #[arg(short, long)]
@@ -60,6 +73,26 @@ pub struct Cli {
 }
 
 impl Cli {
+    pub async fn review_target(
+        &self,
+        cwd: &std::path::Path,
+    ) -> anyhow::Result<codiff_core::source::Target> {
+        use codiff_core::source::{Source, Target, parse_target};
+        let source = self
+            .commit
+            .as_ref()
+            .map(|value| Source::Commit(value.clone()))
+            .or_else(|| self.branch.as_ref().map(|value| Source::Branch(value.clone())));
+        if source.is_none() {
+            return parse_target(&self.target, cwd).await;
+        }
+        anyhow::ensure!(self.target.len() <= 1, "a named source accepts one repository path");
+        Ok(Target {
+            repo: cwd.join(self.target.first().map(String::as_str).unwrap_or(".")),
+            source,
+        })
+    }
+
     /// Whether the walkthrough setting asks for a walkthrough, as it does for Rex's toggle.
     /// When no agent can write it, the review opens without one and says so.
     pub fn setting_asks(&self, config: &Config) -> bool {
@@ -83,6 +116,22 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("codiff").chain(args.iter().copied()))
+    }
+
+    #[tokio::test]
+    async fn named_sources_leave_the_positional_argument_for_the_repository() {
+        use codiff_core::source::Source;
+        let cwd = std::path::Path::new("/parent");
+        let target =
+            parse(&["--commit", "main", "HEAD"]).unwrap().review_target(cwd).await.unwrap();
+        assert_eq!(target.repo, cwd.join("HEAD"));
+        assert_eq!(target.source, Some(Source::Commit("main".into())));
+        let target = parse(&["--branch", "base"]).unwrap().review_target(cwd).await.unwrap();
+        assert_eq!(target.source, Some(Source::Branch("base".into())));
+        assert!(parse(&["--branch", "a", "--commit", "b"]).is_err());
+        for flag in ["-v", "-V", "--version"] {
+            assert_eq!(parse(&[flag]).unwrap_err().kind(), clap::error::ErrorKind::DisplayVersion);
+        }
     }
 
     #[test]
