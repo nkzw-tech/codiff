@@ -128,7 +128,13 @@ fn remember(path: &Path, choice: Interface) -> Result<()> {
     if preference(path)?.is_some() {
         return Ok(());
     }
-    let directory = path.parent().context("Missing config directory")?;
+    // Replace the underlying file atomically while preserving dotfile symlinks.
+    let destination = match path.canonicalize() {
+        Ok(target) => target,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => path.to_owned(),
+        Err(error) => return Err(error.into()),
+    };
+    let directory = destination.parent().context("Missing config directory")?;
     std::fs::create_dir_all(directory)?;
     let (text, new) = match std::fs::read_to_string(path) {
         Ok(text) => (text, false),
@@ -152,10 +158,10 @@ fn remember(path: &Path, choice: Interface) -> Result<()> {
     write!(tmp, "{document}")?;
     if new {
         std::fs::write(directory.join(AGENT_DETECTION_MARKER), "")?;
-        tmp.persist_noclobber(path)?;
+        tmp.persist_noclobber(&destination)?;
     } else {
         tmp.as_file().set_permissions(std::fs::metadata(path)?.permissions())?;
-        tmp.persist(path)?;
+        tmp.persist(&destination)?;
     }
     Ok(())
 }
@@ -320,6 +326,19 @@ mod tests {
             command.get_arguments().filter_map(|arg| arg.get_long()).chain(["help"]).collect();
         assert_eq!(app.difference(&terminal).copied().collect::<Vec<_>>(), APP_OPTIONS);
         assert_eq!(terminal.difference(&app).copied().collect::<Vec<_>>(), TERMINAL_OPTIONS);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_the_choice_keeps_a_link_to_a_managed_config() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("dotfiles.jsonc");
+        let link = directory.path().join("codiff.jsonc");
+        std::fs::write(&target, "{}").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        remember(&link, Interface::Terminal).unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(preference(&target).unwrap(), Some(Interface::Terminal));
     }
 
     #[test]
