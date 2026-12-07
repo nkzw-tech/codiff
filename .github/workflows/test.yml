@@ -48,6 +48,9 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       # Installs the toolchain and components rust-toolchain.toml names.
       - run: |
           rustup toolchain install

@@ -129,7 +129,7 @@ pub fn check_hunk_ids(input: &Value, files: &[ChangedFile]) -> Result<()> {
     let stops = items(input.get("chapters")).iter().flat_map(|chapter| items(chapter.get("stops")));
     let groups = stops.chain(items(input.get("support")));
     let mut unresolved: Vec<String> = Vec::new();
-    for hunk_id in groups.flat_map(|group| hunk_id_array(group.get("hunkIds"))) {
+    for hunk_id in groups.flat_map(|group| hunk_id_array(group.get("hunkIds"), &index)) {
         if index.get(&hunk_id).is_none() && !unresolved.contains(&hunk_id) {
             unresolved.push(hunk_id);
         }
@@ -486,7 +486,7 @@ fn add_unreferenced_support(
 /// doesn't resolve, or when there are none or too many.
 fn normalize_group(item: &Value, fallback_id: String, index: &HunkIndex) -> Option<HunkGroup> {
     let id = non_empty(one_line(item.get("id"))).unwrap_or(fallback_id);
-    let hunk_ids = hunk_id_array(item.get("hunkIds"));
+    let hunk_ids = hunk_id_array(item.get("hunkIds"), index);
     if hunk_ids.is_empty() || hunk_ids.len() > MAX_HUNKS_PER_GROUP {
         return None;
     }
@@ -496,7 +496,7 @@ fn normalize_group(item: &Value, fallback_id: String, index: &HunkIndex) -> Opti
 
     let mut notes: Vec<HunkNote> = Vec::new();
     for note in items(item.get("notes")) {
-        let requested = read_hunk_id(note.get("hunkId"));
+        let requested = read_hunk_id(note.get("hunkId"), index);
         let hunk_id = index.get(&requested).map_or(requested, |hunk| hunk.id.clone());
         let body = clean_text(note.get("body"), "");
         let noted = notes.iter().any(|existing| existing.hunk_id == hunk_id);
@@ -551,16 +551,17 @@ fn clean_rich(value: Option<&Value>) -> String {
     }
 }
 
-/// A trimmed hunk id. Whitespace inside stays because it is part of the file path.
-fn read_hunk_id(value: Option<&Value>) -> String {
-    string(value).trim().to_owned()
+/// Prefer the literal filename, including leading whitespace, before accepting a padded id.
+fn read_hunk_id(value: Option<&Value>, index: &HunkIndex) -> String {
+    let id = string(value).trim_end();
+    if index.get(id).is_some() { id } else { id.trim_start() }.to_owned()
 }
 
 /// Hunk ids in order, without empty entries or duplicates.
-fn hunk_id_array(value: Option<&Value>) -> Vec<String> {
+fn hunk_id_array(value: Option<&Value>, index: &HunkIndex) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     for item in items(value) {
-        let id = read_hunk_id(Some(item));
+        let id = read_hunk_id(Some(item), index);
         if !id.is_empty() && !ids.contains(&id) {
             ids.push(id);
         }
@@ -610,7 +611,10 @@ mod tests {
             4_001
         );
         assert_eq!(
-            hunk_id_array(Some(&json!([" a ", "a", 3, "", "a  b.txt:unstaged:h1"]))),
+            hunk_id_array(
+                Some(&json!([" a ", "a", 3, "", "a  b.txt:unstaged:h1"])),
+                &HunkIndex::new(&[], &HashMap::new())
+            ),
             ["a", "a  b.txt:unstaged:h1"]
         );
     }

@@ -167,3 +167,44 @@ fn the_guide_ends_with_the_schema_of_the_files_codiff_reads() {
     let (ok, _, stderr) = codiff(&repo, &["--walkthrough-guide", "HEAD"]);
     assert!(!ok && stderr.contains("cannot be used with"), "{stderr}");
 }
+
+#[test]
+fn desktop_and_terminal_resolve_the_same_authored_hunks_and_notes() {
+    let repo = review();
+    repo.write("  two  spaces.txt", "staged\n");
+    repo.git(&["add", "--", "  two  spaces.txt"]);
+    repo.write("  two  spaces.txt", "unstaged\n");
+    repo.write("two  spaces.txt", "different file\n");
+    let ids =
+        ["  two  spaces.txt:staged:h1", "  two  spaces.txt:unstaged:h1", "Cargo.lock:unstaged:h1"];
+    let document = json!({"version":4,"kind":"narrative","title":"Mixed changes","chapters":[{"id":"c","stops":[{
+        "id":"s","prose":"Follow both changes.","hunkIds":ids,"notes":[{"hunkId":ids[0],"body":"Staged first."}]
+    }]}]});
+    let outside = tempfile::tempdir().unwrap();
+    let path = outside.path().join("walkthrough.json");
+    std::fs::write(&path, document.to_string()).unwrap();
+    let (ok, _, error) = codiff(&repo, &["--check", "--walkthrough-file", path.to_str().unwrap()]);
+    assert!(ok, "{error}");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let script = r#"
+        const {readRepositoryState} = require('./electron/git-state.cjs');
+        const {normalizeNarrativeWalkthrough} = require('./electron/narrative-walkthrough.cjs');
+        (async () => {
+            const state = await readRepositoryState(process.argv[1]);
+            const input = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+            console.log(JSON.stringify(normalizeNarrativeWalkthrough(input, state.files).chapters[0].stops[0]));
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+    "#;
+    let output = Command::new("node")
+        .arg("-e")
+        .arg(script)
+        .arg(repo.path())
+        .arg(path)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stop: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(stop["hunkIds"], json!(ids));
+    assert_eq!(stop["notes"][0]["hunkId"], ids[0]);
+}

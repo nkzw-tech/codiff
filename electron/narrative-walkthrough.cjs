@@ -95,11 +95,17 @@ const stripLeadingCommitTitle = (body, title) => {
   return [...lines.slice(0, titleIndex), ...lines.slice(nextIndex)].join('\n').trim();
 };
 
-/** @param {unknown} value */
-const normalizeStringArray = (value) => {
+/** @param {unknown} value @param {ReadonlyMap<string, unknown>} hunkById */
+const normalizeHunkId = (value, hunkById) => {
+  const id = typeof value === 'string' ? value.trimEnd() : '';
+  return hunkById.has(id) ? id : id.trimStart();
+};
+
+/** @param {unknown} value @param {ReadonlyMap<string, unknown>} hunkById */
+const normalizeHunkIds = (value, hunkById) => {
   const strings = [];
   for (const item of Array.isArray(value) ? value : []) {
-    const text = oneLine(item);
+    const text = normalizeHunkId(item, hunkById);
     if (text && !strings.includes(text)) {
       strings.push(text);
     }
@@ -229,7 +235,7 @@ const normalizeHunk = (hunk) => {
  * @param {ReturnType<typeof indexFiles>} index
  */
 const normalizeHunkNote = (note, hunkIds, index) => {
-  const requestedHunkId = oneLine(note?.hunkId);
+  const requestedHunkId = normalizeHunkId(note?.hunkId, index.hunkById);
   const hunkId = index.hunkById.get(requestedHunkId)?.id || requestedHunkId;
   const body = cleanText(note?.body);
   if (!hunkId || !body || !hunkIds.has(hunkId)) {
@@ -241,7 +247,7 @@ const normalizeHunkNote = (note, hunkIds, index) => {
 /** @param {any} item @param {string} fallbackId @param {ReturnType<typeof indexFiles>} index */
 const normalizeHunkGroup = (item, fallbackId, index) => {
   const id = oneLine(item?.id) || fallbackId;
-  const hunkIds = normalizeStringArray(item?.hunkIds);
+  const hunkIds = normalizeHunkIds(item?.hunkIds, index.hunkById);
   if (!id || hunkIds.length === 0 || hunkIds.length > MAX_HUNKS_PER_WALKTHROUGH_GROUP) {
     return null;
   }
@@ -469,7 +475,7 @@ const assertWalkthroughHunkIdsResolve = (input, files) => {
   const unresolvedHunkIds = [
     ...new Set(
       groups
-        .flatMap((group) => normalizeStringArray(group?.hunkIds))
+        .flatMap((group) => normalizeHunkIds(group?.hunkIds, hunkById))
         .filter((hunkId) => !hunkById.has(hunkId)),
     ),
   ];
