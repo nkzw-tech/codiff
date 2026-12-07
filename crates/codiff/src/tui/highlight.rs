@@ -69,9 +69,26 @@ pub struct Palette {
     pub deleted_word: Color,
     /// The band behind file and card headers.
     pub header: Color,
+    pub selection: Color,
+    pub muted: Color,
+    pub reference: Color,
+    pub focus: Color,
+    pub search_match: Style,
 }
 
 impl Palette {
+    pub fn bar(&self) -> Style {
+        self.code.bg(self.header)
+    }
+
+    pub fn selected(&self) -> Style {
+        self.code.bg(self.selection).remove_modifier(Modifier::DIM)
+    }
+
+    pub fn found(&self, current: bool) -> Style {
+        if current { self.search_match } else { Style::new().add_modifier(Modifier::UNDERLINED) }
+    }
+
     pub fn new(mode: Mode) -> Self {
         let settings = &mode.theme().settings;
         let code = Style::new()
@@ -91,6 +108,11 @@ impl Palette {
                 added_word: rgb(0x305234),
                 deleted_word: rgb(0x65322f),
                 header: rgb(0x2a2a2a),
+                selection: rgb(0x24374f),
+                muted: rgb(0xa8afb8),
+                reference: rgb(0xeb9a3d),
+                focus: rgb(0x90baff),
+                search_match: Style::new().bg(rgb(0x5e542f)).fg(rgb(0xffedb0)),
             },
             Mode::Light => Self {
                 code,
@@ -101,6 +123,11 @@ impl Palette {
                 added_word: rgb(0xc8eed0),
                 deleted_word: rgb(0xffcdca),
                 header: rgb(0xeeeeee),
+                selection: rgb(0xdfeefb),
+                muted: rgb(0x596571),
+                reference: rgb(0x9d550b),
+                focus: rgb(0x285cac),
+                search_match: Style::new().bg(rgb(0xffe792)).fg(rgb(0x41320d)),
             },
         }
     }

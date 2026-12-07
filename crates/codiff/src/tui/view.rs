@@ -46,7 +46,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     if let Some(browser) = &app.browser {
         app.links.clear();
-        browser.draw(frame);
+        browser.draw(frame, &app.palette);
         return;
     }
     let walkthrough = app.view == View::Walkthrough;
@@ -107,7 +107,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             put_input_cursor(frame, app, diff, row);
         }
         None => match &app.search {
-            Some(search) => draw_search(frame, search, bottom),
+            Some(search) => draw_search(frame, search, bottom, &app.palette),
             None => draw_hints(frame, app, bottom),
         },
     }
@@ -198,7 +198,10 @@ fn draw_composer_hints(frame: &mut Frame, app: &App, area: Rect) {
     };
     let notice = app.notice.as_ref().map(|notice| format!(" {notice} ·")).unwrap_or_default();
     let hints = format!("{notice} {} · enter · shift+enter new line · esc cancels", composer.title);
-    frame.render_widget(Paragraph::new(fit(&hints, usize::from(area.width))).reversed(), area);
+    frame.render_widget(
+        Paragraph::new(fit(&hints, usize::from(area.width))).style(app.palette.bar()),
+        area,
+    );
 }
 
 fn put_input_cursor(frame: &mut Frame, app: &App, area: Rect, row: usize) {
@@ -256,18 +259,20 @@ fn draw_top_bar(frame: &mut Frame, app: &App, area: Rect) {
     // The label shows in full when it can, and a long path gives up its start first. A
     // label too long even then, such as a pull request's title, ends in an ellipsis.
     let room = usize::from(area.width).saturating_sub(width(&style) + 2);
-    let label = format!("  ·  {}", app.label);
-    let left = format!(
-        " {}{label}",
-        // Room for the leading space and one before the style.
-        keep_end(&root, room.saturating_sub(width(&label) + 2))
-    );
-    let left = match width(&left) < room {
-        true => fit(&left, room),
-        false => format!("{}… ", fit(&left, room.saturating_sub(2))),
+    let root = keep_end(&root, room.saturating_sub(width(&app.label) + 7));
+    let prefix = clip(&format!(" {root}  ·  "), room);
+    let cells = room.saturating_sub(width(&prefix));
+    let label = if width(&app.label) < cells {
+        fit(&app.label, cells)
+    } else {
+        clip(&format!("{}… ", fit(&app.label, cells.saturating_sub(2))), cells)
     };
-    let line = Line::from(vec![Span::raw(left), Span::raw(format!("{style}  ")).dim()]);
-    frame.render_widget(Paragraph::new(line).reversed(), area);
+    let line = Line::from(vec![
+        Span::raw(prefix).fg(app.palette.muted),
+        Span::raw(label).bold(),
+        Span::raw(format!("{style}  ")).fg(app.palette.muted),
+    ]);
+    frame.render_widget(Paragraph::new(line).style(app.palette.bar()), area);
 }
 
 /// `text` cut to at most `cells` terminal cells, without the padding [`fit`] adds, so
@@ -278,7 +283,7 @@ fn clip(text: &str, cells: usize) -> String {
 
 /// The search at the bottom, with which of its matches is current out of how many, as
 /// Codiff counts them.
-fn draw_search(frame: &mut Frame, search: &Search, area: Rect) {
+fn draw_search(frame: &mut Frame, search: &Search, area: Rect, palette: &Palette) {
     let count = match (search.is_blank(), search.found.len()) {
         (true, _) => String::new(),
         (false, 0) => "  0/0".to_owned(),
@@ -290,7 +295,10 @@ fn draw_search(frame: &mut Frame, search: &Search, area: Rect) {
         usize::from(area.width).saturating_sub(width(label) + width(&count) + width(keys) + 1);
     let query = keep_end(&search.query, room);
     let line = format!("{label}{query}{count}{keys}");
-    frame.render_widget(Paragraph::new(fit(&line, usize::from(area.width))).reversed(), area);
+    frame.render_widget(
+        Paragraph::new(fit(&line, usize::from(area.width))).style(palette.bar()),
+        area,
+    );
     let x = u16::try_from(width(label) + width(&query)).unwrap_or(u16::MAX);
     frame.set_cursor_position(Position::new(area.x + x.min(area.width.saturating_sub(1)), area.y));
 }
@@ -335,7 +343,7 @@ fn draw_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
     app.tree_scroll = app.tree_scroll.min(entries.saturating_sub(height));
 
     let highlight = |line: Line<'static>, selected: bool| match (selected, app.focus) {
-        (true, Focus::Files) => line.reversed(),
+        (true, Focus::Files) => line.patch_style(app.palette.selected()).bold(),
         (true, Focus::Diff) => line.bold(),
         _ => line,
     };
@@ -461,7 +469,7 @@ fn row_line(app: &App, row: &Row, width: usize, found: &[(&Found, bool)]) -> Lin
         Row::Spacer => Line::from(""),
         Row::StopTitle(index) => stop_title(app, *index, width),
         Row::SupportTitle => Line::from(fit(" Support", width)).bold(),
-        Row::Prose(text) => prose(text, &on_side(found, None)),
+        Row::Prose(text) => prose(text, &on_side(found, None), &app.palette),
         Row::Card { file, section, count, viewed, folded, .. } => card_header(
             app,
             *file,
@@ -531,8 +539,8 @@ fn card_half(row: &Row, cells: usize) -> Vec<Span<'static>> {
     spans
 }
 
-/// Marks the cursor's row: the line numbers on its side are reversed, and a row without
-/// them shows a bar in its first cell, or reverses that cell when it holds text.
+/// Tint the line-number gutter on the cursor's side, keeping the code's syntax and
+/// diff colors visible. Rows without numbers get a single marked cell.
 fn draw_cursor(frame: &mut Frame, app: &App, area: Rect) {
     let Some(offset) =
         app.cursor.checked_sub(app.scroll).filter(|offset| *offset < usize::from(area.height))
@@ -559,15 +567,14 @@ fn draw_cursor(frame: &mut Frame, app: &App, area: Rect) {
             let cell = &mut frame.buffer_mut()[(x, y)];
             if cell.symbol() == " " {
                 cell.set_symbol("▌");
-            } else {
-                cell.modifier.insert(Modifier::REVERSED);
             }
+            cell.set_style(app.palette.selected().fg(app.palette.focus).bold());
             return;
         }
     };
     let buffer = frame.buffer_mut();
     for x in from..from.saturating_add(cells).min(area.right()) {
-        buffer[(x, y)].modifier.insert(Modifier::REVERSED);
+        buffer[(x, y)].set_style(app.palette.selected().fg(app.palette.focus).bold());
     }
 }
 
@@ -610,7 +617,7 @@ fn answer_span(part: &Part) -> Span<'static> {
 }
 
 /// A line of prose, with `code` in backticks set apart.
-fn prose(text: &str, found: &[(Range<usize>, bool)]) -> Line<'static> {
+fn prose(text: &str, found: &[(Range<usize>, bool)], palette: &Palette) -> Line<'static> {
     let mut spans = vec![Span::raw("   ")];
     let mut start = 0;
     for (index, part) in text.split('`').enumerate() {
@@ -626,7 +633,7 @@ fn prose(text: &str, found: &[(Range<usize>, bool)]) -> Line<'static> {
             .collect();
         match within.is_empty() {
             true => spans.push(span),
-            false => spans.extend(set_apart(span, &within)),
+            false => spans.extend(set_apart(span, &within, palette)),
         }
         start = end;
     }
@@ -669,7 +676,7 @@ fn header(
     let found: Vec<(Range<usize>, bool)> =
         found.iter().map(|(at, current)| (at.start + shift..at.end + shift, *current)).collect();
     let label = line.spans.remove(0);
-    for (at, span) in set_apart(label, &found).into_iter().enumerate() {
+    for (at, span) in set_apart(label, &found, palette).into_iter().enumerate() {
         line.spans.insert(at, span);
     }
     line.spans.extend([Span::raw(CHECKBOX_GAP), Span::raw(checkbox)]);
@@ -706,7 +713,7 @@ fn draw_stepper(frame: &mut Frame, app: &App, area: Rect) {
     let node = |item: usize, spans: &mut Vec<Span<'static>>, current_at: &mut usize| {
         if item == app.selected {
             *current_at = spans.iter().map(Span::width).sum();
-            spans.push(Span::raw(format!(" {} ", item + 1)).reversed().bold());
+            spans.push(Span::styled(format!(" {} ", item + 1), app.palette.selected().bold()));
         } else if app.visited.get(item) == Some(&true) {
             spans.push(Span::raw(" ✓ ").fg(app.palette.added_sign));
         } else {
@@ -846,10 +853,7 @@ fn code_spans(
         if let Some((range, current)) = found.get(found_at)
             && range.start < ends
         {
-            style = match current {
-                true => style.bg(Color::Yellow).fg(Color::Black),
-                false => style.add_modifier(Modifier::REVERSED),
-            };
+            style = style.patch(palette.found(*current));
         }
         // Characters joined into one, such as an emoji with a skin tone, show as one. A tab
         // or a control character is one of its own, shown as file content is.
@@ -886,21 +890,24 @@ fn code_spans(
 }
 
 /// `span` with the text in `found` set apart as matches are, the current one most.
-fn set_apart(span: Span<'static>, found: &[(Range<usize>, bool)]) -> Vec<Span<'static>> {
+fn set_apart(
+    span: Span<'static>,
+    found: &[(Range<usize>, bool)],
+    palette: &Palette,
+) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     let mut from = 0;
     let text = span.content.to_string();
-    let look = |current: bool| match current {
-        true => span.style.bg(Color::Yellow).fg(Color::Black),
-        false => span.style.add_modifier(Modifier::REVERSED),
-    };
     for (at, current) in found {
         let (start, end) = (at.start.min(text.len()), at.end.min(text.len()));
         if start < from || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
             continue;
         }
         spans.push(Span::styled(text[from..start].to_owned(), span.style));
-        spans.push(Span::styled(text[start..end].to_owned(), look(*current)));
+        spans.push(Span::styled(
+            text[start..end].to_owned(),
+            span.style.patch(palette.found(*current)),
+        ));
         from = end;
     }
     spans.push(Span::styled(text[from..].to_owned(), span.style));
@@ -1213,7 +1220,7 @@ mod tests {
             let spans = code_spans(line, &Vec::new(), &palette, 6, 0, found);
             spans.into_iter().find(|span| span.content.contains(family)).unwrap().style.bg
         };
-        assert_eq!(shown(&line, &[(woman..woman + 4, true)]), Some(Color::Yellow));
+        assert_eq!(shown(&line, &[(woman..woman + 4, true)]), palette.search_match.bg);
         line.changed = std::iter::once(woman..woman + 4).collect();
         assert_eq!(shown(&line, &[]), Some(palette.added_word));
     }

@@ -1130,15 +1130,13 @@ fn o_moves_the_cursor_between_sides_of_a_split_diff() {
     press(&mut app, KeyCode::Char('a'));
     assert_eq!(app.composer.take().unwrap().target().unwrap().label(), "src/lib.rs:1 (old)");
 
-    // The reversed line numbers show the side.
+    // The tinted line numbers show the active side.
     let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
     terminal.draw(|frame| view::draw(frame, &mut app)).unwrap();
     let y = app.diff_area.y + (app.cursor - app.scroll) as u16;
-    let reversed = |x: u16| {
-        terminal.backend().buffer()[(x, y)].modifier.contains(ratatui::style::Modifier::REVERSED)
-    };
+    let selected = |x: u16| terminal.backend().buffer()[(x, y)].bg == app.palette.selection;
     let right = app.diff_area.x + app.diff_area.width.saturating_sub(1) / 2 + 1;
-    assert!(reversed(app.diff_area.x) && !reversed(right));
+    assert!(selected(app.diff_area.x) && !selected(right));
 }
 
 #[test]
@@ -2760,7 +2758,11 @@ fn a_match_in_a_walkthroughs_prose_is_set_apart_beside_its_code_span() {
     let x = line[..line.find("to c").unwrap()].chars().count() as u16;
     let buffer = terminal.backend().buffer();
     for offset in 0..4 {
-        assert_eq!(buffer[(x + offset, y as u16)].bg, ratatui::style::Color::Yellow, "{screen}");
+        assert_eq!(
+            Some(buffer[(x + offset, y as u16)].bg),
+            app.palette.search_match.bg,
+            "{screen}"
+        );
     }
     assert_eq!(Some(buffer[(x + 4, y as u16)].bg), app.palette.code.bg);
 }
@@ -2821,8 +2823,8 @@ fn a_search_shows_the_files_it_finds_and_moves_between_its_matches() {
         let x = line[..line.find(text).unwrap()].chars().count() + "-pub ".len();
         &terminal.backend().buffer()[(x as u16, y as u16)]
     };
-    assert_eq!(cell("-pub mod a;").bg, ratatui::style::Color::Yellow);
-    assert!(cell("+pub mod b;").modifier.contains(ratatui::style::Modifier::REVERSED));
+    assert_eq!(Some(cell("-pub mod a;").bg), app.palette.search_match.bg);
+    assert!(cell("+pub mod b;").modifier.contains(ratatui::style::Modifier::UNDERLINED));
 
     press(&mut app, KeyCode::Enter);
     assert_eq!(text(&app).as_deref(), Some("pub mod b;"));
@@ -2919,7 +2921,7 @@ fn a_match_in_a_path_is_set_apart_in_its_header() {
     let line = screen.lines().nth(y).unwrap().strip_prefix('"').unwrap();
     let x = line[..line.find("lib.rs").unwrap()].chars().count();
     let cell = &terminal.backend().buffer()[(x as u16, y as u16)];
-    assert_eq!(cell.bg, ratatui::style::Color::Yellow, "{screen}");
+    assert_eq!(Some(cell.bg), app.palette.search_match.bg, "{screen}");
 }
 
 #[test]

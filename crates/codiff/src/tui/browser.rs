@@ -9,10 +9,11 @@ use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::Stylize;
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use std::pin::Pin;
 
+use super::highlight::Palette;
 use super::text::sanitize;
 use crate::watcher::Watcher;
 
@@ -24,8 +25,12 @@ pub enum Tab {
     PullRequests,
 }
 
+#[derive(Default)]
 struct Entry {
-    label: String,
+    reference: String,
+    subject: String,
+    author: String,
+    date: String,
     source: Option<Source>,
 }
 
@@ -85,7 +90,7 @@ impl Browser {
         self.more = true;
         self.opening = None;
         if tab == Tab::History {
-            self.entries.push(Entry { label: "Local changes".into(), source: None });
+            self.entries.push(Entry { subject: "Local changes".into(), ..Entry::default() });
         }
         self.load_page();
     }
@@ -114,12 +119,14 @@ impl Browser {
                             .await?
                             .into_iter()
                             .map(|pr| Entry {
-                                label: format!("#{}  {}", pr.number, sanitize(&pr.title)),
+                                reference: format!("#{}", pr.number),
+                                subject: sanitize(&pr.title),
                                 source: Some(Source::PullRequest(PullRequestRef {
                                     owner: owner.clone(),
                                     repo: repo.clone(),
                                     number: pr.number,
                                 })),
+                                ..Entry::default()
                             })
                             .collect();
                     (entries, Some((owner, repo)))
@@ -131,9 +138,15 @@ impl Browser {
 
     fn matches(&self) -> impl Iterator<Item = &Entry> {
         let query = self.query.to_lowercase();
-        self.entries
-            .iter()
-            .filter(move |entry| query.is_empty() || entry.label.to_lowercase().contains(&query))
+        self.entries.iter().filter(move |entry| {
+            query.is_empty()
+                || format!(
+                    "{}  {}  {}  ·  {}",
+                    entry.reference, entry.date, entry.subject, entry.author
+                )
+                .to_lowercase()
+                .contains(&query)
+        })
     }
 
     pub fn filter(&mut self, text: &str) {
@@ -181,7 +194,7 @@ impl Browser {
         false
     }
 
-    pub fn draw(&self, frame: &mut Frame) {
+    pub fn draw(&self, frame: &mut Frame, palette: &Palette) {
         let area = frame.area();
         let title = match self.tab {
             Tab::History => " Repository history ".into(),
@@ -193,7 +206,10 @@ impl Browser {
             },
         };
         frame.render_widget(Clear, area);
-        let block = Block::bordered().title(title);
+        let block = Block::bordered()
+            .style(palette.code)
+            .border_style(palette.code.fg(palette.muted))
+            .title(Span::styled(title, palette.code.bold()));
         let inner = block.inner(area);
         frame.render_widget(block, area);
         let [search, list, status, hints] = Layout::vertical([
@@ -203,27 +219,53 @@ impl Browser {
             Constraint::Length(1),
         ])
         .areas(inner);
-        frame.render_widget(Paragraph::new(format!("Filter: {}", self.query)), search);
+        frame.render_widget(
+            Line::from(vec![
+                Span::raw("Filter: ").fg(palette.focus).bold(),
+                Span::raw(self.query.as_str()),
+            ])
+            .style(palette.bar()),
+            search,
+        );
         let more = self.more.then_some(if self.error.is_some() && self.page == 0 {
             "Retry"
         } else {
             "Load more…"
         });
-        let labels = self.matches().map(|entry| entry.label.as_str()).chain(more);
+        let more = more.map(|label| Entry { subject: label.to_owned(), ..Entry::default() });
+        let entries = self.matches().chain(more.iter());
         let skip = (self.selected + 1).saturating_sub(usize::from(list.height));
-        let lines = labels
-            .enumerate()
-            .skip(skip)
-            .take(usize::from(list.height))
-            .map(|(index, label)| {
-                if index == self.selected {
-                    Line::from(format!("› {label}")).reversed()
-                } else {
-                    Line::from(format!("  {label}"))
+        for ((index, entry), row) in entries.enumerate().skip(skip).zip(list.rows()) {
+            let selected = index == self.selected;
+            let style = if selected { palette.selected() } else { palette.code };
+            let marker = if selected { "› " } else { "  " };
+            let mut label = Line::from(Span::raw(marker).fg(palette.focus).bold());
+            if !entry.reference.is_empty() {
+                label.push_span(Span::raw(entry.reference.as_str()).fg(palette.reference));
+                label.push_span("  ");
+            }
+            let subject = Span::raw(entry.subject.as_str());
+            label.push_span(if selected { subject.bold() } else { subject });
+            if !entry.author.is_empty() {
+                label.push_span(Span::raw(format!("  ·  {}", entry.author)).fg(palette.muted));
+            }
+            // Give the subject priority in a narrow pane. With room, dates line up
+            // along the right edge even when a subject or author is unusually long.
+            if !entry.date.is_empty() && row.width >= 60 {
+                let [body, date] =
+                    Layout::horizontal([Constraint::Fill(1), Constraint::Length(12)]).areas(row);
+                frame.render_widget(label.style(style), body);
+                frame.render_widget(
+                    Line::from(entry.date.as_str()).right_aligned().style(style.fg(palette.muted)),
+                    date,
+                );
+            } else {
+                if !entry.date.is_empty() {
+                    label.push_span(Span::raw(format!("  ·  {}", entry.date)).fg(palette.muted));
                 }
-            })
-            .collect::<Vec<_>>();
-        frame.render_widget(Paragraph::new(lines), list);
+                frame.render_widget(label.style(style), row);
+            }
+        }
         let message = if let Some(error) = &self.error {
             error.as_str()
         } else if self.opening.is_some() {
@@ -237,10 +279,18 @@ impl Browser {
         } else {
             ""
         };
-        frame.render_widget(Paragraph::new(message), status);
+        frame.render_widget(
+            Paragraph::new(message).fg(if self.error.is_some() {
+                palette.deleted_sign
+            } else {
+                palette.muted
+            }),
+            status,
+        );
         let other = if self.tab == Tab::History { "PRs" } else { "history" };
         frame.render_widget(
-            Paragraph::new(format!("↑/↓ select · enter open · tab {other} · esc back")),
+            Paragraph::new(format!("↑/↓ select · enter open · tab {other} · esc back"))
+                .fg(palette.muted),
             hints,
         );
     }
@@ -294,7 +344,7 @@ async fn history(root: &Path, page: usize, head: Option<&str>) -> Result<Vec<Ent
             "--no-show-signature",
             "--no-notes",
             "-z",
-            "--format=%H%x00%h  %as  %s  ·  %aN",
+            "--format=%H%x00%h%x00%as%x00%s%x00%aN",
             &format!("-{PAGE_SIZE}"),
             &format!("--skip={}", page * PAGE_SIZE),
             head.unwrap_or("HEAD"),
@@ -304,8 +354,57 @@ async fn history(root: &Path, page: usize, head: Option<&str>) -> Result<Vec<Ent
     .await?;
     let mut fields = log.split_terminator('\0');
     let mut entries = Vec::new();
-    while let (Some(oid), Some(label)) = (fields.next(), fields.next()) {
-        entries.push(Entry { label: sanitize(label), source: Some(Source::Commit(oid.into())) });
+    while let [Some(oid), Some(short), Some(date), Some(subject), Some(author)] =
+        std::array::from_fn(|_| fields.next())
+    {
+        entries.push(Entry {
+            reference: sanitize(short),
+            subject: sanitize(subject),
+            author: sanitize(author),
+            date: sanitize(date),
+            source: Some(Source::Commit(oid.into())),
+        });
     }
     Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::highlight::Mode;
+    use ratatui::{Terminal, backend::TestBackend, style::Modifier};
+
+    #[test]
+    fn selected_history_rows_keep_their_reference_and_metadata_colors() {
+        let state = ReviewState { root: PathBuf::new(), files: vec![], pull_request: None };
+        let mut browser = Browser::new(&state, Tab::History);
+        browser.entries.push(Entry {
+            reference: "abcd123".into(),
+            subject: "Fix colors".into(),
+            author: "Zoë".into(),
+            date: "2026-12-07".into(),
+            source: Some(Source::Commit("abcd123".into())),
+        });
+        browser.selected = 1;
+        let mut terminal = Terminal::new(TestBackend::new(80, 10)).unwrap();
+        for mode in [Mode::Light, Mode::Dark] {
+            let palette = Palette::new(mode);
+            terminal.draw(|frame| browser.draw(frame, &palette)).unwrap();
+            let row = &terminal.backend().buffer();
+            for (x, symbol, color) in [
+                (1, "›", palette.focus),
+                (3, "a", palette.reference),
+                (12, "F", palette.code.fg.unwrap()),
+                (27, "Z", palette.muted),
+                (69, "2", palette.muted),
+            ] {
+                let cell = &row[(x, 3)];
+                assert_eq!(cell.symbol(), symbol);
+                assert_eq!((cell.fg, cell.bg), (color, palette.selection));
+                assert!(!cell.modifier.contains(Modifier::REVERSED));
+            }
+            assert_eq!(row[(40, 3)].bg, palette.selection);
+            assert_eq!(Some(row[(40, 2)].bg), palette.code.bg);
+        }
+    }
 }
