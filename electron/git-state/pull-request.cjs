@@ -1287,6 +1287,7 @@ module.exports = {
   getGhCommand,
   getPullRequestHeadImageSource,
   ghApi,
+  githubOperation,
   listPullRequestHistory,
   normalizeGitHubCommit,
   normalizeGitHubPullRequestCommit,

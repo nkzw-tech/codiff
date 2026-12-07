@@ -41,7 +41,11 @@ pub struct Opened {
 }
 
 enum Loaded {
-    Entries { entries: Vec<Entry>, repository: Option<(String, String)> },
+    Entries {
+        entries: Vec<Entry>,
+        repository: Option<(String, String)>,
+        next_cursor: Option<String>,
+    },
     Review(Box<Opened>),
 }
 
@@ -53,6 +57,7 @@ pub struct Browser {
     query: String,
     selected: usize,
     page: usize,
+    next_cursor: Option<String>,
     more: bool,
     error: Option<String>,
     loading: Option<Pin<Box<dyn Future<Output = Result<Loaded>> + Send>>>,
@@ -72,6 +77,7 @@ impl Browser {
             query: String::new(),
             selected: 0,
             page: 0,
+            next_cursor: None,
             more: true,
             error: None,
             loading: None,
@@ -92,74 +98,99 @@ impl Browser {
         self.selected = 0;
         self.query.clear();
         self.page = 0;
+        self.next_cursor = None;
         self.more = true;
         self.opening = None;
         if tab == Tab::History {
             self.entries.push(Entry { subject: "Local changes".into(), ..Entry::default() });
         }
-        self.load_page();
+        self.load_page(false);
     }
 
-    fn load_page(&mut self) {
+    fn load_page(&mut self, debounce: bool) {
         self.error = None;
         let (tab, root, repo, page) =
             (self.tab, self.root.clone(), self.repository.clone(), self.page);
+        let query = self.query.clone();
+        let cursor = self.next_cursor.clone();
         // Keep subsequent history pages on the same tip if HEAD moves while browsing.
         let history_head = self.entries.iter().find_map(|entry| match &entry.source {
             Some(Source::Commit(oid)) => Some(oid.clone()),
             _ => None,
         });
         self.loading = Some(Box::pin(async move {
-            let (entries, repository) = match tab {
-                Tab::History => (history(&root, page, history_head.as_deref()).await?, repo),
+            let (entries, repository, next_cursor) = match tab {
+                Tab::History => (history(&root, page, history_head.as_deref()).await?, repo, None),
                 Tab::PullRequests => {
+                    if debounce {
+                        tokio::time::sleep(std::time::Duration::from_millis(220)).await;
+                    }
                     let (owner, repo) = match repo {
                         Some(repo) => repo,
                         None => default_github_repository(&root)
                             .await?
                             .context("No GitHub remote in this repository.")?,
                     };
-                    let entries =
-                        pull_request::list_open(&root, &owner, &repo, page + 1, PAGE_SIZE)
-                            .await?
-                            .into_iter()
-                            .map(|pr| Entry {
-                                reference: format!("#{}", pr.number),
-                                subject: sanitize(&pr.title),
-                                source: Some(Source::PullRequest(PullRequestRef {
-                                    owner: owner.clone(),
-                                    repo: repo.clone(),
-                                    number: pr.number,
-                                })),
-                                ..Entry::default()
-                            })
-                            .collect();
-                    (entries, Some((owner, repo)))
+                    let result = pull_request::list_open(
+                        &root,
+                        &owner,
+                        &repo,
+                        &query,
+                        cursor.as_deref(),
+                        PAGE_SIZE,
+                    )
+                    .await?;
+                    let entries = result
+                        .entries
+                        .into_iter()
+                        .map(|pr| Entry {
+                            reference: format!("#{}", pr.number),
+                            subject: sanitize(&pr.title),
+                            source: Some(Source::PullRequest(PullRequestRef {
+                                owner: owner.clone(),
+                                repo: repo.clone(),
+                                number: pr.number,
+                            })),
+                            ..Entry::default()
+                        })
+                        .collect();
+                    (entries, Some((owner, repo)), result.next_cursor)
                 }
             };
-            Ok(Loaded::Entries { entries, repository })
+            Ok(Loaded::Entries { entries, repository, next_cursor })
         }));
     }
 
     fn matches(&self) -> impl Iterator<Item = &Entry> {
-        let query = self.query.to_lowercase();
+        let query = self.query.trim().to_lowercase();
         self.entries.iter().filter(move |entry| {
-            query.is_empty()
-                || format!(
-                    "{}  {}  {}  ·  {}",
-                    entry.reference, entry.date, entry.subject, entry.author
-                )
-                .to_lowercase()
-                .contains(&query)
+            if self.tab == Tab::PullRequests || query.is_empty() {
+                return true;
+            }
+            let Some(Source::Commit(oid)) = &entry.source else { return false };
+            oid.contains(&query)
+                || entry.subject.to_lowercase().contains(&query)
+                || entry.author.to_lowercase().contains(&query)
         })
     }
 
+    fn query_changed(&mut self) {
+        self.selected = 0;
+        if self.tab == Tab::PullRequests {
+            self.entries.clear();
+            self.next_cursor = None;
+            self.page = 0;
+            self.more = true;
+            self.load_page(true);
+        }
+    }
+
     pub fn filter(&mut self, text: &str) {
-        if self.opening.is_some() {
+        if self.opening.is_some() || text.is_empty() {
             return;
         }
         self.query.push_str(text);
-        self.selected = 0;
+        self.query_changed();
     }
 
     /// Returns true to dismiss the picker.
@@ -176,10 +207,7 @@ impl Browser {
             KeyCode::Up => self.selected = self.selected.saturating_sub(1),
             KeyCode::Home => self.selected = 0,
             KeyCode::End => self.selected = count.saturating_sub(1),
-            KeyCode::Backspace => {
-                self.query.pop();
-                self.selected = 0;
-            }
+            KeyCode::Backspace if self.query.pop().is_some() => self.query_changed(),
             KeyCode::Char(c)
                 if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
@@ -191,7 +219,7 @@ impl Browser {
                     self.opening = Some(Target { repo: self.root.clone(), source });
                     self.error = None;
                 } else if self.more {
-                    self.load_page();
+                    self.load_page(false);
                 }
             }
             _ => {}
@@ -232,11 +260,9 @@ impl Browser {
             .style(palette.bar()),
             search,
         );
-        let more = self.more.then_some(if self.error.is_some() && self.page == 0 {
-            "Retry"
-        } else {
-            "Load more…"
-        });
+        let more = (self.more && self.loading.is_none()).then_some(
+            if self.error.is_some() && self.page == 0 { "Retry" } else { "Load more…" },
+        );
         let more = more.map(|label| Entry { subject: label.to_owned(), ..Entry::default() });
         let entries = self.matches().chain(more.iter());
         let skip = (self.selected + 1).saturating_sub(usize::from(list.height));
@@ -323,9 +349,13 @@ impl Browser {
         browser.opening = None;
         match result {
             Ok(Loaded::Review(review)) => return Some(*review),
-            Ok(Loaded::Entries { entries, repository }) => {
+            Ok(Loaded::Entries { entries, repository, next_cursor }) => {
                 browser.repository = repository;
-                browser.more = entries.len() == PAGE_SIZE;
+                browser.more = match browser.tab {
+                    Tab::History => entries.len() == PAGE_SIZE,
+                    Tab::PullRequests => next_cursor.is_some(),
+                };
+                browser.next_cursor = next_cursor;
                 browser.entries.extend(entries);
                 browser.page += 1;
                 let count = browser.matches().count() + usize::from(browser.more);
@@ -378,6 +408,31 @@ mod tests {
     use super::*;
     use crate::tui::highlight::Mode;
     use ratatui::{Terminal, backend::TestBackend, style::Modifier};
+
+    #[test]
+    fn history_filters_subject_author_and_full_hash() {
+        let state = ReviewState { root: PathBuf::new(), files: vec![], pull_request: None };
+        let mut browser = Browser::new(&state, Tab::History);
+        browser.entries.push(Entry {
+            reference: "abcd123".into(),
+            subject: "Fix colors".into(),
+            author: "Zoë".into(),
+            date: "2026-12-07".into(),
+            source: Some(Source::Commit("abcd1234567890".into())),
+        });
+        for (query, count) in [
+            ("  ", 2),
+            (" FIX ", 1),
+            ("4567890", 1),
+            ("zOË", 1),
+            ("local changes", 0),
+            ("2026-12", 0),
+            ("fxclr", 0),
+        ] {
+            browser.query = query.into();
+            assert_eq!(browser.matches().count(), count, "{query}");
+        }
+    }
 
     #[test]
     fn selected_history_rows_keep_their_reference_and_metadata_colors() {

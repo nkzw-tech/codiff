@@ -962,7 +962,7 @@ fn fake_gh() -> TempDir {
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
     write(
         "pull.json",
-        r#"{"title":"Name the top","body":"\n\nRenames it.","head":{"sha":"abc123"},"user":{"login":"me"},"node_id":"PR_7"}"#,
+        r#"{"number":7,"state":"open","title":"Name the top","body":"\n\nRenames it.","head":{"sha":"abc123"},"user":{"login":"me"},"node_id":"PR_7"}"#,
     );
     write(
         "files.json",
@@ -995,13 +995,27 @@ case "$*" in
       exit 1
     fi
     echo '{{}}' ;;
-  *"/pulls?state=open&per_page=50&page=1")
-    if [ -e "$d/page1" ]; then cat "$d/page1"; else echo '[{{"number":7,"title":"Name the top"}}]'; fi ;;
-  *"/pulls?state=open&per_page=50&page=2") echo '[{{"number":7,"title":"Name the top"}}]' ;;
+  */pulls/8) echo '{{"number":8,"state":"closed","title":"Closed PR"}}' ;;
+  */pulls/404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   */reviews?per_page*)
     if [ -e "$d/pending" ]; then echo '[[{{"state":"PENDING"}}]]'; else echo '[[]]'; fi ;;
   *"graphql --input -"*)
-    cat >> "$d/mutations"
+    request=$(cat)
+    case "$request" in
+      *ListPullRequests*)
+        if [ -e "$d/list.json" ]; then cat "$d/list.json"; else
+          echo '{{"data":{{"repository":{{"pullRequests":{{"nodes":[{{"number":7,"title":"Name the top"}}],"pageInfo":{{"hasNextPage":false}}}}}}}}}}'
+        fi
+        exit 0 ;;
+      *SearchPullRequests*)
+        printf '%s\n' "$request" >> "$d/searches"
+        case "$request" in
+          *'"after":"next"'*) cat "$d/next.json" ;;
+          *) cat "$d/search.json" ;;
+        esac
+        exit 0 ;;
+    esac
+    printf '%s' "$request" >> "$d/mutations"
     if [ -e "$d/slow" ]; then sleep 1; fi
     echo >> "$d/mutations"
     if [ -n "$fail" ]; then
@@ -1074,10 +1088,28 @@ fn filters_across_pr_pages_and_retries_a_failed_open() {
     let repo = review();
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
     let gh = fake_gh();
-    let first: Vec<_> = (8..58)
-        .map(|number| serde_json::json!({"number": number, "title": "Earlier entry"}))
-        .collect();
-    std::fs::write(gh.path().join("page1"), serde_json::to_vec(&first).unwrap()).unwrap();
+    for (name, data) in [
+        (
+            "list.json",
+            serde_json::json!({"data":{"repository":{"pullRequests":{
+                "nodes":[{"number":9,"title":"Earlier entry"}], "pageInfo":{"hasNextPage":false}
+            }}}}),
+        ),
+        (
+            "search.json",
+            serde_json::json!({"data":{"search":{
+                "nodes":[{"number":10,"title":"Top name first"}], "pageInfo":{"hasNextPage":true,"endCursor":"next"}
+            }}}),
+        ),
+        (
+            "next.json",
+            serde_json::json!({"data":{"search":{
+                "nodes":[{"number":7,"title":"Name the top"}], "pageInfo":{"hasNextPage":false}
+            }}}),
+        ),
+    ] {
+        std::fs::write(gh.path().join(name), data.to_string()).unwrap();
+    }
     std::fs::write(gh.path().join("fail-comments"), "").unwrap();
     let program = gh.path().join("gh");
     let env = [("CODIFF_GH_PATH", program.to_str().unwrap())];
@@ -1085,7 +1117,26 @@ fn filters_across_pr_pages_and_retries_a_failed_open() {
     session.wait_for("fn top() {}");
     session.send(b"P");
     session.wait_for("Earlier entry");
-    session.send(b"Name the top\r");
+    session.send(b"name TOP");
+    session.wait_for("Top name first");
+    session.send(b"\x1b[B\r");
+    session.wait_for("#7  Name the top");
+    let searches = std::fs::read_to_string(gh.path().join("searches")).unwrap();
+    let last: serde_json::Value = serde_json::from_str(searches.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        last["variables"]["search"],
+        r#"repo:owner/repo is:pr is:open in:title sort:updated-desc "name" "TOP""#
+    );
+    assert_eq!(last["variables"]["after"], "next");
+    session.send(&[0x7f; 8]);
+    session.wait_for("Earlier entry");
+    session.send(b"404");
+    session.wait_for("No matching entries.");
+    session.send(&[0x7f; 3]);
+    session.wait_for("Earlier entry");
+    session.send(b"!8");
+    session.wait_for("No matching entries.");
+    session.send(b"\x7f\x7f#7");
     session.wait_for("#7  Name the top");
     session.send(b"\r");
     session.wait_for("HTTP 404");

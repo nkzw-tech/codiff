@@ -48,17 +48,90 @@ pub struct OpenPullRequest {
     pub title: String,
 }
 
-/// Lists one page of open pull requests, newest first.
+pub struct OpenPullRequestPage {
+    pub entries: Vec<OpenPullRequest>,
+    pub next_cursor: Option<String>,
+}
+
+/// Mirrors the desktop's open PR picker: exact numbers or GitHub title search,
+/// scoped to this repository and sorted by last update.
 pub async fn list_open(
     root: &Path,
     owner: &str,
     repo: &str,
-    page: usize,
+    search: &str,
+    after: Option<&str>,
     per_page: usize,
-) -> Result<Vec<OpenPullRequest>> {
-    let path = format!("repos/{owner}/{repo}/pulls?state=open&per_page={per_page}&page={page}");
-    serde_json::from_slice(&gh(root, &[&path], None).await?)
-        .context("Invalid GitHub pull request list")
+) -> Result<OpenPullRequestPage> {
+    let search: String = search.trim().chars().take(200).collect();
+    let number = search.strip_prefix(['#', '!']).unwrap_or(&search);
+    if (1..=10).contains(&number.len())
+        && !number.starts_with('0')
+        && number.bytes().all(|c| c.is_ascii_digit())
+    {
+        #[derive(serde::Deserialize)]
+        struct Detail {
+            state: String,
+            #[serde(flatten)]
+            pr: OpenPullRequest,
+        }
+        let path = format!("repos/{owner}/{repo}/pulls/{number}");
+        let entry = match gh(root, &[&path], None).await {
+            Ok(bytes) => {
+                let detail: Detail =
+                    serde_json::from_slice(&bytes).context("Invalid GitHub pull request")?;
+                (detail.state == "open").then_some(detail.pr)
+            }
+            Err(err) if err.to_string().contains("(HTTP 404)") => None,
+            Err(err) => return Err(err),
+        };
+        return Ok(OpenPullRequestPage { entries: entry.into_iter().collect(), next_cursor: None });
+    }
+
+    let request = if search.is_empty() {
+        serde_json::json!({
+            "query": include_str!("../../../../config/github/list-pull-requests.graphql"),
+            "variables": {
+                "owner": owner, "name": repo, "states": ["OPEN"],
+                "order": { "field": "UPDATED_AT", "direction": "DESC" },
+                "first": per_page, "after": after
+            }
+        })
+    } else {
+        // Quote each word so the filter text stays inside the chosen repository and state.
+        let mut query = format!("repo:{owner}/{repo} is:pr is:open in:title sort:updated-desc");
+        for term in search.replace(['"', '\\'], " ").split_whitespace() {
+            query.push_str(&format!(" \"{term}\""));
+        }
+        serde_json::json!({
+            "query": include_str!("../../../../config/github/search-pull-requests.graphql"),
+            "variables": { "search": query, "first": per_page, "after": after }
+        })
+    };
+    let data: Value = serde_json::from_slice(
+        &gh(root, &["graphql", "--input", "-"], Some(request.to_string().as_bytes())).await?,
+    )?;
+    let connection = if search.is_empty() {
+        &data["data"]["repository"]["pullRequests"]
+    } else {
+        &data["data"]["search"]
+    };
+    let nodes: Vec<Option<OpenPullRequest>> = serde_json::from_value(connection["nodes"].clone())
+        .context("Invalid GitHub pull request list")?;
+    let next_cursor = if connection["pageInfo"]["hasNextPage"]
+        .as_bool()
+        .context("Missing GitHub page information")?
+    {
+        Some(
+            connection["pageInfo"]["endCursor"]
+                .as_str()
+                .context("Missing GitHub page cursor")?
+                .to_owned(),
+        )
+    } else {
+        None
+    };
+    Ok(OpenPullRequestPage { entries: nodes.into_iter().flatten().collect(), next_cursor })
 }
 
 /// A comment of a pull request review, on one line or ending on it.

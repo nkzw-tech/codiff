@@ -1,0 +1,28 @@
+query ListPullRequests(
+  $owner: String!
+  $name: String!
+  $states: [PullRequestState!]
+  $order: IssueOrder!
+  $after: String
+  $first: Int!
+) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: $states, orderBy: $order, after: $after, first: $first) {
+      nodes {
+        number
+        title
+        url
+        updatedAt
+        state
+        isDraft
+        author {
+          login
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}

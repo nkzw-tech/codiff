@@ -1,0 +1,21 @@
+query SearchPullRequests($search: String!, $after: String, $first: Int!) {
+  search(type: ISSUE, query: $search, after: $after, first: $first) {
+    nodes {
+      ... on PullRequest {
+        number
+        title
+        url
+        updatedAt
+        state
+        isDraft
+        author {
+          login
+        }
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}

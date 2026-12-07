@@ -50,7 +50,7 @@ The macOS, Linux, and Windows apps each include one `codiff` command. It opens t
 
 With a clean working tree, the TUI opens history with the latest commit selected. With local changes, it opens their diff.
 
-Inside a terminal review, press `H` to browse the current branch’s commit history or `P` to browse open GitHub pull requests. Type to filter the loaded entries, use the arrow keys to select one, and press Enter to review it. Tab switches lists and Esc returns to the current review. Select **Local changes** in history to return to your working tree.
+Inside a terminal review, press `H` to browse the current branch’s commit history or `P` to browse open GitHub pull requests. In history, type part of a commit subject, author, or SHA to filter the loaded commits. In the PR list, type title words to search all open PRs in the repository, or enter a number such as `#42` to find that PR. Use the arrow keys to select a result and press Enter to review it. Tab switches lists and Esc returns to the current review. Select **Local changes** in history to return to your working tree.
 
 In the file tree, press `w` to open a cached walkthrough or generate one for the current review. Press `w` again to return to the file tree. Switching back resumes the same walkthrough stop.
 
