@@ -94,11 +94,11 @@ pub async fn read_state(
     let mut pull_request = None;
     let files = match source {
         None => generated::annotate(&root, working_tree::read(&root, options).await?, None).await,
-        // Codiff marks generated files of a pull request by the working tree's attributes.
         Some(Source::PullRequest(reference)) => {
             let (files, details) = pull_request::read(&root, reference).await?;
+            let files = generated::annotate(&root, files, Some(&details.head_sha)).await;
             pull_request = Some(details);
-            generated::annotate(&root, files, None).await
+            files
         }
         Some(Source::Branch(reference)) => {
             let branch = async {

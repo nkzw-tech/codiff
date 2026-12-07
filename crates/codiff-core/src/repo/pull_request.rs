@@ -68,7 +68,25 @@ pub async fn read(
     let metadata = async {
         let metadata = read_metadata(root, reference).await?;
         let head_sha = metadata["head"]["sha"].as_str().unwrap_or_default().to_owned();
-        check_remote(root, reference, &head_sha).await?;
+        let remote = check_remote(root, reference, &head_sha).await?;
+        if matches!(head_sha.len(), 40 | 64)
+            && head_sha.bytes().all(|c| c.is_ascii_hexdigit())
+            && !crate::git::git_ok(root, &["cat-file", "-e", &format!("{head_sha}^{{commit}}")])
+                .await
+        {
+            let number = reference.number;
+            let refspec =
+                format!("+refs/pull/{number}/head:refs/codiff/pull-requests/{number}/head");
+            // Keep the API diff usable when the clone cannot fetch over its Git transport.
+            let _ = tokio::time::timeout(
+                Duration::from_secs(10),
+                git(
+                    root,
+                    &["fetch", "--no-tags", "--no-write-fetch-head", "--", &remote, &refspec],
+                ),
+            )
+            .await;
+        }
         Ok((metadata, head_sha))
     };
     // Viewing a pull request works even when GitHub can't say what was viewed.
@@ -636,7 +654,7 @@ fn patch_from_file(file: &Value, path: &str, old_path: &str) -> String {
 /// Fails unless a remote of the repository is the pull request's repository: a
 /// github.com remote with its name, or another remote with its name whose pull request
 /// head is the one GitHub reports, such as an SSH host alias.
-async fn check_remote(root: &Path, reference: &PullRequestRef, head_sha: &str) -> Result<()> {
+async fn check_remote(root: &Path, reference: &PullRequestRef, head_sha: &str) -> Result<String> {
     let names = git(root, &["remote"]).await.unwrap_or_default();
     // The configured URLs, not `git remote -v`, which applies insteadOf rewrites. Push
     // URLs count too, since a number resolves through them.
@@ -656,11 +674,11 @@ async fn check_remote(root: &Path, reference: &PullRequestRef, head_sha: &str) -
     let same = |owner: &str, repo: &str| {
         owner.eq_ignore_ascii_case(&reference.owner) && repo.eq_ignore_ascii_case(&reference.repo)
     };
-    if remotes
+    if let Some((name, _)) = remotes
         .iter()
-        .any(|(_, url)| github_repository(url).is_some_and(|(owner, repo)| same(&owner, &repo)))
+        .find(|(_, url)| github_repository(url).is_some_and(|(owner, repo)| same(&owner, &repo)))
     {
-        return Ok(());
+        return Ok(name.clone());
     }
     let head_ref = format!("refs/pull/{}/head", reference.number);
     for (name, url) in &remotes {
@@ -676,7 +694,7 @@ async fn check_remote(root: &Path, reference: &PullRequestRef, head_sha: &str) -
             fields.next().is_some_and(|sha| sha.eq_ignore_ascii_case(head_sha))
                 && fields.next() == Some(head_ref.as_str())
         }) {
-            return Ok(());
+            return Ok(name.clone());
         }
     }
     bail!(

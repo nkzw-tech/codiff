@@ -17,7 +17,20 @@ pub async fn git_bytes<S: AsRef<OsStr>>(
     args: &[S],
     input: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
-    let mut child = Command::new("git")
+    git_bytes_with_index(repo, args, input, None).await
+}
+
+pub(crate) async fn git_bytes_with_index<S: AsRef<OsStr>>(
+    repo: &Path,
+    args: &[S],
+    input: Option<&[u8]>,
+    index: Option<&Path>,
+) -> Result<Vec<u8>> {
+    let mut command = Command::new("git");
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
+    }
+    let mut child = command
         .arg("-C")
         .arg(repo)
         .args(args)

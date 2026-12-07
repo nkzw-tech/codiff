@@ -2039,3 +2039,52 @@ fn send_comments_in_rex(agents: &str, seconds: &str) -> (Session, TempDir) {
 fn read_json(path: &std::path::Path) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
+
+#[test]
+fn a_pr_only_generated_rule_uses_the_fetched_head_and_leaves_the_checkout_alone() {
+    let remote = Repo::new();
+    remote.write(".gitattributes", "src/app.rs linguist-generated\n");
+    let head = remote.commit_all("Generated on the PR branch");
+    remote.git(&["update-ref", "refs/pull/7/head", &head]);
+    let repo = review();
+    repo.write(".gitattributes", "src/app.rs -linguist-generated\n");
+    let url = "https://github.com/owner/repo.git";
+    repo.git(&["remote", "add", "origin", url]);
+    repo.git(&["config", &format!("url.{}.insteadOf", remote.path().display()), url]);
+    let gh = fake_gh();
+    let metadata = gh.path().join("pull.json");
+    let original = std::fs::read_to_string(&metadata).unwrap();
+    std::fs::write(metadata, original.replace("abc123", &head)).unwrap();
+    std::fs::write(gh.path().join("diff"),
+        "diff --git a/src/app.rs b/src/app.rs\n--- a/src/app.rs\n+++ b/src/app.rs\n@@ -1 +1 @@\n-a\n+b\n@@ -20 +20 @@\n-c\n+d\n").unwrap();
+    let config = TempDir::new().unwrap();
+    let document = config.path().join("walkthrough.json");
+    let check =
+        |hunk| {
+            std::fs::write(&document, serde_json::json!({ "chapters":[{"id":"c","stops":[{
+            "id":"s","hunkIds":[format!("src/app.rs:pull-request:7:h{hunk}")],"prose":"Read it."
+        }]}]}).to_string()).unwrap();
+            std::process::Command::new(env!("CARGO_BIN_EXE_codiff"))
+                .args(["--here", "--check", "--walkthrough-file"])
+                .arg(&document)
+                .arg("https://github.com/owner/repo/pull/7")
+                .current_dir(repo.path())
+                .env("CODIFF_CONFIG_DIR", config.path())
+                .env("CODIFF_GH_PATH", gh.path().join("gh"))
+                .output()
+                .unwrap()
+        };
+    let first = check(1);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(repo.git(&["rev-parse", "refs/codiff/pull-requests/7/head"]).trim(), head);
+    let second = check(2);
+    assert!(
+        !second.status.success()
+            && String::from_utf8_lossy(&second.stderr).contains("Unresolved hunk ids")
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join(".gitattributes")).unwrap(),
+        "src/app.rs -linguist-generated\n"
+    );
+    repo.git(&["diff", "--cached", "--quiet"]);
+}

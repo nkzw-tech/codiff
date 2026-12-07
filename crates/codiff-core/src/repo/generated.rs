@@ -105,8 +105,6 @@ pub(super) async fn annotate(
     files
 }
 
-/// shortcut: on Git older than 2.40, `--source` fails and attributes are ignored; Codiff
-/// falls back to a temporary index. Port that fallback if older Git matters.
 async fn read_attribute_states(
     root: &Path,
     paths: &[&str],
@@ -122,8 +120,22 @@ async fn read_attribute_states(
     args.extend(["-z", "--stdin"]);
     args.extend(ATTRIBUTES);
     let input = format!("{}\0", paths.join("\0"));
-    let Ok(output) = git_bytes(root, &args, Some(input.as_bytes())).await else {
-        return HashMap::new();
+    let output = match git_bytes(root, &args, Some(input.as_bytes())).await {
+        Ok(output) => output,
+        Err(_) => {
+            let Some(source) = source else { return HashMap::new() };
+            let Ok(dir) = tempfile::tempdir() else { return HashMap::new() };
+            let index = dir.path().join("index");
+            use crate::git::git_bytes_with_index as run;
+            if run(root, &["read-tree", source], None, Some(&index)).await.is_err() {
+                return HashMap::new();
+            }
+            let args = ["check-attr", "--cached", "-z", "--stdin", ATTRIBUTES[0], ATTRIBUTES[1]];
+            let Ok(output) = run(root, &args, Some(input.as_bytes()), Some(&index)).await else {
+                return HashMap::new();
+            };
+            output
+        }
     };
     parse_attribute_states(&String::from_utf8_lossy(&output))
 }
