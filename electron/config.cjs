@@ -390,6 +390,19 @@ const readConfig = (configDir) => {
 };
 
 /**
+ * The terminal mode's own settings in the config file, which the app keeps as they are.
+ * @returns {unknown}
+ */
+const readTerminalSettings = () => {
+  try {
+    const raw = parseJsonc(readFileSync(getConfigPath(), 'utf8'));
+    return typeof raw?.terminal === 'object' && raw.terminal !== null ? raw.terminal : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * Write a config object to the config file as JSONC with a $schema reference.
  * @param {CodiffConfig} config
  */
@@ -399,10 +412,12 @@ const writeConfig = (config) => {
     mkdirSync(configDir, { recursive: true });
   }
 
+  const terminal = readTerminalSettings();
   const output = {
     $schema: SCHEMA_URL,
     keymap: config.keymap,
     settings: config.settings,
+    ...(terminal === undefined ? {} : { terminal }),
   };
 
   writeFileSync(getConfigPath(), JSON.stringify(output, null, 2) + '\n');

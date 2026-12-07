@@ -1,0 +1,26 @@
+---
+source: crates/codiff-core/tests/repo.rs
+expression: "format!(\"HEAD\\n{}\\nroot\\n{}\", render(&head), render(&first))"
+---
+HEAD
+Added dist/app.min.js [generated]
+  dist/app.min.js:5fb7bc3a92ae0cb40a8ec9c15c8d0e257e885c96 Ready
+    dist/app.min.js:5fb7bc3a92ae0cb40a8ec9c15c8d0e257e885c96:h1 Synthetic +1 -0 (Generated file collapsed into one review unit.)
+Modified a.txt
+  a.txt:5fb7bc3a92ae0cb40a8ec9c15c8d0e257e885c96 Ready
+    a.txt:5fb7bc3a92ae0cb40a8ec9c15c8d0e257e885c96:h1 Patch +1 -1
+    a.txt:5fb7bc3a92ae0cb40a8ec9c15c8d0e257e885c96:h2 Patch +1 -1
+Added image.png
+  image.png:5fb7bc3a92ae0cb40a8ec9c15c8d0e257e885c96 Binary
+    image.png:5fb7bc3a92ae0cb40a8ec9c15c8d0e257e885c96:h1 Synthetic +0 -0 (Binary file changed.)
+Renamed moved.txt <- move-me.txt
+  moved.txt:5fb7bc3a92ae0cb40a8ec9c15c8d0e257e885c96 Ready
+    moved.txt:5fb7bc3a92ae0cb40a8ec9c15c8d0e257e885c96:h1 Patch +3 -0
+
+root
+Added a.txt
+  a.txt:766f3738f52f50e31696e7f1aeb4b1952bb523cc Ready
+    a.txt:766f3738f52f50e31696e7f1aeb4b1952bb523cc:h1 Patch +40 -0
+Added move-me.txt
+  move-me.txt:766f3738f52f50e31696e7f1aeb4b1952bb523cc Ready
+    move-me.txt:766f3738f52f50e31696e7f1aeb4b1952bb523cc:h1 Patch +3 -0

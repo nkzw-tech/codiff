@@ -248,6 +248,186 @@
           "description": "Toggle word wrap for long diff lines."
         }
       }
+    },
+    "terminal": {
+      "type": "object",
+      "description": "Settings of the terminal mode, which shares the settings above with the app.",
+      "additionalProperties": false,
+      "properties": {
+        "walkthrough": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the agent writes a walkthrough for a review that Rex's key opens in the terminal. -w asks for one anywhere."
+        },
+        "keys": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Key bindings. Each action takes one key or a list of keys, and listing an action replaces all of its default keys. An empty string or list unbinds it.",
+          "properties": {
+            "move_down": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Move down, or select the next file.",
+              "default": ["j", "down"]
+            },
+            "move_up": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Move up, or select the previous file.",
+              "default": ["k", "up"]
+            },
+            "scroll_left": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Scroll the code left.",
+              "default": ["h", "left"]
+            },
+            "scroll_right": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Scroll the code right.",
+              "default": ["l", "right"]
+            },
+            "half_page_down": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Scroll half a page down.",
+              "default": "ctrl+d"
+            },
+            "half_page_up": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Scroll half a page up.",
+              "default": "ctrl+u"
+            },
+            "page_down": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Scroll a page down.",
+              "default": "pagedown"
+            },
+            "page_up": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Scroll a page up.",
+              "default": "pageup"
+            },
+            "top": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Jump to the top.",
+              "default": ["g", "home"]
+            },
+            "bottom": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Jump to the bottom.",
+              "default": ["G", "end"]
+            },
+            "next_file": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Next file, or stop in a walkthrough.",
+              "default": "n"
+            },
+            "previous_file": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Previous file, or stop in a walkthrough.",
+              "default": "p"
+            },
+            "search_diffs": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Find text in the diffs.",
+              "default": "/"
+            },
+            "next_hunk": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Next hunk.",
+              "default": "]"
+            },
+            "previous_hunk": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Previous hunk.",
+              "default": "["
+            },
+            "toggle_viewed": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Mark the selected file or stop as viewed.",
+              "default": "v"
+            },
+            "toggle_collapse": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Collapse or expand the file or card.",
+              "default": "z"
+            },
+            "refresh": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Read the changes again.",
+              "default": "r"
+            },
+            "ask": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Ask the agent about the cursor's line.",
+              "default": "a"
+            },
+            "toggle_diff_style": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Switch split and unified.",
+              "default": "s"
+            },
+            "switch_side": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Move the cursor to the other side.",
+              "default": "o"
+            },
+            "comment": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Comment on the cursor's line.",
+              "default": "c"
+            },
+            "delete_comment": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Delete the draft or answer.",
+              "default": "d"
+            },
+            "submit_review": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Submit a review of the pull request.",
+              "default": "S"
+            },
+            "send_comments": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Send the comments to an agent.",
+              "default": "m"
+            },
+            "toggle_focus": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Move between files and diff.",
+              "default": ["tab", "shift+tab"]
+            },
+            "toggle_sidebar": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Show or hide the sidebar.",
+              "default": "b"
+            },
+            "help": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Show this help.",
+              "default": "?"
+            },
+            "quit": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Quit.",
+              "default": "q"
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "terminalKey": {
+      "description": "A key such as j, G, ctrl+d, or shift+tab, or a list of keys.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
     }
   }
 }

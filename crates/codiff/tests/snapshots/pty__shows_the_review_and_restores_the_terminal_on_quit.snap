@@ -1,0 +1,27 @@
+---
+source: crates/codiff/tests/pty.rs
+expression: below_top_bar(&screen)
+---
+src/                            │▾ src/app.rs                                      +3 -3  [ ] Viewed
+  M app.rs                 +3 -3│  1  line 1                      │  1  line 1
+U README.md                +1 -0│  2  line 2                      │  2  line 2
+                                │  3 -line 3                      │  3 +fn top() {}                 
+                                │  4  line 4                      │  4  line 4
+                                │  5  line 5                      │  5  line 5
+                                │  6  line 6                      │  6  line 6
+                                │  ⋯ 90 unmodified lines                                            
+                                │ 97  line 97                     │ 97  line 97
+                                │ 98  line 98                     │ 98  line 98
+                                │ 99  line 99                     │ 99  line 99
+                                │100 -line 100                    │100 +fn middle() {}              
+                                │101  line 101                    │101  line 101
+                                │102  line 102                    │102  line 102
+                                │103  line 103                    │103  line 103
+                                │  ⋯ 90 unmodified lines                                            
+                                │194  line 194                    │194  line 194
+                                │195  line 195                    │195  line 195
+Prod  +3 -3                     │196  line 196                    │196  line 196
+Tests +0 -0                     │197 -line 197                    │197 +fn bottom() {}              
+Other +1 -0                     │198  line 198                    │198  line 198
+Total +4 -3                     │199  line 199                    │199  line 199
+ j/k move  h/l pan  n/p file  ]/[ hunk  o side  tab files  a ask  ? help  q quit

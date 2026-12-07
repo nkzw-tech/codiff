@@ -1,4 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,6 +76,23 @@ test.each([
     expect(readConfig().settings.codeFontSize).toBe(19);
   },
 );
+
+test('saving the settings keeps the terminal mode settings', () => {
+  using home = createTemporaryDirectorySync('codiff-config-terminal.');
+  using _environment = createTemporaryEnvironment({ HOME: home.path });
+  const configDirectory = join(home.path, '.codiff');
+  mkdirSync(configDirectory);
+  const terminal = { keys: { quit: 'x' }, walkthrough: false };
+  writeFileSync(join(configDirectory, 'codiff.jsonc'), `${JSON.stringify({ terminal })}\n`);
+
+  const config = createDefaultConfig();
+  config.settings.codeFontSize = 19;
+  writeConfig(config);
+
+  const saved = JSON.parse(readFileSync(join(configDirectory, 'codiff.jsonc'), 'utf8'));
+  expect(saved.terminal).toEqual(terminal);
+  expect(saved.settings.codeFontSize).toBe(19);
+});
 
 test('schema defaults match config defaults', () => {
   const defaults = createDefaultConfig();

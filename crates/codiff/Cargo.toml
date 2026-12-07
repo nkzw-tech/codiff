@@ -1,0 +1,42 @@
+[package]
+name = "codiff"
+description = "The terminal mode of Codiff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+crossterm.workspace = true
+futures-util.workspace = true
+regex.workspace = true
+codiff-core.workspace = true
+json-strip-comments.workspace = true
+pulldown-cmark.workspace = true
+ratatui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+similar.workspace = true
+syntect.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = [
+  "io-util",
+  "macros",
+  "process",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
+terminal-colorsaurus.workspace = true
+two-face.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+portable-pty.workspace = true
+vt100.workspace = true
