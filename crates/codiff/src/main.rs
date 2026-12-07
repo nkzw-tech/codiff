@@ -2,6 +2,7 @@ mod agent;
 mod ask;
 mod cli;
 mod config;
+mod gateway;
 mod generation;
 mod rex;
 mod targets;
@@ -20,8 +21,16 @@ use crate::cli::Cli;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    match run(Cli::parse()).await {
-        Ok(()) => ExitCode::SUCCESS,
+    let args: Vec<_> = std::env::args_os().collect();
+    let result = match gateway::route(&args) {
+        Ok(gateway::Route::App(app, args)) => gateway::open_app(&app, &args),
+        Ok(gateway::Route::Terminal) => {
+            run(Cli::parse_from(&args)).await.map(|()| ExitCode::SUCCESS)
+        }
+        Err(error) => Err(error),
+    };
+    match result {
+        Ok(code) => code,
         Err(error) => {
             eprintln!("codiff: {}", tui::text::printable(&format!("{error:#}")));
             ExitCode::FAILURE

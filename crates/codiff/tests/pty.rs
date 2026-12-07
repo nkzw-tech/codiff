@@ -112,6 +112,8 @@ impl Session {
         command.env_remove("CODIFF_PI_PATH");
         // Comments go to an agent in Rex only in the tests that stand in for Rex.
         command.env_remove("REX_BLOCK");
+        // No app, so that codiff opens here, unless a test stands in for the app.
+        command.env("CODIFF_APP_PATH", "");
         command.env("HOME", config_home.path().join("home"));
         for (variable, agent) in [
             ("PI_CODING_AGENT_DIR", "pi"),
@@ -309,6 +311,27 @@ fn shows_the_review_and_restores_the_terminal_on_quit() {
     let has = |sequence: &[u8]| output.windows(sequence.len()).any(|window| window == sequence);
     assert!(has(b"\x1b[?1049l"), "the alternate screen is left");
     assert!(has(b"\x1b[?1000l"), "mouse reporting is turned off");
+}
+
+#[test]
+fn asks_once_where_codiff_opens_and_hands_the_app_its_arguments() {
+    let repo = review();
+    let home = TempDir::new().unwrap();
+    // echo stands in for the app and shows what it was given.
+    let app = [("CODIFF_APP_PATH", "/bin/echo")];
+    let mut session = Session::start_with(&repo, &[], None, &home, &app);
+    session.wait_for_output("[A/t]");
+    session.send(b"t\r");
+    session.wait_for("fn top() {}");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+    let saved = std::fs::read_to_string(home.path().join("codiff.jsonc")).unwrap();
+    assert!(saved.contains(r#""interface": "terminal""#), "{saved}");
+
+    let mut session = Session::start_with(&repo, &["-wa", "main"], None, &home, &app);
+    assert!(session.wait_exit().success());
+    session.wait_for_output("-w main");
+    assert!(!session.contents().contains("[A/t]"), "it asks only once");
 }
 
 #[test]

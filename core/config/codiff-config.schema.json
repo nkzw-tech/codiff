@@ -86,6 +86,11 @@
           "default": false,
           "description": "Show full files in diffs instead of collapsing unchanged lines between hunks."
         },
+        "interface": {
+          "type": "string",
+          "enum": ["app", "terminal"],
+          "description": "Where the codiff command opens reviews. 'app' opens the Codiff app, and 'terminal' opens the terminal mode. When unset, codiff asks once. -t or -a opens the other one time."
+        },
         "lastRepositoryPath": {
           "type": "string",
           "default": "",

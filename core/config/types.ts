@@ -20,6 +20,7 @@ export type CodiffSettings = {
   diffStyle: CodiffDiffStyle;
   editorCommand: string;
   expandUnchanged: boolean;
+  interface?: 'app' | 'terminal';
   lastRepositoryPath: string;
   openAIModel: string;
   openAIReasoningEffort: string;

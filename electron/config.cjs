@@ -326,6 +326,10 @@ const mergeConfig = (raw) => {
         typeof rawSettings.expandUnchanged === 'boolean'
           ? rawSettings.expandUnchanged
           : defaults.settings.expandUnchanged,
+      // The codiff command asks for it while it is unset, so it has no default.
+      ...(rawSettings.interface === 'app' || rawSettings.interface === 'terminal'
+        ? { interface: rawSettings.interface }
+        : {}),
       lastRepositoryPath: normalizeLastRepositoryPath(rawSettings.lastRepositoryPath),
       openAIModel:
         typeof rawSettings.openAIModel === 'string'

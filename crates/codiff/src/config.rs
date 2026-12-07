@@ -199,7 +199,8 @@ pub fn load(path: &Path) -> Result<Config> {
     parse(&text).with_context(|| format!("invalid {}", path.display()))
 }
 
-pub fn parse(text: &str) -> Result<Config> {
+/// The settings file's JSON without its comments, or `None` when it holds nothing.
+pub fn json(text: &str) -> Result<Option<Vec<u8>>> {
     let mut json = text.as_bytes().to_vec();
     json_strip_comments::strip_slice(&mut json).context("a / that doesn't start a comment")?;
     // It blanks a block comment's line breaks too, which would move errors up.
@@ -208,9 +209,13 @@ pub fn parse(text: &str) -> Result<Config> {
             *byte = original;
         }
     }
-    if json.iter().all(u8::is_ascii_whitespace) {
+    Ok(Some(json).filter(|json| !json.iter().all(u8::is_ascii_whitespace)))
+}
+
+pub fn parse(text: &str) -> Result<Config> {
+    let Some(json) = json(text)? else {
         return Ok(Config::default());
-    }
+    };
     let File { settings, terminal } = serde_json::from_slice(&json)?;
     // The app trims what it reads, and writes empty text for a setting left to its default.
     let named = |text: Option<String>| {

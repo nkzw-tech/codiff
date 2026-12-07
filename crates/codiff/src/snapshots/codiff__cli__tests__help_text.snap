@@ -16,5 +16,7 @@ Options:
       --here                     Open in this terminal, rather than in a pane of its own when run in Rex
       --walkthrough-guide        Print how to write a walkthrough file, with its JSON schema, and exit
       --agent <AGENT>            Override the agent backend for this session [possible values: codex, claude, pi]
+  -t, --terminal                 Open in the terminal this time, whatever `settings.interface` says
+  -a, --app                      Open in the Codiff app this time, whatever `settings.interface` says
+  -v, --version                  Print version [alias: -V]
   -h, --help                     Print help
-  -V, --version                  Print version

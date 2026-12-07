@@ -10,6 +10,8 @@ use crate::config::Config;
 #[command(
     name = "codiff",
     version,
+    // -v, as the app has it.
+    disable_version_flag = true,
     // An option given again, such as by Rex's action and then the words typed, takes its
     // last value.
     args_override_self = true
@@ -57,6 +59,20 @@ pub struct Cli {
     /// Override the agent backend for this session.
     #[arg(long, value_enum)]
     pub agent: Option<Agent>,
+
+    /// Open in the terminal this time, whatever `settings.interface` says.
+    #[arg(short, long, overrides_with = "app")]
+    #[allow(dead_code, reason = "the front door reads it before the command line is parsed")]
+    pub terminal: bool,
+
+    /// Open in the Codiff app this time, whatever `settings.interface` says.
+    #[arg(short, long, overrides_with = "terminal")]
+    #[allow(dead_code, reason = "the front door reads it before the command line is parsed")]
+    pub app: bool,
+
+    /// Print version.
+    #[arg(short = 'v', long, visible_short_alias = 'V', action = clap::ArgAction::Version)]
+    version: (),
 }
 
 impl Cli {

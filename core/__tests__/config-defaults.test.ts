@@ -100,6 +100,26 @@ test('saving the settings keeps the terminal mode settings', () => {
   expect(JSON.parse(readFileSync(configPath, 'utf8')).terminal).toEqual(terminal);
 });
 
+test('saving the settings keeps the interface codiff opens', () => {
+  using home = createTemporaryDirectorySync('codiff-config-interface.');
+  using _environment = createTemporaryEnvironment({ HOME: home.path });
+  const configDirectory = join(home.path, '.codiff');
+  mkdirSync(configDirectory);
+  const configPath = join(configDirectory, 'codiff.jsonc');
+  writeFileSync(configPath, `${JSON.stringify({ settings: { interface: 'terminal' } })}\n`);
+
+  const config = readConfig();
+  expect(config.settings.interface).toBe('terminal');
+  writeConfig({ ...config, settings: { ...config.settings, codeFontSize: 19 } });
+  expect(JSON.parse(readFileSync(configPath, 'utf8')).settings.interface).toBe('terminal');
+
+  // Unset stays unset, so that codiff still asks, and a value it doesn't know is dropped.
+  expect(readElectronConfig({}).settings).not.toHaveProperty('interface');
+  expect(readElectronConfig({ settings: { interface: 'web' } }).settings).not.toHaveProperty(
+    'interface',
+  );
+});
+
 test('schema defaults match config defaults', () => {
   const defaults = createDefaultConfig();
 
