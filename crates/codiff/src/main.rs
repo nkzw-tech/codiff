@@ -2,6 +2,7 @@ mod agent;
 mod ask;
 mod cli;
 mod config;
+mod gateway;
 mod generation;
 mod review_state;
 mod rex;
@@ -13,16 +14,14 @@ mod watcher;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use clap::Parser;
 use codiff_core::repo::{Options, read_state, read_walkthrough_state};
 use codiff_core::source::Source;
 
 use crate::cli::Cli;
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match run(Cli::parse()).await {
-        Ok(()) => ExitCode::SUCCESS,
+fn main() -> ExitCode {
+    match gateway::run(std::env::args_os().collect()) {
+        Ok(code) => code,
         Err(error) => {
             eprintln!("codiff: {}", tui::text::printable(&format!("{error:#}")));
             ExitCode::FAILURE
@@ -30,6 +29,7 @@ async fn main() -> ExitCode {
     }
 }
 
+#[tokio::main]
 async fn run(cli: Cli) -> Result<()> {
     if cli.walkthrough_guide {
         println!(

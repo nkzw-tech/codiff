@@ -284,6 +284,7 @@ dependencies = [
  "futures-util",
  "insta",
  "json-strip-comments",
+ "jsonc-parser",
  "portable-pty",
  "pulldown-cmark",
  "ratatui",
@@ -884,6 +885,12 @@ checksum = "e6da542c53c54a5df6dc91dff7dab9f196fd5f860162694782525290c58f1de9"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "jsonc-parser"
+version = "0.34.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37d02357f104f0cb7ef2b2d8c18b814af0350311618e8741ffb201d834fcc3f7"
 
 [[package]]
 name = "kasuari"
