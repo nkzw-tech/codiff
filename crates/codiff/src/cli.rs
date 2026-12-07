@@ -21,6 +21,10 @@ pub struct Cli {
     #[arg(value_name = "TARGET")]
     pub target: Vec<String>,
 
+    /// Select terminal mode when this binary is installed as the primary launcher.
+    #[arg(long, hide = true)]
+    pub tui: bool,
+
     /// Show the version number and exit.
     #[arg(short = 'v', short_alias = 'V', long, action = clap::ArgAction::Version)]
     pub version: Option<bool>,

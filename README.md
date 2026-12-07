@@ -44,6 +44,20 @@ Run it from any Git repository, or pass a path:
 codiff /path/to/repository
 ```
 
+### Terminal review
+
+On macOS and Linux, put `--tui` first to open the review in your terminal. Both launchers accept the same local Git targets and GitHub pull requests.
+
+```bash
+codiff --tui
+codiff --tui -w --commit HEAD
+codiff --tui pr 75
+```
+
+The terminal reads the desktop app's settings. For files with matching text patches, it also shares viewed hunks and context-free walkthroughs with the desktop app. Press `?` for terminal shortcuts. On a GitHub PR, `c` drafts a comment, `C` posts one immediately, and `S` submits the pending review.
+
+### Review targets
+
 Review a specific commit:
 
 ```bash

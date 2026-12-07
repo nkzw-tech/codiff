@@ -122,6 +122,12 @@ const runCodiffUpdate = () => {
 
 const run = async () => {
   const rawArguments = process.argv.slice(2);
+  if (rawArguments[0] === '--tui') {
+    if (process.platform !== 'darwin' && process.platform !== 'linux') {
+      throw new Error('Terminal mode is available on macOS and Linux.');
+    }
+    process.execve('/bin/sh', ['sh', join(root, 'bin/codiff-app'), ...rawArguments], process.env);
+  }
   if (rawArguments.length === 1 && rawArguments[0] === 'update') {
     process.exitCode = await runCodiffUpdate();
     return;

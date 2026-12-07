@@ -14,6 +14,23 @@ while [ -L "$source_path" ]; do
 done
 
 script_dir="$(CDPATH= cd -P "$(dirname "$source_path")" >/dev/null 2>&1 && pwd)"
+if [ "${1:-}" = '--tui' ]; then
+  shift
+  if [ -x "$script_dir/codiff-tui" ]; then
+    exec "$script_dir/codiff-tui" "$@"
+  fi
+  if [ -f "$script_dir/../crates/codiff/Cargo.toml" ]; then
+    # Select Codiff's pinned toolchain and keep the reviewer's working directory for the UI.
+    (cd "$script_dir/.." && cargo build --quiet --locked -p codiff --target-dir target)
+    exec "$script_dir/../target/debug/codiff" "$@"
+  fi
+  if command -v codiff-tui >/dev/null 2>&1; then
+    exec codiff-tui "$@"
+  fi
+  printf '%s\n' 'Terminal mode requires the macOS or Linux Codiff app, or codiff-tui on PATH.' >&2
+  exit 1
+fi
+
 app_path="$(CDPATH= cd -P "$script_dir/../../../.." >/dev/null 2>&1 && pwd)"
 
 codiff_version() {
@@ -227,6 +244,7 @@ show_help() {
   printf '%s\n' "${blue_bold}Examples:${reset}"
   printf '  %-32s%s%s%s\n' "codiff" "$gray" "Review staged and unstaged changes." "$reset"
   printf '  %-32s%s%s%s\n' "codiff /path/to/repo" "$gray" "Review changes in a specific repository." "$reset"
+  printf '  %-32s%s%s%s\n' "codiff --tui [target]" "$gray" "Open a terminal review on macOS or Linux." "$reset"
   printf '  %-32s%s%s%s\n' "codiff main" "$gray" "Review the current branch against main." "$reset"
   printf '  %-32s%s%s%s\n' "codiff a1b2c3d" "$gray" "Review a specific commit." "$reset"
   printf '  %-32s%s%s%s\n' "codiff '#75'" "$gray" "Review pull request #75." "$reset"

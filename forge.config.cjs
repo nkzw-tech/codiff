@@ -1,6 +1,8 @@
 // @ts-check
 
 /* eslint-disable @typescript-eslint/no-require-imports, no-undef */
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
 const { copyFile, mkdir } = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const { dirname, join } = require('node:path');
@@ -51,7 +53,32 @@ const osxNotarize =
 /** @type {CodiffForgeConfig} */
 module.exports = {
   hooks: {
-    packageAfterCopy: async (_forgeConfig, buildPath) => {
+    packageAfterCopy: async (_forgeConfig, buildPath, _electronVersion, platform, arch) => {
+      if ((platform === 'darwin' || platform === 'linux') && (arch === 'arm64' || arch === 'x64')) {
+        const cpu = arch === 'arm64' ? 'aarch64' : 'x86_64';
+        const target = cpu + (platform === 'darwin' ? '-apple-darwin' : '-unknown-linux-gnu');
+        const targetDir = join(__dirname, 'target');
+        await promisify(execFile)(
+          'cargo',
+          [
+            'build',
+            '--locked',
+            '--release',
+            '-p',
+            'codiff',
+            '--target',
+            target,
+            '--target-dir',
+            targetDir,
+          ],
+          { cwd: __dirname },
+        );
+        await copyFile(
+          join(targetDir, target, 'release/codiff'),
+          join(buildPath, 'bin/codiff-tui'),
+        );
+      }
+
       for (const path of [
         'core/lib/narrative-walkthrough-diff.js',
         'core/lib/generated-paths.json',
