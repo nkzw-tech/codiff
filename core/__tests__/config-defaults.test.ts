@@ -85,8 +85,9 @@ test('saving the settings keeps the terminal mode settings', () => {
   const terminal = { keys: { quit: 'x' }, walkthrough: false };
   writeFileSync(join(configDirectory, 'codiff.jsonc'), `${JSON.stringify({ terminal })}\n`);
 
-  const config = createDefaultConfig();
+  const config = readConfig();
   config.settings.codeFontSize = 19;
+  writeFileSync(join(configDirectory, 'codiff.jsonc'), '{');
   writeConfig(config);
 
   const configPath = join(configDirectory, 'codiff.jsonc');

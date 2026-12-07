@@ -383,14 +383,24 @@ const readConfig = (configDir) => {
   try {
     const text = readFileSync(configPath, 'utf8');
     const raw = parseJsonc(text);
+    rememberTerminalSettings(configPath, raw);
     return mergeConfig(raw);
   } catch {
     return createDefaultConfig();
   }
 };
 
-/** @type {unknown} */
-let lastTerminalSettings;
+/** @type {Map<string, unknown>} */
+const terminalSettingsByPath = new Map();
+
+/** @param {string} path @param {any} raw */
+const rememberTerminalSettings = (path, raw) => {
+  if (raw?.terminal && typeof raw.terminal === 'object') {
+    terminalSettingsByPath.set(path, raw.terminal);
+  } else {
+    terminalSettingsByPath.delete(path);
+  }
+};
 
 /**
  * The terminal mode's own settings in the config file, which the app keeps as they are.
@@ -398,17 +408,17 @@ let lastTerminalSettings;
  * @returns {unknown}
  */
 const readTerminalSettings = () => {
-  if (!existsSync(getConfigPath())) {
-    return (lastTerminalSettings = undefined);
+  const path = getConfigPath();
+  if (!existsSync(path)) {
+    terminalSettingsByPath.delete(path);
+    return undefined;
   }
   try {
-    const raw = parseJsonc(readFileSync(getConfigPath(), 'utf8'));
-    lastTerminalSettings =
-      typeof raw?.terminal === 'object' && raw.terminal !== null ? raw.terminal : undefined;
+    rememberTerminalSettings(path, parseJsonc(readFileSync(path, 'utf8')));
   } catch {
-    // Keep the ones last read.
+    // A manual edit may be incomplete when the app saves another setting.
   }
-  return lastTerminalSettings;
+  return terminalSettingsByPath.get(path);
 };
 
 /**
