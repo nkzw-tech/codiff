@@ -24,4 +24,4 @@ Prod  +3 -3                     │196  line 196                    │196  line
 Tests +0 -0                     │197 -line 197                    │197 +fn bottom() {}              
 Other +1 -0                     │198  line 198                    │198  line 198
 Total +4 -3                     │199  line 199                    │199  line 199
- H history  P PRs  j/k move  h/l pan  n/p file  ]/[ hunk  o side  tab files  a ask  ? help  q quit
+ H history  P PRs  j/k move  h/l pan  n/p file  J/K hunk  o side  tab files  a ask  ? help  q quit

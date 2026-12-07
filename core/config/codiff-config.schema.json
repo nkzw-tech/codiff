@@ -347,12 +347,12 @@
             "next_hunk": {
               "$ref": "#/definitions/terminalKey",
               "description": "Next hunk.",
-              "default": "]"
+              "default": ["J", "]"]
             },
             "previous_hunk": {
               "$ref": "#/definitions/terminalKey",
               "description": "Previous hunk.",
-              "default": "["
+              "default": ["K", "["]
             },
             "toggle_viewed": {
               "$ref": "#/definitions/terminalKey",

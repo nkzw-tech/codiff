@@ -261,6 +261,10 @@ fn keys_move_between_files_and_hunks() {
         app.rows.hunk_starts[0],
         "the file's header held at the top leaves the hunk in view"
     );
+    for (key, hunk) in [('J', 1), ('K', 0), (']', 1), ('[', 0)] {
+        press(&mut app, KeyCode::Char(key));
+        assert_eq!(app.cursor, app.rows.hunk_starts[hunk], "{key}");
+    }
 
     press(&mut app, KeyCode::Char('G'));
     let bottom = app.scroll;

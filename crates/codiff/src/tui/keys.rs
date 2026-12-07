@@ -99,8 +99,8 @@ impl Action {
             Action::History => ("history", &["H"], "browse repository history"),
             Action::PullRequests => ("pull_requests", &["P"], "browse open GitHub pull requests"),
             Action::SearchDiffs => ("search_diffs", &["/"], "find text in the diffs"),
-            Action::NextHunk => ("next_hunk", &["]"], "next hunk"),
-            Action::PreviousHunk => ("previous_hunk", &["["], "previous hunk"),
+            Action::NextHunk => ("next_hunk", &["J", "]"], "next hunk"),
+            Action::PreviousHunk => ("previous_hunk", &["K", "["], "previous hunk"),
             Action::ToggleViewed => {
                 ("toggle_viewed", &["v"], "mark the selected file or stop as viewed")
             }
