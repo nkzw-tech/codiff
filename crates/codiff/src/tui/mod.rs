@@ -934,7 +934,13 @@ pub async fn read_walkthrough_file(path: &Path, state: &ReviewState) -> Result<W
 /// and for keys told apart where it can, so shift+enter isn't enter, all of which
 /// ratatui's restoring leaves on.
 fn capture_input() -> std::io::Result<()> {
-    execute!(stdout(), EnableMouseCapture, EnableFocusChange, EnableBracketedPaste)?;
+    execute!(stdout(), EnableMouseCapture, EnableFocusChange)?;
+    // Win32 delivers pasted input as key events in consoles without VT support.
+    #[cfg(windows)]
+    if !crossterm::ansi_support::supports_ansi() {
+        return Ok(());
+    }
+    execute!(stdout(), EnableBracketedPaste)?;
     #[cfg(unix)]
     {
         use crossterm::event::{KeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
