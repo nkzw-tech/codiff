@@ -1622,6 +1622,68 @@ test('Claude skill launcher uses the session cwd and forwards --agent claude', a
   ]);
 });
 
+test('skill launchers open the walkthrough in Rex when Codiff is set up there', async () => {
+  await using logger = await createFakeCommandLogger('codiff-rex-launcher-', 'codiff');
+  const repositoryPath = join(logger.directory, 'repo');
+  await mkdir(repositoryPath);
+  const cwd = await realpath(repositoryPath);
+  const walkthroughFile = join(logger.directory, "it's mine.json");
+  await writeFile(walkthroughFile, '{}');
+  const rexArgs = join(logger.directory, 'rex-args');
+  const rex = join(logger.directory, 'rex');
+  await writeFile(
+    rex,
+    `#!/bin/sh\nprintf "%s\\n" "$@" > '${rexArgs}'\nexit \${FAKE_REX_STATUS:-0}\n`,
+  );
+  await chmod(rex, 0o755);
+  const open = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
+    execFileAsync(
+      process.execPath,
+      [resolve('claude/skills/codiff/scripts/open-codiff.mjs'), '--file', walkthroughFile, ...args],
+      {
+        cwd,
+        env: {
+          ...logger.env,
+          CLAUDE_CONFIG_DIR: join(logger.directory, 'claude'),
+          CODIFF_COMMAND: logger.commandPath,
+          CODIFF_REX_PATH: rex,
+          REX_BLOCK: 'block:agent',
+          ...env,
+        },
+      },
+    );
+
+  const { stdout } = await open(['HEAD']);
+  expect(stdout).toContain('Opened the walkthrough in Rex.');
+  expect((await readFile(rexArgs, 'utf8')).trim().split('\n')).toEqual([
+    'do',
+    'codiff_open',
+    '--timeout',
+    '10s',
+    `target=--agent claude --walkthrough-file ${walkthroughFile.replace("it's", String.raw`it'\''s`).replace(/^/, "'")}' HEAD ${cwd}`,
+    `cwd=${cwd}`,
+  ]);
+  await expect(logger.readArgs()).rejects.toThrow();
+
+  // Without Codiff's action in Rex, the app opens it.
+  await open(['HEAD'], { FAKE_REX_STATUS: '1' });
+  expect(await logger.readArgs()).toEqual([
+    '-w',
+    '--agent',
+    'claude',
+    '--walkthrough-file',
+    walkthroughFile,
+    'HEAD',
+    cwd,
+  ]);
+
+  // A GitLab merge request opens in the app, which reviews it.
+  await unlink(rexArgs);
+  await open(['mr', '12']);
+  await expect(readFile(rexArgs)).rejects.toThrow();
+  expect((await logger.readArgs()).slice(-3)).toEqual(['mr', '12', cwd]);
+});
+
 test('Pi skill launcher resolves the current session and forwards --agent pi', async () => {
   await using logger = await createFakeCommandLogger('codiff-pi-launcher-', 'codiff');
   const home = join(logger.directory, 'home');

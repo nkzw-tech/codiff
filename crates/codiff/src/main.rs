@@ -5,6 +5,7 @@ mod config;
 mod generation;
 mod review_state;
 mod rex;
+mod setup_rex;
 mod targets;
 mod tui;
 mod viewed_sync;
@@ -38,6 +39,12 @@ async fn run(cli: Cli) -> Result<()> {
             include_str!("../../../core/walkthrough/narrative-walkthrough.schema.json").trim_end()
         );
         return Ok(());
+    }
+    if let Some(launcher) = &cli.setup_rex {
+        return setup_rex::setup(launcher);
+    }
+    if cli.remove_rex {
+        return setup_rex::remove();
     }
     if cli.targets {
         let targets = targets::list(&std::env::current_dir()?).await?;

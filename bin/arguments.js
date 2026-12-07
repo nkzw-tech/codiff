@@ -128,6 +128,8 @@ const usageExamples = [
   },
   { command: 'codiff mr 75', description: 'Review GitLab merge request !75.' },
   { command: 'codiff update', description: 'Update Codiff to the latest release.' },
+  { command: 'codiff setup rex', description: 'Open terminal reviews in Rex with shift+cmd+r.' },
+  { command: 'codiff setup skill', description: 'Install the Codiff skill for your agents.' },
   { command: 'codiff --plan plan.md', description: 'Edit a plan and wait for handoff.' },
   { command: 'codiff --plan plan.md --share', description: 'Share a Markdown plan.' },
   { command: 'codiff -w', description: 'Walk through local changes, or HEAD when clean.' },

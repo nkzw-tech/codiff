@@ -128,6 +128,14 @@ const run = async () => {
     }
     process.execve('/bin/sh', ['sh', join(root, 'bin/codiff-app'), ...rawArguments], process.env);
   }
+  if (rawArguments[0] === 'setup') {
+    // The packaged launcher names the path it was run by, which Rex's actions then run.
+    const launcher = process.env.CODIFF_LAUNCHER || resolve(process.argv[1]);
+    // Loaded only here, since it brings in the app's skill installer.
+    const { runSetup } = await import('./setup-command.js');
+    process.exitCode = await runSetup(rawArguments.slice(1), launcher);
+    return;
+  }
   if (rawArguments.length === 1 && rawArguments[0] === 'update') {
     process.exitCode = await runCodiffUpdate();
     return;

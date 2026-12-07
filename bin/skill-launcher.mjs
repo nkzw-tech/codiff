@@ -46,6 +46,40 @@ const runCommand = ({ args, command }, forwarded, cwd) => {
   process.exit(result.status ?? 1);
 };
 
+// `rex`, as the terminal review finds it.
+const getRexCommand = () => {
+  if (process.env.CODIFF_REX_PATH) {
+    return process.env.CODIFF_REX_PATH;
+  }
+  const bundled = process.env.REX_BIN_DIR ? join(process.env.REX_BIN_DIR, 'rex') : '';
+  return bundled && existsSync(bundled) ? bundled : 'rex';
+};
+
+// A word as Rex's action reads it, with a shell's rules.
+const shellQuote = (word) =>
+  /^[\w\-./:=@%+,#]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+
+// Run in Rex with `codiff setup rex` done, the terminal review opens in a pane beside the
+// agent. Without Codiff's action there, `rex do` fails and the app opens it instead.
+const openInRex = (args, cwd) => {
+  if (!process.env.REX_BLOCK) {
+    return false;
+  }
+  const result = spawnSync(
+    getRexCommand(),
+    [
+      'do',
+      'codiff_open',
+      '--timeout',
+      '10s',
+      `target=${args.map(shellQuote).join(' ')}`,
+      `cwd=${cwd}`,
+    ],
+    { stdio: 'ignore' },
+  );
+  return result.status === 0;
+};
+
 export const openCodiff = async ({
   agent,
   getSessionId,
@@ -170,8 +204,7 @@ export const openCodiff = async ({
   const needsRepository =
     inferRepository &&
     !forwardedArgs.some((arg) => !arg.startsWith('-') && existsSync(resolve(sessionCwd, arg)));
-  runCommand(getCodiffCommand(), [
-    '-w',
+  const reviewArgs = [
     '--agent',
     agent,
     '--walkthrough-file',
@@ -179,5 +212,12 @@ export const openCodiff = async ({
     ...sessionArgs,
     ...forwardedArgs,
     ...(needsRepository ? [sessionCwd] : []),
-  ]);
+  ];
+  // The terminal review doesn't take GitLab merge requests yet.
+  const mergeRequest = forwardedArgs.find((arg) => !arg.startsWith('-')) === 'mr';
+  if (!mergeRequest && openInRex(reviewArgs, sessionCwd)) {
+    process.stdout.write('Opened the walkthrough in Rex.\n');
+    process.exit(0);
+  }
+  runCommand(getCodiffCommand(), ['-w', ...reviewArgs]);
 };

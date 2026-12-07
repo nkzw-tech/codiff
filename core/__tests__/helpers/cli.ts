@@ -47,6 +47,8 @@ export const createFakeCommandLogger = async (prefix: string, commandName: strin
     env: {
       ...process.env,
       OPEN_ARGS_FILE: logPath,
+      // Run in Rex, a skill launcher would open Rex's panes rather than this command.
+      REX_BLOCK: undefined,
     },
     readArgs: async () => (await readFile(logPath, 'utf8')).trim().split('\n'),
     async [Symbol.asyncDispose]() {

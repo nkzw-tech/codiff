@@ -67,6 +67,14 @@ pub struct Cli {
     #[arg(long, exclusive = true, hide = true)]
     pub targets: bool,
 
+    /// Set up Rex's actions to run this launcher, and exit. `codiff setup rex` runs it.
+    #[arg(long, value_name = "LAUNCHER", exclusive = true, hide = true)]
+    pub setup_rex: Option<PathBuf>,
+
+    /// Remove Rex's actions, and exit. `codiff setup rex --remove` runs it.
+    #[arg(long, exclusive = true, hide = true)]
+    pub remove_rex: bool,
+
     /// Print how to write a walkthrough file, with its JSON schema, and exit.
     #[arg(long, exclusive = true)]
     pub walkthrough_guide: bool,
