@@ -1100,7 +1100,7 @@ fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
         false => &[],
     };
     let (before, after) = hints.split_at(hints.len().saturating_sub(2));
-    for (actions, name) in before.iter().chain(send).chain(ask).chain(after) {
+    for (actions, name) in send.iter().chain(before).chain(ask).chain(after) {
         if actions.contains(&Action::OpenWalkthrough)
             && (app.view != View::Tree || app.generating() || app.state.files.is_empty())
         {
