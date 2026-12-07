@@ -48,6 +48,8 @@ jobs:
         run: |
           [[ "${TAG_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "${TAG_NAME}" = "v$(node -p "require('./package.json').version")"
+          cli_version=$(cargo metadata --no-deps --format-version=1 | jq -er '.packages[] | select(.name == "codiff") | .version')
+          test "${TAG_NAME}" = "v${cli_version}"
 
       - name: Create Release
         if: github.event_name == 'push'
