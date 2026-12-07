@@ -101,7 +101,7 @@ impl Action {
             Action::History => ("history", &["H"], "browse repository history"),
             Action::PullRequests => ("pull_requests", &["P"], "browse open GitHub pull requests"),
             Action::OpenWalkthrough => {
-                ("open_walkthrough", &["w"], "open a walkthrough for this review")
+                ("open_walkthrough", &["w"], "switch between tree and walkthrough")
             }
             Action::SearchDiffs => ("search_diffs", &["/"], "find text in the diffs"),
             Action::NextHunk => ("next_hunk", &["J", "]"], "next hunk"),

@@ -206,6 +206,8 @@ pub struct App {
     coloring: Option<mpsc::Receiver<FileColors>>,
     pub walkthrough: Option<Walkthrough>,
     pub view: View,
+    /// The stop to resume when the reviewer has switched back to the file tree.
+    pub(super) resume_stop: Option<usize>,
     /// The rows of the view that is showing.
     pub rows: Rows,
     /// The walkthrough sidebar and the width its text wraps to.
@@ -445,6 +447,7 @@ impl App {
         let mut app = Self {
             rows,
             view: View::Tree,
+            resume_stop: None,
             walkthrough: None,
             outline: Vec::new(),
             outline_width: 0,
@@ -660,6 +663,7 @@ impl App {
         next.sidebar_hidden = self.sidebar_hidden;
         next.can_regenerate = self.can_regenerate;
         next.regenerate = self.regenerate;
+        next.resume_stop = self.resume_stop.map(|_| 0);
         // A refresh asked for while this one was being read still runs, and a change found
         // meanwhile still shows.
         next.refresh = self.refresh;
@@ -743,29 +747,69 @@ impl App {
 
     /// Shows `walkthrough` in place of the file tree.
     pub fn open_walkthrough(&mut self, walkthrough: Walkthrough) {
-        self.search = None;
         self.first_files = narrative::first_files(&self.state.files, &walkthrough);
-        // A guess before the first frame, which rewraps for the real width.
-        let width = if self.diff_area.width > 0 { self.diff_area.width } else { 80 };
         self.walkthrough = Some(walkthrough);
-        self.rows = self.build_walkthrough_rows(width).unwrap_or_default();
-        self.visited = vec![false; self.rows.item_starts.len()];
-        if let Some(first) = self.visited.first_mut() {
-            *first = true;
+        self.visited.clear();
+        if self.resume_stop.is_some() {
+            // A replacement document can arrive while the reviewer is reading the tree.
+            self.resume_stop = Some(0);
+        } else {
+            self.show_walkthrough(0);
         }
+    }
+
+    fn show_walkthrough(&mut self, stop: usize) {
+        self.search = None;
+        let width = if self.diff_area.width > 0 { self.diff_area.width } else { 80 };
+        self.rows = self.build_walkthrough_rows(width).unwrap_or_default();
         self.view = View::Walkthrough;
+        self.visited.resize(self.items(), false);
+        self.selected = stop.min(self.items().saturating_sub(1));
+        self.mark_visited();
         self.outline_width = 0;
-        (self.scroll, self.scroll_x, self.selected, self.tree_scroll) = (0, 0, 0, 0);
-        self.cursor = self.snap(0, true);
+        self.tree_scroll = 0;
+        self.scroll_x = 0;
+        self.cursor_away = false;
+        let start = self.rows.item_starts.get(self.selected).copied().unwrap_or(0);
+        self.scroll = start.min(self.max_scroll());
+        self.cursor = self.snap(start, true);
         self.reveal_selection = true;
-        // The search a refused comment waited for is gone.
         self.write_refused();
+    }
+
+    fn toggle_walkthrough(&mut self) {
+        if self.view == View::Walkthrough {
+            let file = self
+                .header_of(self.cursor)
+                .and_then(|header| match self.rows.rows[header] {
+                    Row::Card { file, .. } => Some(file),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            self.resume_stop = Some(self.selected);
+            self.view = View::Tree;
+            self.tree_scroll = 0;
+            self.scroll_x = 0;
+            self.rebuild();
+            self.select_file(file);
+        } else if self.walkthrough.is_some() {
+            let stop = self.resume_stop.take().unwrap_or(0);
+            self.show_walkthrough(stop);
+        } else if self.state.files.is_empty() {
+            self.notice = Some("No changes to walk through.".into());
+        } else if !self.generating() {
+            self.resume_stop = None;
+            self.request_walkthrough = true;
+        }
     }
 
     /// Whether an agent may start on the walkthrough again: one is set up, there are
     /// changes to write about, and it isn't already at work.
     pub fn may_regenerate(&self) -> bool {
-        self.can_regenerate && !self.state.files.is_empty() && !self.generating()
+        self.can_regenerate
+            && self.resume_stop.is_none()
+            && !self.state.files.is_empty()
+            && !self.generating()
     }
 
     pub fn open_composer(&mut self, purpose: Purpose, title: String, text: String) {
@@ -2081,13 +2125,7 @@ impl App {
         let half_page = (self.page() / 2) as isize;
         match action {
             Action::Quit => self.quit = true,
-            Action::OpenWalkthrough => {
-                if self.state.files.is_empty() {
-                    self.notice = Some("No changes to walk through.".into());
-                } else if self.view == View::Tree && !self.generating() {
-                    self.request_walkthrough = true;
-                }
-            }
+            Action::OpenWalkthrough => self.toggle_walkthrough(),
             Action::History | Action::PullRequests => {
                 let tab = if action == Action::History { Tab::History } else { Tab::PullRequests };
                 self.browser = Some(Browser::new(&self.state, tab));

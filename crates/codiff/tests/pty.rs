@@ -1803,6 +1803,7 @@ const ONE_COMMENT: &str = r#"[[{"id":1,"user":{"login":"me"},"body":"First","pat
 #[test]
 fn w_opens_a_walkthrough_for_the_selected_commit_or_pull_request() {
     let (repo, gh, claude, home) = pull_request_agent();
+    let stall = gh.path().join("stall");
     let gh = gh.path().join("gh");
     let program = claude.path().join("claude");
     let env = [
@@ -1828,6 +1829,17 @@ fn w_opens_a_walkthrough_for_the_selected_commit_or_pull_request() {
     session.wait_for("Writing a walkthrough");
     std::fs::write(claude.path().join("go"), "").unwrap();
     assert!(session.wait_for("Run 2").contains("PR #7"));
+    session.send(b"w");
+    session.wait_for("w walkthrough");
+    std::fs::write(&stall, "").unwrap();
+    session.send(b"r");
+    session.wait_for("Refreshing");
+    std::fs::remove_file(stall).unwrap();
+    session.wait_until("the refreshed tree", |frame| {
+        frame.contains("w walkthrough") && !frame.contains("Refreshing")
+    });
+    session.send(b"w");
+    session.wait_for("Run 2");
 
     session.send(b"H");
     session.wait_for("base  ·");

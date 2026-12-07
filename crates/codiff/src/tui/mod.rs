@@ -699,7 +699,9 @@ impl Session {
         self.generation = None;
         let previous = app.walkthrough.take();
         app.reload(state);
-        self.narrate(app, previous, !regenerate).await;
+        if app.resume_stop.is_none() {
+            self.narrate(app, previous, !regenerate).await;
+        }
         // The terminal heard the agent start, so it hears that it stopped, unless another
         // took its place.
         if stopped && self.generation.is_none() {

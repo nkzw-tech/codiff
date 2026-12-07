@@ -981,10 +981,12 @@ fn status_letter(status: FileStatus) -> char {
 }
 
 fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
+    let walkthrough = if app.view == View::Walkthrough { "tree" } else { "walkthrough" };
     let hints: &[(&[Action], &str)] = match (app.focus, app.view) {
         (Focus::Diff, View::Walkthrough) => &[
             (&[Action::History], "history"),
             (&[Action::PullRequests], "PRs"),
+            (&[Action::OpenWalkthrough], walkthrough),
             (&[Action::MoveDown, Action::MoveUp], "move"),
             (&[Action::NextFile, Action::PreviousFile], "stop"),
             (&[Action::NextHunk, Action::PreviousHunk], "hunk"),
@@ -995,7 +997,7 @@ fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
         (Focus::Diff, View::Tree) => &[
             (&[Action::History], "history"),
             (&[Action::PullRequests], "PRs"),
-            (&[Action::OpenWalkthrough], "walkthrough"),
+            (&[Action::OpenWalkthrough], walkthrough),
             (&[Action::MoveDown, Action::MoveUp], "move"),
             (&[Action::ScrollLeft, Action::ScrollRight], "pan"),
             (&[Action::NextFile, Action::PreviousFile], "file"),
@@ -1008,7 +1010,7 @@ fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
         (Focus::Files, _) => &[
             (&[Action::History], "history"),
             (&[Action::PullRequests], "PRs"),
-            (&[Action::OpenWalkthrough], "walkthrough"),
+            (&[Action::OpenWalkthrough], walkthrough),
             (&[Action::MoveDown, Action::MoveUp], "select"),
             (&[Action::ToggleFocus], "diff"),
             (&[Action::Help], "help"),
@@ -1102,7 +1104,8 @@ fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
     let (before, after) = hints.split_at(hints.len().saturating_sub(2));
     for (actions, name) in send.iter().chain(before).chain(ask).chain(after) {
         if actions.contains(&Action::OpenWalkthrough)
-            && (app.view != View::Tree || app.generating() || app.state.files.is_empty())
+            && app.walkthrough.is_none()
+            && (app.generating() || app.state.files.is_empty())
         {
             continue;
         }

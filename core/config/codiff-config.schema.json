@@ -341,7 +341,7 @@
             },
             "open_walkthrough": {
               "$ref": "#/definitions/terminalKey",
-              "description": "Open a walkthrough for this review.",
+              "description": "Switch between tree and walkthrough.",
               "default": "w"
             },
             "search_diffs": {

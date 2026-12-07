@@ -7,7 +7,7 @@ use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
-use super::app::{App, Focus};
+use super::app::{App, Focus, View};
 use super::highlight::Mode;
 use super::keys::Keymap;
 use super::rows::{DiffStyle, Row, card_title};
@@ -654,6 +654,25 @@ fn walkthrough_keys_move_by_stop() {
         press(&mut app, KeyCode::Char('p'));
     }
     assert_eq!(app.selected, 0);
+}
+
+#[test]
+fn w_returns_to_the_card_file_and_resumes_the_walkthrough_stop() {
+    let mut app = walkthrough_app();
+    render(&mut app, 110, 18);
+    press(&mut app, KeyCode::Char('n'));
+    let stop = app.selected;
+    let visited = app.visited.clone();
+    press(&mut app, KeyCode::Char('w'));
+    assert_eq!(app.view, View::Tree);
+    assert_eq!(app.state.files[app.selected].path, "src/lib.rs");
+    assert!(render(&mut app, 110, 18).contains("w walkthrough"));
+    press(&mut app, KeyCode::Char('n'));
+    press(&mut app, KeyCode::Char('w'));
+    assert_eq!((app.view, app.selected), (View::Walkthrough, stop));
+    assert_eq!(app.visited, visited);
+    assert!(!app.request_walkthrough);
+    assert!(render(&mut app, 110, 18).contains("w tree"));
 }
 
 #[test]
