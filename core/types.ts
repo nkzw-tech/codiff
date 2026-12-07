@@ -283,6 +283,8 @@ export type RepositoryHistory = {
   root: string;
 };
 
+export type ReviewSummaryDraft = { body: string; id: string; reviewedHead?: string };
+
 export type StoredReviewDraft = Pick<
   import('./lib/app-types.ts').ReviewComment,
   | 'id'

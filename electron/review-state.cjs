@@ -159,7 +159,7 @@ const readSharedWalkthrough = (key) => {
   try {
     db = open();
     const row = db.prepare(readWalkthrough).get(key);
-    if (typeof row?.document === 'string') return JSON.parse(row.document);
+    if (typeof row?.document === 'string') return JSON.parse(String(row.document));
   } catch {
     // A missing or unreadable cache never prevents generation.
   } finally {
@@ -183,7 +183,7 @@ const writeSharedWalkthrough = (key, walkthrough) => {
   }
 };
 
-/** @param {import('../core/types.ts').RepositoryState} state */
+/** @param {{root:string, branch?:string | null, source:import('../core/types.ts').ReviewSource}} state */
 const draftScope = ({ root, branch, source }) => {
   switch (source.type) {
     case 'pull-request':
@@ -214,6 +214,8 @@ const draftQueries = Object.fromEntries(
     sql(name + '.sql'),
   ]),
 );
+/** @typedef {import('../core/types.ts').StoredReviewDraft | import('../core/types.ts').ReviewSummaryDraft} SavedDraft */
+/** @param {string} scope @returns {Array<SavedDraft>} */
 const readDrafts = (scope) => {
   if (!existsSync(databasePath())) return [];
   const db = open();
@@ -221,12 +223,13 @@ const readDrafts = (scope) => {
     return db
       .prepare(draftQueries['read-drafts'])
       .all(scope)
-      .map((row) => JSON.parse(row.document));
+      .map((row) => JSON.parse(String(row.document)));
   } finally {
     db.close();
   }
 };
 
+/** @param {string} scope @param {string} id @param {string | null} previousBody @param {SavedDraft | null} draft */
 const changeDraft = (scope, id, previousBody, draft) => {
   const db = open();
   try {
@@ -246,6 +249,7 @@ const changeDraft = (scope, id, previousBody, draft) => {
 
 // Reserve the displayed versions as one transaction before contacting GitHub.
 // A killed client releases its reservation automatically after the request window.
+/** @template T @param {string | undefined} scope @param {ReadonlyArray<Pick<SavedDraft,'id' | 'body'>> | undefined} drafts @param {()=>Promise<T>} publish */
 const publishDrafts = async (scope, drafts, publish) => {
   if (!scope || !drafts?.length) return publish();
   const db = open();

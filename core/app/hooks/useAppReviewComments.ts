@@ -12,6 +12,7 @@ import type {
   PullRequestReviewStatus,
   RepositoryState,
   ReviewAssistantRequest,
+  ReviewSummaryDraft,
 } from '../../types.ts';
 import { useReviewCommentDrafts } from './useReviewCommentDrafts.ts';
 
@@ -332,7 +333,7 @@ export function useAppReviewComments({
   );
 
   const submitPullRequestReview = useCallback(
-    (event: PullRequestReviewEvent, body?: string) => {
+    (event: PullRequestReviewEvent, body?: string, summary?: ReviewSummaryDraft) => {
       const currentState = stateRef.current;
       if (
         currentState?.source.type !== 'pull-request' ||
@@ -362,7 +363,12 @@ export function useAppReviewComments({
         .submitPullRequestReview({
           ...(body ? { body } : {}),
           ...(currentState.draftScope
-            ? { drafts: pendingComments.map(({ body, id }) => ({ body, id })) }
+            ? {
+                drafts: [
+                  ...pendingComments.map(({ body, id }) => ({ body, id })),
+                  ...(summary ? [summary] : []),
+                ],
+              }
             : {}),
           comments: pendingComments.map((comment) => toPullRequestReviewComment(comment)),
           event,

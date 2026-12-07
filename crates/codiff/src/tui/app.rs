@@ -152,11 +152,19 @@ pub enum Send {
 }
 
 impl Send {
-    pub fn drafts<'a>(&'a self, single: Option<&'a Draft>) -> &'a [Draft] {
-        match self {
+    pub fn records(&self, single: Option<&Draft>) -> Vec<(String, String)> {
+        let drafts: &[Draft] = match self {
             Self::Comment(_) => single.map_or(&[], std::slice::from_ref),
             Self::Review { drafts, .. } => drafts,
+        };
+        let mut items: Vec<_> =
+            drafts.iter().map(|draft| (draft.shared_id.clone(), draft.body.clone())).collect();
+        if let Self::Review { event, body, .. } = self
+            && !body.is_empty()
+        {
+            items.push((format!("summary:{}", event.name()), body.clone()));
         }
+        items
     }
 }
 
@@ -279,7 +287,7 @@ pub struct App {
     pub sending: bool,
     pub send_error: Option<String>,
     /// The summary of a review GitHub refused, to start the next try with.
-    pub review_summary: String,
+    pub(super) summaries: HashMap<String, super::drafts::Summary>,
     pub answers: Vec<Asked>,
     pub to_send: Option<Outgoing>,
     pub delivering: bool,
@@ -492,7 +500,7 @@ impl App {
             refused: VecDeque::new(),
             sending: false,
             send_error: None,
-            review_summary: String::new(),
+            summaries: HashMap::new(),
             answers: Vec::new(),
             to_send: None,
             delivering: false,
@@ -660,7 +668,7 @@ impl App {
         next.sending = self.sending;
         next.send = std::mem::take(&mut self.send);
         next.refused = std::mem::take(&mut self.refused);
-        next.review_summary = std::mem::take(&mut self.review_summary);
+        next.summaries = std::mem::take(&mut self.summaries);
         // A message such as "Review submitted." outlives the refresh it asked for.
         next.notice = self.notice.take();
         next.drafts = std::mem::take(&mut self.drafts);
@@ -1431,11 +1439,11 @@ impl App {
         }
         self.notice = Some(match send {
             Send::Comment(_) => "Comment sent.".to_owned(),
-            Send::Review { drafts, .. } => {
+            Send::Review { event, drafts, .. } => {
                 for draft in drafts {
                     self.drafts.sent(&draft);
                 }
-                self.review_summary.clear();
+                self.summaries.remove(&format!("summary:{}", event.name()));
                 "Review submitted.".to_owned()
             }
         });
@@ -1447,7 +1455,15 @@ impl App {
     /// comment goes back to being written under its line, to send again with Enter.
     pub fn send_failed(&mut self, send: Send, draft: Option<&Draft>, error: String) {
         match (send, draft) {
-            (Send::Review { body, .. }, _) => self.review_summary = body,
+            (Send::Review { event, body, head_sha, .. }, _) => {
+                if !body.is_empty() {
+                    let id = format!("summary:{}", event.name());
+                    self.summaries.insert(
+                        id.clone(),
+                        super::drafts::Summary { id, body, reviewed_head: head_sha },
+                    );
+                }
+            }
             (Send::Comment(_), Some(draft)) => {
                 self.drafts.remove(draft.id);
                 self.refused.push_back((draft.clone(), error.clone()));
@@ -1486,14 +1502,20 @@ impl App {
             .filter(|draft| draft.head_sha.is_some() && !draft.posting)
             .map(|draft| format!("{}: {}", draft.label(), draft.body));
         let comments = writing.into_iter().chain(refused).chain(pending);
-        let summary = match &self.composer {
-            Some(composer) if matches!(composer.purpose, Purpose::ReviewBody(_)) => {
-                composer.text.trim()
+        let editing = self.composer.as_ref().and_then(|composer| match composer.purpose {
+            Purpose::ReviewBody(event) => {
+                Some((format!("summary:{}", event.name()), composer.text.as_str()))
             }
-            _ => self.review_summary.as_str(),
-        };
-        let review = (!summary.is_empty())
-            .then(|| format!("A review wasn't sent to GitHub. Its summary was:\n{summary}"));
+            _ => None,
+        });
+        let review = self
+            .summaries
+            .values()
+            .filter(|summary| editing.as_ref().is_none_or(|(id, _)| id != &summary.id))
+            .map(|s| s.body.as_str())
+            .chain(editing.as_ref().map(|(_, body)| *body))
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| format!("A review wasn't sent to GitHub. Its summary was:\n{text}"));
         comments
             .map(|text| format!("A comment wasn't sent to GitHub:\n{text}"))
             .chain(review)
@@ -1570,7 +1592,11 @@ impl App {
         match chosen {
             Chosen::Review(event) => {
                 let title = "Review summary, which may be empty".to_owned();
-                let summary = self.review_summary.clone();
+                let summary = self
+                    .summaries
+                    .get(&format!("summary:{}", event.name()))
+                    .map(|draft| draft.body.clone())
+                    .unwrap_or_default();
                 self.open_composer(Purpose::ReviewBody(event), title, summary);
             }
             Chosen::Agent(outgoing) => self.to_send = Some(outgoing),
@@ -1631,17 +1657,33 @@ impl App {
         }
     }
 
+    pub(super) fn summary(&self, event: ReviewEvent, body: &str) -> Option<super::drafts::Summary> {
+        let id = format!("summary:{}", event.name());
+        let pr = self.state.pull_request.as_ref()?;
+        let previous = self.summaries.get(&id).filter(|s| s.body.trim() == body.trim());
+        let reviewed_head =
+            previous.map_or_else(|| pr.head_sha.clone(), |s| s.reviewed_head.clone());
+        Some(super::drafts::Summary { id, body: body.into(), reviewed_head })
+    }
+
     /// Takes the text asked for.
     fn finish_input(&mut self, purpose: Purpose, text: String, draft: Option<Draft>) {
         let text = text.trim().to_owned();
         if let Purpose::ReviewBody(event) = purpose {
+            let Some(summary) = self.summary(event, &text) else { return };
+            if text.is_empty() {
+                self.summaries.remove(&summary.id);
+            } else {
+                self.summaries.insert(summary.id.clone(), summary.clone());
+            }
             let Some(pr) = &self.state.pull_request else { return };
             let drafts: Vec<_> =
                 self.drafts.written().filter(|draft| !draft.posting).cloned().collect();
-            if drafts.iter().any(|draft| draft.head_sha.as_ref() != Some(&pr.head_sha)) {
+            if (!text.is_empty() && summary.reviewed_head != pr.head_sha)
+                || drafts.iter().any(|draft| draft.head_sha.as_ref() != Some(&pr.head_sha))
+            {
                 self.notice =
                     Some("The PR changed. Remove or edit older drafts before submitting.".into());
-                self.review_summary = text;
                 return;
             }
             self.send.push_back(Send::Review {

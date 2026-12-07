@@ -131,12 +131,38 @@ fn scope(state: &ReviewState, source: Option<&Source>) -> String {
     }
 }
 
-type Documents = BTreeMap<String, Document>;
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Summary {
+    pub id: String,
+    pub body: String,
+    pub reviewed_head: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Record {
+    Inline(Document),
+    Summary(Summary),
+}
+impl Record {
+    fn body(&self) -> &str {
+        match self {
+            Self::Inline(d) => &d.body,
+            Self::Summary(s) => &s.body,
+        }
+    }
+}
+
+type Documents = BTreeMap<String, Record>;
 
 fn snapshot(app: &App) -> Documents {
     let mut documents = Documents::new();
     for draft in app.drafts.written().chain(app.refused.iter().map(|(draft, _)| draft)) {
-        documents.insert(draft.shared_id.clone(), Document::from_draft(draft, &draft.body));
+        documents.insert(
+            draft.shared_id.clone(),
+            Record::Inline(Document::from_draft(draft, &draft.body)),
+        );
     }
     if let Some(composer) = &app.composer
         && let Some(draft) = &composer.draft
@@ -144,7 +170,23 @@ fn snapshot(app: &App) -> Documents {
         if composer.text.trim().is_empty() {
             documents.remove(&draft.shared_id);
         } else {
-            documents.insert(draft.shared_id.clone(), Document::from_draft(draft, &composer.text));
+            documents.insert(
+                draft.shared_id.clone(),
+                Record::Inline(Document::from_draft(draft, &composer.text)),
+            );
+        }
+    }
+    for summary in app.summaries.values() {
+        documents.insert(summary.id.clone(), Record::Summary(summary.clone()));
+    }
+    if let Some(composer) = &app.composer
+        && let super::app::Purpose::ReviewBody(event) = composer.purpose
+    {
+        let id = format!("summary:{}", event.name());
+        if composer.text.trim().is_empty() {
+            documents.remove(&id);
+        } else if let Some(summary) = app.summary(event, &composer.text) {
+            documents.insert(id, Record::Summary(summary));
         }
     }
     documents
@@ -168,14 +210,22 @@ impl Store {
             let db = open(&self.path)?;
             let mut read = db.prepare(sql!("read-drafts"))?;
             for row in read.query_map([&next_scope], |row| row.get::<_, String>(0))? {
-                docs.push(serde_json::from_str::<Document>(&row?)?);
+                docs.push(serde_json::from_str::<Record>(&row?)?);
             }
         }
         self.scope = next_scope;
         // Keep local numeric ids stable for the cursor and agent replies.
         let old = std::mem::take(&mut app.drafts.drafts);
         let mut next = old.iter().map(|draft| draft.id).max().unwrap_or_default();
-        for doc in docs {
+        app.summaries.clear();
+        for record in docs {
+            let doc = match record {
+                Record::Inline(doc) => doc,
+                Record::Summary(summary) => {
+                    app.summaries.insert(summary.id.clone(), summary);
+                    continue;
+                }
+            };
             let mut draft = doc.into_draft(app);
             draft.id = old.iter().find(|item| item.shared_id == draft.shared_id).map_or_else(
                 || {
@@ -206,7 +256,7 @@ impl Store {
             let json = serde_json::to_string(draft)?;
             let rows = match old {
                 Some(old) => {
-                    tx.execute(sql!("edit-draft"), params![json, self.scope, id, old.body])?
+                    tx.execute(sql!("edit-draft"), params![json, self.scope, id, old.body()])?
                 }
                 None => tx.execute(sql!("add-draft"), params![self.scope, id, json])?,
             };
@@ -215,7 +265,7 @@ impl Store {
         for (id, old) in &self.saved {
             if !current.contains_key(id) {
                 ensure!(
-                    tx.execute(sql!("delete-draft"), params![self.scope, id, old.body])? == 1,
+                    tx.execute(sql!("delete-draft"), params![self.scope, id, old.body()])? == 1,
                     "Draft changed in another review. Refresh before deleting."
                 );
             }
@@ -225,18 +275,15 @@ impl Store {
         Ok(())
     }
 
-    pub fn reserve(&self, drafts: &[Draft]) -> Result<i64> {
+    pub fn reserve(&self, items: &[(String, String)]) -> Result<i64> {
         let mut db = open(&self.path)?;
         let tx = db.transaction()?;
         let until = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()
             as i64
             + 600;
-        for draft in drafts {
+        for (id, body) in items {
             ensure!(
-                tx.execute(
-                    sql!("reserve-draft"),
-                    params![until, self.scope, draft.shared_id, draft.body]
-                )? == 1,
+                tx.execute(sql!("reserve-draft"), params![until, self.scope, id, body])? == 1,
                 "Draft changed, submitted, or being sent in another review. Refresh before submitting."
             );
         }
@@ -244,24 +291,24 @@ impl Store {
         Ok(until)
     }
 
-    pub fn finish(&mut self, drafts: &[Draft], until: i64, sent: bool) -> Result<()> {
+    pub fn finish(&mut self, items: &[(String, String)], until: i64, sent: bool) -> Result<()> {
         let mut db = open(&self.path)?;
         let tx = db.transaction()?;
-        for draft in drafts {
+        for (id, _) in items {
             let query = if sent {
                 "DELETE FROM drafts WHERE scope=? AND id=? AND reserved_until=?"
             } else {
                 "UPDATE drafts SET reserved_until=0 WHERE scope=? AND id=? AND reserved_until=?"
             };
             ensure!(
-                tx.execute(query, params![self.scope, draft.shared_id, until])? == 1,
+                tx.execute(query, params![self.scope, id, until])? == 1,
                 "The draft reservation expired."
             );
         }
         tx.commit().context("Could not finalize saved drafts")?;
         if sent {
-            for draft in drafts {
-                self.saved.remove(&draft.shared_id);
+            for (id, _) in items {
+                self.saved.remove(id);
             }
         }
         Ok(())

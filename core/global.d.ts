@@ -59,7 +59,10 @@ declare global {
         scope: string,
         id: string,
         previousBody: string | null,
-        draft: import('./types.ts').StoredReviewDraft | null,
+        draft:
+          | import('./types.ts').StoredReviewDraft
+          | import('./types.ts').ReviewSummaryDraft
+          | null,
       ) => void;
       completePlan: (review: PlanReview, status: PlanHandoffStatus) => Promise<void>;
       createWalkthroughCommit: (
@@ -122,6 +125,10 @@ declare global {
       openFile: (path: string, lineNumber?: number) => Promise<void>;
       openReleasePage: () => Promise<void>;
       openRepositoryFolder: () => Promise<void>;
+      readReviewSummary?: (
+        scope: string,
+        id: string,
+      ) => import('./types.ts').ReviewSummaryDraft | null;
       resetCodeFontSize: () => Promise<void>;
       resolvePullRequestUrl: (value: string) => Promise<string>;
       saveMarkdownDocument: (

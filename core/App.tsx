@@ -1964,8 +1964,11 @@ export default function App({
     sourceDescriptionActions: isPullRequest ? (
       <PullRequestReviewButtons
         disabled={pullRequestReviewSubmitting != null}
+        draftScope={state.draftScope}
         hasPendingComments={hasPendingReviewComments}
+        key={state.draftScope}
         onSubmitReview={submitPullRequestReview}
+        reviewedHead={state.source.type === 'pull-request' ? state.source.headSha : undefined}
         reviewStatus={state.source.type === 'pull-request' ? state.source.reviewStatus : undefined}
         showCommentReview={
           state.source.type === 'pull-request' &&

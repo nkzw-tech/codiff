@@ -1874,7 +1874,24 @@ ipcMain.handle('codiff:getRepositoryState', async (event, source) => {
   if (windowRepositoryRequests.get(event.sender.id) === request)
     windowDraftScopes.set(event.sender.id, scope);
   const reviewed = withReviewProgress(state);
-  return scope ? { ...reviewed, draftScope: scope, savedDrafts: readDrafts(scope) } : reviewed;
+  return scope
+    ? {
+        ...reviewed,
+        draftScope: scope,
+        savedDrafts: readDrafts(scope).filter((draft) => 'filePath' in draft),
+      }
+    : reviewed;
+});
+
+ipcMain.on('codiff:readReviewSummary', (event, scope, id) => {
+  try {
+    event.returnValue =
+      scope && scope === windowDraftScopes.get(event.sender.id)
+        ? { draft: readDrafts(scope).find((draft) => draft.id === id) ?? null }
+        : { draft: null };
+  } catch (error) {
+    event.returnValue = { error: String(error) };
+  }
 });
 
 ipcMain.on('codiff:changeReviewDraft', (event, scope, id, previousBody, draft) => {

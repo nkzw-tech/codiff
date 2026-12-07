@@ -434,7 +434,7 @@ impl Session {
         let (send, draft, _) = self.sending.take().expect("sending");
         app.sending = false;
         let finish_error = self.reservation.take().and_then(|until| {
-            self.drafts.as_mut()?.finish(send.drafts(draft.as_ref()), until, result.is_ok()).err()
+            self.drafts.as_mut()?.finish(&send.records(draft.as_ref()), until, result.is_ok()).err()
         });
         match result {
             Ok(()) => {
@@ -469,7 +469,7 @@ impl Session {
             app::Send::Comment(id) => app.drafts.get(*id).cloned(),
             app::Send::Review { .. } => None,
         };
-        let publishing = send.drafts(draft.as_ref());
+        let publishing = &send.records(draft.as_ref());
         if !publishing.is_empty()
             && let Some(store) = &mut self.drafts
         {

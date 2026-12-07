@@ -29,6 +29,7 @@ import type {
   PullRequestMergeOptions,
   PullRequestMergeState,
   PullRequestReviewEvent,
+  ReviewSummaryDraft,
   PullRequestReviewStatus,
 } from '../../types.ts';
 import { Button, buttonVariants } from './Button.tsx';
@@ -464,23 +465,61 @@ const getPullRequestReviewActionTitle = (
 
 function PullRequestReviewAction({
   disabled,
+  draftScope,
   event,
   hasPendingComments = false,
   icon,
   label,
   onSubmitReview,
+  reviewedHead,
   title,
 }: {
   disabled: boolean;
+  draftScope?: string;
   event: PullRequestReviewEvent;
   hasPendingComments?: boolean;
   icon: ReactNode;
   label: string;
-  onSubmitReview: (event: PullRequestReviewEvent, body?: string) => Promise<void> | void;
+  onSubmitReview: (
+    event: PullRequestReviewEvent,
+    body?: string,
+    summary?: ReviewSummaryDraft,
+  ) => Promise<void> | void;
+  reviewedHead?: string;
   title: string;
 }) {
   const [body, setBody] = useState('');
   const [open, setOpen] = useState(false);
+  const saved = useRef<ReviewSummaryDraft | null>(null);
+  const id = 'summary:' + event;
+  const changeBody = (value: string) => {
+    if (value === body) {
+      return;
+    }
+    if (draftScope && window.codiff?.changeReviewDraft) {
+      const next = value.trim() ? { body: value, id, reviewedHead } : null;
+      try {
+        window.codiff.changeReviewDraft(draftScope, id, saved.current?.body ?? null, next);
+      } catch (error) {
+        window.alert(String(error));
+        return;
+      }
+      saved.current = next;
+    }
+    setBody(value);
+  };
+  const toggle = () => {
+    if (!open && draftScope && window.codiff?.readReviewSummary) {
+      try {
+        saved.current = window.codiff.readReviewSummary(draftScope, id);
+      } catch (error) {
+        window.alert(String(error));
+        return;
+      }
+      setBody(saved.current?.body ?? '');
+    }
+    setOpen(!open);
+  };
   const [previousDisabled, setPreviousDisabled] = useState(disabled);
   const editorRef = useRef<MarkdownEditorHandle>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -545,13 +584,24 @@ function PullRequestReviewAction({
     if (disabled || !trimmedBody) {
       return;
     }
-    void Promise.resolve(onSubmitReview(event, trimmedBody))
+    if (saved.current?.reviewedHead && reviewedHead !== saved.current.reviewedHead) {
+      window.alert(
+        'This summary was written on an earlier PR revision. Review and edit it before submitting.',
+      );
+      return;
+    }
+    void Promise.resolve(
+      saved.current
+        ? onSubmitReview(event, trimmedBody, saved.current)
+        : onSubmitReview(event, trimmedBody),
+    )
       .then(() => {
+        saved.current = null;
         setBody('');
         setOpen(false);
       })
       .catch(() => {});
-  }, [disabled, event, onSubmitReview, trimmedBody]);
+  }, [disabled, event, onSubmitReview, reviewedHead, trimmedBody]);
 
   const submitWithoutComment = useCallback(() => {
     if (primaryDisabled) {
@@ -607,7 +657,7 @@ function PullRequestReviewAction({
           aria-label={commentLabel}
           className="review-submit-toggle"
           disabled={disabled}
-          onClick={() => setOpen((current) => !current)}
+          onClick={toggle}
           title={commentLabel}
           type="button"
         >
@@ -633,7 +683,7 @@ function PullRequestReviewAction({
             colorScheme="inherit"
             contentClassName="review-comment-input general-comment-input"
             density="compact"
-            onChange={setBody}
+            onChange={changeBody}
             onKeyDown={handleEditorKeyDown}
             placeholder={placeholder}
             readOnly={disabled}
@@ -662,19 +712,27 @@ function PullRequestReviewAction({
 export function PullRequestReviewButtons({
   children,
   disabled,
+  draftScope,
   hasPendingComments,
   onClosePullRequest,
   onMarkPullRequestReady,
   onSubmitReview,
+  reviewedHead,
   reviewStatus,
   showCommentReview = false,
 }: {
   children?: ReactNode;
   disabled: boolean;
+  draftScope?: string;
   hasPendingComments: boolean;
   onClosePullRequest?: () => void;
   onMarkPullRequestReady?: () => void;
-  onSubmitReview: (event: PullRequestReviewEvent, body?: string) => Promise<void> | void;
+  onSubmitReview: (
+    event: PullRequestReviewEvent,
+    body?: string,
+    summary?: ReviewSummaryDraft,
+  ) => Promise<void> | void;
+  reviewedHead?: string;
   reviewStatus?: PullRequestReviewStatus;
   showCommentReview?: boolean;
 }) {
@@ -702,6 +760,7 @@ export function PullRequestReviewButtons({
       {commentVisible ? (
         <PullRequestReviewAction
           disabled={disabled}
+          draftScope={draftScope}
           event="COMMENT"
           hasPendingComments={hasPendingComments}
           icon={
@@ -714,24 +773,28 @@ export function PullRequestReviewButtons({
           }
           label="Comment"
           onSubmitReview={onSubmitReview}
+          reviewedHead={reviewedHead}
           title={getPullRequestReviewActionTitle(reviewStatus, 'COMMENT', 'Submit review comments')}
         />
       ) : null}
       {!approveBlocked ? (
         <PullRequestReviewAction
           disabled={disabled}
+          draftScope={draftScope}
           event="APPROVE"
           icon={
             <Check aria-hidden className="review-submit-icon approve" size={15} weight="bold" />
           }
           label="Approve"
           onSubmitReview={onSubmitReview}
+          reviewedHead={reviewedHead}
           title={getPullRequestReviewActionTitle(reviewStatus, 'APPROVE', 'Approve review')}
         />
       ) : null}
       {!requestChangesBlocked ? (
         <PullRequestReviewAction
           disabled={disabled}
+          draftScope={draftScope}
           event="REQUEST_CHANGES"
           icon={
             <SealQuestion
@@ -743,6 +806,7 @@ export function PullRequestReviewButtons({
           }
           label="Request Changes"
           onSubmitReview={onSubmitReview}
+          reviewedHead={reviewedHead}
           title={getPullRequestReviewActionTitle(
             reviewStatus,
             'REQUEST_CHANGES',
