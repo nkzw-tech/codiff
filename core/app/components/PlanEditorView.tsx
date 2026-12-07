@@ -14,7 +14,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -32,6 +31,7 @@ import {
   MarkdownDocumentEditor,
   type MarkdownDocumentEditorHandle,
 } from './MarkdownDocumentEditor.tsx';
+import { PlanCommentButton } from './PlanCommentButton.tsx';
 
 const saveDebounceMs = 50;
 
@@ -984,37 +984,14 @@ export function PlanEditorView({
             />
           ) : null}
           {commentTarget && !completing && !sharing ? (
-            <div
-              className="plan-comment-affordance"
-              data-mdx-comment-button=""
-              onPointerLeave={(event) => {
-                if (
-                  !(event.relatedTarget as HTMLElement | null)?.closest?.(
-                    '[data-mdx-comment-block], .mdx-editor-content',
-                  )
-                ) {
-                  handleCommentTargetChange(null);
-                }
-              }}
-              style={
-                {
-                  '--plan-comment-left': `${commentTarget.left}px`,
-                  '--plan-comment-top': `${commentTarget.top}px`,
-                  '--plan-comment-width': `${commentTarget.width}px`,
-                } as CSSProperties
-              }
-            >
-              <button
-                aria-label={`Comment on ${commentTarget.target.label.toLowerCase()}`}
-                className="plan-comment-add"
-                onClick={() => createComment(commentTarget.target)}
-                onPointerDown={(event) => event.preventDefault()}
-                title={`Comment on ${commentTarget.target.label.toLowerCase()}`}
-                type="button"
-              >
-                +
-              </button>
-            </div>
+            <PlanCommentButton
+              label={commentTarget.target.label}
+              left={commentTarget.left}
+              onClick={() => createComment(commentTarget.target)}
+              top={commentTarget.top}
+              width={commentTarget.width}
+              workspace={workspace}
+            />
           ) : null}
         </div>
       </section>

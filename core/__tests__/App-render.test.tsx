@@ -2603,9 +2603,6 @@ test('plan mode opens the Markdown editor without loading repository state', asy
   });
   expect(container.querySelector('.plan-comment-affordance')).toBeNull();
   await act(async () => {
-    container
-      .querySelectorAll<HTMLElement>('li[data-mdx-comment-block-type="listitem"]')[0]!
-      .dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
     commentBlock!.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
   });
   const addCommentButton = container.querySelector<HTMLButtonElement>('.plan-comment-add');

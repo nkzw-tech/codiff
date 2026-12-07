@@ -15,11 +15,11 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { Avatar } from './app/components/Avatar.tsx';
 import { Button } from './app/components/Button.tsx';
+import { PlanCommentButton } from './app/components/PlanCommentButton.tsx';
 import { ReadOnlyMarkdownView } from './app/components/ReadOnlyMarkdownView.tsx';
 import type {
   GitIdentity,
@@ -1067,45 +1067,22 @@ export function PlanReviewSurface({
             />
           ) : null}
           {commenting && commentTarget ? (
-            <div
-              className="plan-comment-affordance"
-              data-mdx-comment-button=""
-              onPointerLeave={(event) => {
-                if (
-                  !(event.relatedTarget as HTMLElement | null)?.closest?.(
-                    '[data-mdx-comment-block], .mdx-editor-content',
-                  )
-                ) {
-                  handleCommentTargetChange(null);
+            <PlanCommentButton
+              label={commentTarget.target.label}
+              left={commentTarget.left}
+              onClick={() => {
+                if (commenting?.canComment) {
+                  setPendingTarget(commentTarget.target);
+                  setActiveThreadId(pendingPlanCommentId);
+                } else {
+                  void commenting?.onSignIn();
                 }
+                handleCommentTargetChange(null);
               }}
-              style={
-                {
-                  '--plan-comment-left': `${commentTarget.left}px`,
-                  '--plan-comment-top': `${commentTarget.top}px`,
-                  '--plan-comment-width': `${commentTarget.width}px`,
-                } as CSSProperties
-              }
-            >
-              <button
-                aria-label={`Comment on ${commentTarget.target.label.toLowerCase()}`}
-                className="plan-comment-add"
-                onClick={() => {
-                  if (commenting?.canComment) {
-                    setPendingTarget(commentTarget.target);
-                    setActiveThreadId(pendingPlanCommentId);
-                  } else {
-                    void commenting?.onSignIn();
-                  }
-                  handleCommentTargetChange(null);
-                }}
-                onPointerDown={(event) => event.preventDefault()}
-                title={`Comment on ${commentTarget.target.label.toLowerCase()}`}
-                type="button"
-              >
-                +
-              </button>
-            </div>
+              top={commentTarget.top}
+              width={commentTarget.width}
+              workspace={workspace}
+            />
           ) : null}
         </div>
       </section>
