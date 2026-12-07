@@ -154,9 +154,7 @@ impl Config {
         self.walkthrough.unwrap_or(true)
     }
 
-    /// The agent settings, with the command line's agent over the settings'. Codex uses
-    /// its default model at medium effort, Claude uses Sonnet, and Pi its own model, unless
-    /// the settings name others. As in Codiff, only Codex is given an effort.
+    /// Resolve the command-line or configured agent with its desktop model and effort defaults.
     pub fn agent_settings(
         &self,
         agent: Option<Agent>,

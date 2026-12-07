@@ -15,8 +15,7 @@ use super::text::{break_lines, wrap};
 /// What a card's lines start with, under the line they are about.
 pub const CARD_BAR: &str = "  ┃ ";
 
-/// A comment the reviewer wrote: on a pull request, until GitHub has it, and in a local
-/// review, until codiff quits.
+/// A reviewer's draft, shared with the desktop app until submitted or deleted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Draft {
     pub id: u64,

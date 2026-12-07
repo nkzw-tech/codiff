@@ -87,12 +87,16 @@ pub struct Handoff {
     /// Read the conversation for the walkthrough from this Codex session.
     #[arg(long)]
     codex_session: Option<String>,
+    /// Read the conversation for the walkthrough from this Claude Code session.
     #[arg(long)]
     claude_session: Option<String>,
+    /// Read the conversation for the walkthrough from this OpenCode session.
     #[arg(long)]
     opencode_session: Option<String>,
+    /// Read the conversation for the walkthrough from this Pi session.
     #[arg(long)]
     pi_session: Option<String>,
+    /// Read the conversation for the walkthrough from this Antigravity session.
     #[arg(long)]
     agy_session: Option<String>,
     #[arg(long, hide = true)]

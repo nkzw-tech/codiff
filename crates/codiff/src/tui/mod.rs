@@ -641,8 +641,7 @@ async fn event_loop(
     let reviewed = review(terminal, &mut app, &mut session).await;
     // A mark GitHub refuses after the reviewer quit is still undone, so it isn't saved.
     let mut failed = session.settle_viewed(&mut app).await;
-    // What waits for GitHub still goes, one at a time, and a comment GitHub refuses is
-    // printed, as it would be gone otherwise.
+    // Finish queued GitHub requests in order and report any rejected comments.
     loop {
         // The comment itself comes back to be written again, which `unsent` prints.
         if let Some(error) = session.take_sent(&mut app, true).await {
@@ -658,8 +657,7 @@ async fn event_loop(
         failed.push(format!("Could not save drafts: {error}"));
     }
     failed.extend(app.unsent());
-    // A review's own comments are gone once codiff quits, so the reviewer learns whether
-    // those on their way got to the agent.
+    // Report whether comments already sent to the agent were delivered.
     failed.extend(session.settle_delivery(&mut app));
     // Quitting stops the agent, which the terminal hears about as an interruption.
     if session.generation.is_some() {

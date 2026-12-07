@@ -33,12 +33,12 @@ Options:
       --codex-session <CODEX_SESSION>
           Read the conversation for the walkthrough from this Codex session
       --claude-session <CLAUDE_SESSION>
-          
+          Read the conversation for the walkthrough from this Claude Code session
       --opencode-session <OPENCODE_SESSION>
-          
+          Read the conversation for the walkthrough from this OpenCode session
       --pi-session <PI_SESSION>
-          
+          Read the conversation for the walkthrough from this Pi session
       --agy-session <AGY_SESSION>
-          
+          Read the conversation for the walkthrough from this Antigravity session
   -h, --help
           Print help

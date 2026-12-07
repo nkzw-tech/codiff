@@ -73,7 +73,7 @@ pub struct Settings {
     pub agent: Agent,
     /// `None` leaves the choice to the agent's CLI.
     pub model: Option<String>,
-    /// Codex's `model_reasoning_effort`. Claude Code and Pi keep their own, as in Codiff.
+    /// The reasoning effort to pass to Codex or Antigravity.
     pub effort: Option<String>,
     pub session: Option<String>,
     pub context: Option<PathBuf>,

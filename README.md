@@ -54,7 +54,15 @@ codiff --tui -w --commit HEAD
 codiff --tui pr 75
 ```
 
-The terminal reads the desktop app's settings. For files with matching text patches, it also shares viewed hunks and context-free walkthroughs with the desktop app. Press `?` for terminal shortcuts. On a GitHub PR, `c` drafts a comment, `C` posts one immediately, and `S` submits the pending review.
+The terminal reads the desktop app's settings and shares viewed hunks and context-free walkthroughs for matching text patches. Both clients save line comments as you type. Open the same local review or GitHub PR in either client to resume. If both clients are open, return to the other window or refresh it to pick up saved edits.
+
+On a GitHub PR, `c` drafts a comment, `C` posts one immediately, and `S` submits the pending review. Each review action (Comment, Approve, or Request Changes) keeps its own draft summary. Drafts stay local until you submit them. In a local review, quitting the terminal prints your comments as Markdown and keeps the drafts for your next session. Press `?` for terminal shortcuts.
+
+Walkthroughs support Codex, Claude Code, OpenCode, Pi, and Antigravity. Use the matching session flag to include the conversation that led to the change. For example:
+
+```bash
+codiff --tui -w --agent opencode --opencode-session <session-id>
+```
 
 ### Review targets
 

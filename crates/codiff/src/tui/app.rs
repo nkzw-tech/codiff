@@ -1479,9 +1479,7 @@ impl App {
         self.send_error = Some(error);
     }
 
-    /// The pull request's comments GitHub refused that haven't gone again, with one being
-    /// written, and a review's summary it refused or one being written, which codiff
-    /// prints on quitting since they are gone otherwise.
+    /// Text to print on exit for unfinished pull request comments and review summaries.
     pub fn unsent(&self) -> Vec<String> {
         let writing = self
             .composer
