@@ -389,6 +389,28 @@ const readConfig = (configDir) => {
   }
 };
 
+/** @type {unknown} */
+let lastTerminalSettings;
+
+/**
+ * The terminal mode's own settings in the config file, which the app keeps as they are.
+ * A file that can't be read, such as one being edited by hand, gives the ones last read.
+ * @returns {unknown}
+ */
+const readTerminalSettings = () => {
+  if (!existsSync(getConfigPath())) {
+    return (lastTerminalSettings = undefined);
+  }
+  try {
+    const raw = parseJsonc(readFileSync(getConfigPath(), 'utf8'));
+    lastTerminalSettings =
+      typeof raw?.terminal === 'object' && raw.terminal !== null ? raw.terminal : undefined;
+  } catch {
+    // Keep the ones last read.
+  }
+  return lastTerminalSettings;
+};
+
 /**
  * Write a config object to the config file as JSONC with a $schema reference.
  * @param {CodiffConfig} config
@@ -399,10 +421,12 @@ const writeConfig = (config) => {
     mkdirSync(configDir, { recursive: true });
   }
 
+  const terminal = readTerminalSettings();
   const output = {
     $schema: SCHEMA_URL,
     keymap: config.keymap,
     settings: config.settings,
+    ...(terminal === undefined ? {} : { terminal }),
   };
 
   writeFileSync(getConfigPath(), JSON.stringify(output, null, 2) + '\n');

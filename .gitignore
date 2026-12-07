@@ -19,5 +19,6 @@ dist/
 /evals/runs/
 out/
 source_strings.json
+/target/
 tsconfig.tsbuildinfo
 vite.config.ts.timestamp-*

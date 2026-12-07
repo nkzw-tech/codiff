@@ -1,0 +1,32 @@
+---
+source: tests/repo.rs
+expression: render(&state)
+---
+Modified a.txt
+  a.txt:staged Ready
+    a.txt:staged:h1 Patch +1 -1
+  a.txt:unstaged Ready
+    a.txt:unstaged:h1 Patch +1 -1
+Untracked big.txt
+  big.txt:unstaged Deferred
+    big.txt:unstaged:h1 Synthetic +0 -0 (File is 1.5 MiB and will be loaded on demand.)
+Untracked blob.bin
+  blob.bin:unstaged Binary
+    blob.bin:unstaged:h1 Synthetic +0 -0 (Binary file changed.)
+Modified Cargo.lock [generated]
+  Cargo.lock:unstaged Ready
+    Cargo.lock:unstaged:h1 Synthetic +1 -1 (Lockfile collapsed into one generated-file review unit.)
+Deleted gone.txt
+  gone.txt:unstaged Ready
+    gone.txt:unstaged:h1 Patch +0 -1
+Renamed new.txt <- old.txt
+  new.txt:staged Ready
+    new.txt:staged:h1 Synthetic +0 -0
+Untracked node_modules
+  node_modules:unstaged Directory
+    node_modules:unstaged:h1 Synthetic +0 -0 (Untracked directory is collapsed by default.)
+Untracked notes.md
+  notes.md:unstaged Ready
+    notes.md:unstaged:h1 Patch +2 -0
+Modified spaces.txt
+  spaces.txt:unstaged Ready

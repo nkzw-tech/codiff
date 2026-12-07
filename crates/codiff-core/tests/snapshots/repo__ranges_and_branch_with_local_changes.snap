@@ -1,0 +1,32 @@
+---
+source: crates/codiff-core/tests/repo.rs
+expression: "format!(\"main..feature\\n{}\\nmain...feature\\n{}\\nbranch main\\n{}\",\nrender(&direct), render(&symmetric), render(&branch))"
+---
+main..feature
+Added feature.txt
+  feature.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7 Ready
+    feature.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7:h1 Patch +1 -0
+Deleted main.txt
+  main.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7 Ready
+    main.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7:h1 Patch +0 -1
+Modified shared.txt
+  shared.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7 Ready
+    shared.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7:h1 Patch +1 -1
+
+main...feature
+Added feature.txt
+  feature.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7 Ready
+    feature.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7:h1 Patch +1 -0
+Modified shared.txt
+  shared.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7 Ready
+    shared.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7:h1 Patch +1 -1
+
+branch main
+Added feature.txt
+  feature.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7 Ready
+    feature.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7:h1 Patch +1 -0
+Modified shared.txt
+  shared.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7 Ready
+    shared.txt:b28310b31b3fabbdeae65767b157be5c877fbbc7:h1 Patch +1 -1
+  shared.txt:unstaged Ready
+    shared.txt:unstaged:h1 Patch +1 -1

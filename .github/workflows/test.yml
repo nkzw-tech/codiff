@@ -38,3 +38,24 @@ jobs:
           vp run test:all
       - run: |
           vp run --filter '@nkzw/codiff-integration-tests' test
+
+  terminal:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      # Installs the toolchain and components rust-toolchain.toml names.
+      - run: |
+          rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # Formatting and lints are the same on each system.
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+      - run: |
+          cargo test --locked

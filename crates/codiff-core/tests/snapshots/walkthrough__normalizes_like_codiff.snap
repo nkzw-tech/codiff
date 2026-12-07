@@ -1,0 +1,98 @@
+---
+source: tests/walkthrough.rs
+expression: "normalize(&input, &files).unwrap()"
+---
+Walkthrough {
+    title: "Tidy things",
+    focus: "Check the edits.",
+    chapters: [
+        Chapter {
+            id: "core",
+            title: "Core",
+            icon: Bug,
+            blurb: "Main change.",
+            stops: [
+                Stop {
+                    group: HunkGroup {
+                        id: "s1",
+                        title: Some(
+                            "Both ends",
+                        ),
+                        summary: None,
+                        hunk_ids: [
+                            "a.txt:unstaged:h2",
+                            "a.txt:unstaged:h1",
+                        ],
+                        notes: [
+                            HunkNote {
+                                hunk_id: "a.txt:unstaged:h1",
+                                body: "Top edit.",
+                            },
+                        ],
+                        added: 2,
+                        deleted: 2,
+                    },
+                    importance: Critical,
+                    prose: "Edits both ends.",
+                },
+            ],
+        },
+        Chapter {
+            id: "chapter-2",
+            title: "Chapter",
+            icon: Path,
+            blurb: "",
+            stops: [
+                Stop {
+                    group: HunkGroup {
+                        id: "chapter-2-stop-1",
+                        title: None,
+                        summary: None,
+                        hunk_ids: [
+                            "b.txt:unstaged:h1",
+                        ],
+                        notes: [],
+                        added: 1,
+                        deleted: 1,
+                    },
+                    importance: Normal,
+                    prose: "B.",
+                },
+            ],
+        },
+    ],
+    support: [
+        SupportItem {
+            group: HunkGroup {
+                id: "lock",
+                title: None,
+                summary: None,
+                hunk_ids: [
+                    "Cargo.lock:unstaged:h1",
+                ],
+                notes: [],
+                added: 1,
+                deleted: 1,
+            },
+            reason: "Generated files",
+            note: None,
+        },
+        SupportItem {
+            group: HunkGroup {
+                id: "support-2",
+                title: Some(
+                    "c.txt",
+                ),
+                summary: None,
+                hunk_ids: [
+                    "c.txt:unstaged:h1",
+                ],
+                notes: [],
+                added: 1,
+                deleted: 1,
+            },
+            reason: "Other changes",
+            note: None,
+        },
+    ],
+}

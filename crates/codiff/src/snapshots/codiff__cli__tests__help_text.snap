@@ -1,0 +1,20 @@
+---
+source: crates/codiff/src/cli.rs
+expression: "Cli::command().render_help().to_string()"
+---
+Review Git changes in the terminal, with narrative LLM walkthroughs
+
+Usage: codiff [OPTIONS] [TARGET]...
+
+Arguments:
+  [TARGET]...  What to review: a repository path, a commit, a branch, a `base..head` range, or a pull request as `pr 75`, `#75`, or a URL. Defaults to local changes
+
+Options:
+  -w, --walkthrough              Start an LLM walkthrough; use HEAD when there are no local changes
+      --walkthrough-file <PATH>  Open a pre-authored narrative walkthrough JSON file
+      --check                    Check that the walkthrough file fits the diff, and exit
+      --here                     Open in this terminal, rather than in a pane of its own when run in Rex
+      --walkthrough-guide        Print how to write a walkthrough file, with its JSON schema, and exit
+      --agent <AGENT>            Override the agent backend for this session [possible values: codex, claude, pi]
+  -h, --help                     Print help
+  -V, --version                  Print version
