@@ -11,8 +11,12 @@ $directory = $env:CODIFF_HELPER_DIRECTORY
 $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
 try {
   $path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-  if (($path -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\\') }) -contains $directory.TrimEnd('\\')) { return }
-  $next = if ($path) { $path.TrimEnd(';') + ';' + $directory } else { $directory }
+  # An older extracted ZIP can still be on PATH. Move this helper ahead of it.
+  $others = @($path -split ';' | Where-Object {
+    $_ -and [Environment]::ExpandEnvironmentVariables($_.Trim('"')).TrimEnd('\\') -ne $directory.TrimEnd('\\')
+  })
+  $next = (@($directory) + $others) -join ';'
+  if ($next -ceq $path) { return }
   $key.SetValue('Path', $next, [Microsoft.Win32.RegistryValueKind]::ExpandString)
 } finally { $key.Dispose() }
 Add-Type -Namespace Codiff -Name Shell -MemberDefinition @'

@@ -73,16 +73,20 @@ const createTerminalHelper = ({ app, dialog, root }) => {
   const getTerminalHelperStatus = () => {
     if (windows) {
       const path = getTerminalHelperSourcePath();
-      const onPath = (process.env.PATH || '')
+      const firstHelper = (process.env.PATH || '')
         .split(';')
         .filter(Boolean)
-        .some(
-          (entry) =>
-            resolve(entry.replace(/^"|"$/g, '')).toLowerCase() === resolve(bin).toLowerCase(),
+        .map((entry) => entry.replace(/^"|"$/g, ''))
+        .find((entry) =>
+          ['codiff.exe', 'codiff.cmd', 'codiff.bat', 'codiff.com'].some((file) =>
+            existsSync(join(entry, file)),
+          ),
         );
+      const onPath =
+        firstHelper && resolve(firstHelper).toLowerCase() === resolve(bin).toLowerCase();
       return {
         command: 'codiff',
-        installed: existsSync(path) && (installedWindowsPath || onPath),
+        installed: existsSync(path) && (installedWindowsPath || Boolean(onPath)),
         path,
       };
     }

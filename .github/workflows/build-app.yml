@@ -221,6 +221,23 @@ jobs:
           $help = & $cli --tui --help
           if ($LASTEXITCODE -ne 0 -or ($help -join "\n") -notmatch '--check') { throw 'Terminal CLI failed' }
 
+      - name: Verify a Windows helper upgrade takes precedence in a fresh terminal
+        shell: pwsh
+        run: |
+          $newBin = (Resolve-Path './out/Codiff-win32-x64/resources/app/bin').Path
+          $oldBin = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'old-codiff')
+          Copy-Item "$newBin/codiff.exe" "$oldBin/codiff.exe"
+          $previous = [Environment]::GetEnvironmentVariable('Path', 'User')
+          try {
+            [Environment]::SetEnvironmentVariable('Path', "$oldBin;$previous;$newBin", 'User')
+            node -e "require('./electron/main/windows-terminal-path.cjs').installWindowsTerminalPath(process.argv[1])" "$newBin"
+            if ($LASTEXITCODE) { throw 'Helper installation failed' }
+            $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+            if ((Get-Command codiff.exe).Source -ne "$newBin\codiff.exe") { throw 'Older helper still wins on PATH' }
+          } finally {
+            [Environment]::SetEnvironmentVariable('Path', $previous, 'User')
+          }
+
       - name: Attach Windows App to Release
         shell: bash
         env:
