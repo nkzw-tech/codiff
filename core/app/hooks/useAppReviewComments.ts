@@ -1,8 +1,9 @@
-import { useCallback, useState, type RefObject } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 import type { CodiffAgentBackend } from '../../config/types.ts';
 import type { ReviewComment } from '../../lib/app-types.ts';
 import {
   getPendingPullRequestReviewComments,
+  getReviewDraftLineText,
   getReviewCommentRangeProps,
   toPullRequestReviewComment,
 } from '../../lib/review-comments.ts';
@@ -46,13 +47,19 @@ export function useAppReviewComments({
     activeReviewCommentDraftState,
     clearCommentFocus,
     createComment: addComment,
+    deleteComment: deleteLocalComment,
     reviewCommentsRef,
     updateActiveReviewCommentDraft,
+    updateComment: updateLocalComment,
   } = commentDrafts;
 
   const createComment = useCallback(
     (comment: Omit<ReviewComment, 'body' | 'id'>) => {
-      const source = stateRef.current?.source;
+      const state = stateRef.current;
+      const source = state?.source;
+      if (state?.draftScope && !comment.threadId) {
+        comment = { ...comment, lineText: getReviewDraftLineText(state, comment) };
+      }
       addComment(
         source?.type === 'pull-request' && source.headSha
           ? { ...comment, reviewedHead: source.headSha }
@@ -60,6 +67,105 @@ export function useAppReviewComments({
       );
     },
     [addComment, stateRef],
+  );
+
+  // The editor owns its text until blur. Persist each change while keeping that
+  // fast path and compare against the last body this editor actually saved.
+  const editing = useRef<{ body: string; id: string; scope: string } | null>(null);
+  const persist = useCallback(
+    (id: string, body: string) => {
+      const scope = stateRef.current?.draftScope;
+      const comment = reviewCommentsRef.current.find((candidate) => candidate.id === id);
+      if (
+        !scope ||
+        !window.codiff.changeReviewDraft ||
+        !comment ||
+        comment.isReadOnly ||
+        comment.threadId
+      ) {
+        return;
+      }
+      const previous =
+        editing.current?.scope === scope && editing.current.id === id
+          ? editing.current.body
+          : comment.body;
+      if (body === previous) {
+        return;
+      }
+      const {
+        filePath,
+        lineNumber,
+        lineText,
+        reviewedHead,
+        sectionId,
+        side,
+        startLineNumber,
+        startSide,
+      } = comment;
+      window.codiff.changeReviewDraft(
+        scope,
+        id,
+        previous.trim() ? previous : null,
+        body.trim()
+          ? {
+              body,
+              filePath,
+              id,
+              lineNumber,
+              lineText,
+              reviewedHead,
+              sectionId,
+              side,
+              startLineNumber,
+              startSide,
+            }
+          : null,
+      );
+      editing.current = { body, id, scope };
+    },
+    [stateRef, reviewCommentsRef],
+  );
+
+  const onDraftChange = useCallback(
+    (draft: Pick<ReviewComment, 'body' | 'id'> | null) => {
+      if (draft) {
+        try {
+          persist(draft.id, draft.body);
+        } catch (error) {
+          window.alert(String(error));
+        }
+      }
+      updateActiveReviewCommentDraft(draft);
+    },
+    [persist, updateActiveReviewCommentDraft],
+  );
+
+  const updateComment = useCallback(
+    (id: string, body: string) => {
+      try {
+        persist(id, body);
+      } catch (error) {
+        window.alert(String(error));
+        return;
+      }
+      updateLocalComment(id, body);
+      editing.current = null;
+    },
+    [persist, updateLocalComment],
+  );
+
+  const deleteComment = useCallback(
+    (id: string) => {
+      try {
+        persist(id, '');
+      } catch (error) {
+        window.alert(String(error));
+        return;
+      }
+      deleteLocalComment(id);
+      editing.current = null;
+    },
+    [persist, deleteLocalComment],
   );
 
   const updateCodexReply = useCallback(
@@ -176,6 +282,9 @@ export function useAppReviewComments({
       updateActiveReviewCommentDraft(null);
       void window.codiff
         .submitPullRequestComment({
+          ...(currentState.draftScope && !comment.threadId
+            ? { drafts: [{ body: comment.body, id: comment.id }] }
+            : {}),
           comment: toPullRequestReviewComment(comment),
           source: currentState.source,
         })
@@ -252,6 +361,9 @@ export function useAppReviewComments({
       return window.codiff
         .submitPullRequestReview({
           ...(body ? { body } : {}),
+          ...(currentState.draftScope
+            ? { drafts: pendingComments.map(({ body, id }) => ({ body, id })) }
+            : {}),
           comments: pendingComments.map((comment) => toPullRequestReviewComment(comment)),
           event,
           source: currentState.source,
@@ -287,11 +399,14 @@ export function useAppReviewComments({
     ...commentDrafts,
     askCodex,
     createComment,
+    deleteComment,
     hasPendingReviewComments,
     pullRequestReviewSubmitting,
     reviewComments,
     setReviewComments,
     submitPullRequestComment,
     submitPullRequestReview,
+    updateActiveReviewCommentDraft: onDraftChange,
+    updateComment,
   };
 }

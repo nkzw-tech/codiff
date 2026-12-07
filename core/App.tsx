@@ -1601,7 +1601,7 @@ export default function App({
           setExpandedReviewKeys(nextExpandedReviewKeys);
           setItemVersionByKey({});
           setReviewComments(
-            session && orderedState.source.type === 'pull-request'
+            session && (orderedState.savedDrafts || orderedState.source.type === 'pull-request')
               ? getRefreshedReviewComments(orderedState, session.reviewComments)
               : (session?.reviewComments ?? getReviewCommentsFromState(orderedState)),
           );

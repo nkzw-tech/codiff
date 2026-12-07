@@ -117,6 +117,10 @@ const {
   resolveNarrativeWalkthroughModel,
 } = require('./narrative-walkthrough.cjs');
 const {
+  changeDraft,
+  draftScope,
+  publishDrafts,
+  readDrafts,
   withReviewProgress,
   saveReviewProgress,
   walkthroughKey,
@@ -167,6 +171,7 @@ const windowRevealControllers = new Map();
 const windowIdentities = new Map();
 /** @type {Map<number, string>} */
 const windowRepositories = new Map();
+const windowDraftScopes = new Map();
 /** @type {Map<number, CodiffLaunchOptions>} */
 const windowLaunchOptions = new Map();
 /** @type {Map<number, Promise<RepositoryState>>} */
@@ -1337,6 +1342,7 @@ const createWindow = (
     walkthroughLaunchController.clear(webContentsId);
     walkthroughProgressGenerations.delete(webContentsId);
     windowRepositories.delete(webContentsId);
+    windowDraftScopes.delete(webContentsId);
     windowRepositoryRequests.delete(webContentsId);
     windowLaunchOptions.delete(webContentsId);
     windowHandoffKeys.delete(webContentsId);
@@ -1864,7 +1870,22 @@ ipcMain.handle('codiff:getRepositoryState', async (event, source) => {
     rememberLastRepositoryPath(state.root);
     void resetRepositoryWatcher(event.sender.id, state.root);
   }
-  return withReviewProgress(state);
+  const scope = draftScope(state);
+  if (windowRepositoryRequests.get(event.sender.id) === request)
+    windowDraftScopes.set(event.sender.id, scope);
+  const reviewed = withReviewProgress(state);
+  return scope ? { ...reviewed, draftScope: scope, savedDrafts: readDrafts(scope) } : reviewed;
+});
+
+ipcMain.on('codiff:changeReviewDraft', (event, scope, id, previousBody, draft) => {
+  try {
+    if (!scope || windowDraftScopes.get(event.sender.id) !== scope)
+      throw new Error('The review source changed. Reopen it to edit this draft.');
+    changeDraft(scope, id, previousBody, draft);
+    event.returnValue = null;
+  } catch (error) {
+    event.returnValue = error instanceof Error ? error.message : String(error);
+  }
 });
 
 ipcMain.handle('codiff:saveReviewProgress', (event, change) => {
@@ -2298,12 +2319,20 @@ ipcMain.handle('codiff:updateWalkthroughCommitMessage', async (event, request) =
 
 ipcMain.handle('codiff:submitPullRequestComment', async (event, request) => {
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
-  return submitPullRequestComment(repositoryPath, request);
+  return publishDrafts(
+    draftScope({ root: repositoryPath, source: request.source }),
+    request.drafts,
+    () => submitPullRequestComment(repositoryPath, request),
+  );
 });
 
 ipcMain.handle('codiff:submitPullRequestReview', async (event, request) => {
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
-  return submitPullRequestReview(repositoryPath, request);
+  return publishDrafts(
+    draftScope({ root: repositoryPath, source: request.source }),
+    request.drafts,
+    () => submitPullRequestReview(repositoryPath, request),
+  );
 });
 
 ipcMain.handle('codiff:setPullRequestFileViewed', async (event, request) => {

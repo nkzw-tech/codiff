@@ -295,15 +295,12 @@ const trimReviewPatchLineTerminator = (line: string) =>
 const getReviewPatchText = (lines: ReadonlyArray<string>, index: number) =>
   trimReviewPatchLineTerminator(lines[index] ?? '');
 
-const getReviewCommentPatchContext = (
+const findReviewPatchRows = (
   file: ChangedFile,
   section: DiffSection,
   comment: ReviewComment,
   showWhitespace: boolean,
 ) => {
-  if (isFileReviewComment(comment)) {
-    return section.summary?.reason || section.patch.trim() || 'No patch context available.';
-  }
   const fileDiff = parseSectionDiffWithOptions(file, section, showWhitespace);
 
   for (const hunk of fileDiff.hunks) {
@@ -364,6 +361,34 @@ const getReviewCommentPatchContext = (
       continue;
     }
 
+    return { hunk, rangeStartIndex, rows, targetIndex };
+  }
+};
+
+export function getReviewDraftLineText(
+  state: RepositoryState,
+  draft: Omit<ReviewComment, 'body' | 'id'>,
+) {
+  const file = state.files.find((file) => file.path === draft.filePath);
+  const section = file?.sections.find((section) => section.id === draft.sectionId);
+  if (!file || !section || !draft.lineNumber) {
+    return;
+  }
+  const match = findReviewPatchRows(file, section, { ...draft, body: '', id: '' }, true);
+  const row = match?.rows[match.targetIndex];
+  return row && getReviewPatchText(row.patchLines, row.patchLineIndex);
+}
+
+const getReviewCommentPatchContext = (
+  file: ChangedFile,
+  section: DiffSection,
+  comment: ReviewComment,
+  showWhitespace: boolean,
+) => {
+  const matched =
+    !isFileReviewComment(comment) && findReviewPatchRows(file, section, comment, showWhitespace);
+  if (matched) {
+    const { hunk, rangeStartIndex, rows, targetIndex } = matched;
     const anchorStart = rangeStartIndex === -1 ? targetIndex : rangeStartIndex;
     const start = Math.max(0, Math.min(anchorStart, targetIndex) - 3);
     const end = Math.min(rows.length, Math.max(anchorStart, targetIndex) + 4);
@@ -429,8 +454,11 @@ export const buildReviewCommentsMarkdown = (
   return markdown ? `${resolvedPrefix}${markdown}` : '';
 };
 
-export const getReviewCommentsFromState = (state: RepositoryState): ReadonlyArray<ReviewComment> =>
-  (state.reviewComments ?? []).flatMap((comment) => {
+export const getReviewCommentsFromState = (
+  state: RepositoryState,
+): ReadonlyArray<ReviewComment> => [
+  ...(state.savedDrafts ?? []),
+  ...(state.reviewComments ?? []).flatMap((comment) => {
     const file = state.files.find((candidate) => candidate.path === comment.filePath);
     const section =
       file?.sections.find((candidate) => candidate.id === comment.sectionId) ?? file?.sections[0];
@@ -459,7 +487,8 @@ export const getReviewCommentsFromState = (state: RepositoryState): ReadonlyArra
           },
         ]
       : [];
-  });
+  }),
+];
 
 // Refreshing the repository state to pick up Markdown edits must not discard
 // locally created review comments, which only live in React state. Comments
@@ -470,7 +499,10 @@ export const getRefreshedReviewComments = (
 ): ReadonlyArray<ReviewComment> =>
   mergeReviewComments(
     getReviewCommentsFromState(state),
-    currentComments.filter((comment) => !comment.isReadOnly),
+    currentComments.filter(
+      (comment) =>
+        !comment.isReadOnly && (!state.savedDrafts || !comment.body.trim() || !!comment.threadId),
+    ),
   );
 
 export const getVisibleReviewComments = (

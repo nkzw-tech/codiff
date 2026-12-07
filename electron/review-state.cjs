@@ -183,7 +183,108 @@ const writeSharedWalkthrough = (key, walkthrough) => {
   }
 };
 
+/** @param {import('../core/types.ts').RepositoryState} state */
+const draftScope = ({ root, branch, source }) => {
+  switch (source.type) {
+    case 'pull-request':
+      return source.provider === 'gitlab'
+        ? undefined
+        : digest(['draft-v1', 'github', source.url.toLowerCase()]);
+    case 'commit':
+      return digest(['draft-v1', root, source.type, source.ref]);
+    case 'range':
+      return digest([
+        'draft-v1',
+        root,
+        source.type,
+        source.base,
+        source.head,
+        String(source.symmetric),
+      ]);
+    case 'working-tree':
+      return digest(['draft-v1', root, source.type, branch || '']);
+    case 'branch-working-tree':
+      return digest(['draft-v1', root, source.type, branch || '', source.ref]);
+  }
+};
+
+const draftQueries = Object.fromEntries(
+  ['read-drafts', 'add-draft', 'edit-draft', 'delete-draft', 'reserve-draft'].map((name) => [
+    name,
+    sql(name + '.sql'),
+  ]),
+);
+const readDrafts = (scope) => {
+  if (!existsSync(databasePath())) return [];
+  const db = open();
+  try {
+    return db
+      .prepare(draftQueries['read-drafts'])
+      .all(scope)
+      .map((row) => JSON.parse(row.document));
+  } finally {
+    db.close();
+  }
+};
+
+const changeDraft = (scope, id, previousBody, draft) => {
+  const db = open();
+  try {
+    const next = draft?.body.trim() ? JSON.stringify(draft) : null;
+    if (!next && previousBody == null) return;
+    const result = !next
+      ? db.prepare(draftQueries['delete-draft']).run(scope, id, previousBody)
+      : previousBody == null
+        ? db.prepare(draftQueries['add-draft']).run(scope, id, next)
+        : db.prepare(draftQueries['edit-draft']).run(next, scope, id, previousBody);
+    if (result.changes !== 1)
+      throw new Error('This draft changed in another review. Refresh to read the saved version.');
+  } finally {
+    db.close();
+  }
+};
+
+// Reserve the displayed versions as one transaction before contacting GitHub.
+// A killed client releases its reservation automatically after the request window.
+const publishDrafts = async (scope, drafts, publish) => {
+  if (!scope || !drafts?.length) return publish();
+  const db = open();
+  const until = Math.floor(Date.now() / 1000) + 600;
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    const reserve = db.prepare(draftQueries['reserve-draft']);
+    for (const { id, body } of drafts) {
+      if (!reserve.run(until, scope, id, body).changes)
+        throw new Error(
+          'This draft was changed, submitted, or is being sent in another review. Refresh before submitting.',
+        );
+    }
+    db.exec('COMMIT');
+    let sent = false;
+    try {
+      const result = await publish();
+      sent = true;
+      return result;
+    } finally {
+      db.exec('BEGIN IMMEDIATE');
+      const finish = db.prepare(
+        sent
+          ? 'DELETE FROM drafts WHERE scope=? AND id=? AND reserved_until=?'
+          : 'UPDATE drafts SET reserved_until=0 WHERE scope=? AND id=? AND reserved_until=?',
+      );
+      for (const { id } of drafts) finish.run(scope, id, until);
+      db.exec('COMMIT');
+    }
+  } finally {
+    db.close();
+  }
+};
+
 module.exports = {
+  changeDraft,
+  draftScope,
+  publishDrafts,
+  readDrafts,
   walkthroughKey,
   readSharedWalkthrough,
   writeSharedWalkthrough,

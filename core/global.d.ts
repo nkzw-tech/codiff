@@ -55,6 +55,12 @@ declare global {
     codiff: {
       applyUpdate: () => Promise<CodiffUpdateStatus>;
       askReviewAssistant: (request: ReviewAssistantRequest) => Promise<ReviewAssistantResult>;
+      changeReviewDraft?: (
+        scope: string,
+        id: string,
+        previousBody: string | null,
+        draft: import('./types.ts').StoredReviewDraft | null,
+      ) => void;
       completePlan: (review: PlanReview, status: PlanHandoffStatus) => Promise<void>;
       createWalkthroughCommit: (
         request: WalkthroughCommitRequest,

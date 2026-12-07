@@ -114,6 +114,7 @@ export type ReviewComment = {
   isReadOnly?: boolean;
   isThreadResolved?: boolean;
   lineNumber?: number;
+  lineText?: string;
   remoteSubmit?: {
     error?: string;
     status: 'error' | 'submitting';

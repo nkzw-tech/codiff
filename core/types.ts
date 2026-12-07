@@ -283,18 +283,34 @@ export type RepositoryHistory = {
   root: string;
 };
 
+export type StoredReviewDraft = Pick<
+  import('./lib/app-types.ts').ReviewComment,
+  | 'id'
+  | 'body'
+  | 'filePath'
+  | 'sectionId'
+  | 'side'
+  | 'lineNumber'
+  | 'startLineNumber'
+  | 'startSide'
+  | 'reviewedHead'
+  | 'lineText'
+>;
+
 export type RepositoryState = {
   branch: string | null;
   codeQualityFindings?: ReadonlyArray<PullRequestCodeQualityFinding>;
   commitMetadata?: CommitMetadata;
   /** Signed GitHub attachment URLs for the local description preview only. */
   descriptionAssetUrls?: Readonly<Record<string, string>>;
+  draftScope?: string;
   files: ReadonlyArray<ChangedFile>;
   generalComments?: ReadonlyArray<PullRequestGeneralCommentThread>;
   generatedAt: number;
   launchPath: string;
   reviewComments?: ReadonlyArray<PullRequestExistingReviewComment>;
   root: string;
+  savedDrafts?: ReadonlyArray<StoredReviewDraft>;
   source: ReviewSource;
   /** Remote Viewed files mapped to current fingerprints; absent when unavailable. */
   viewedFiles?: Readonly<Record<string, string>>;
@@ -948,6 +964,7 @@ export type PullRequestReviewEvent = 'APPROVE' | 'COMMENT' | 'REQUEST_CHANGES';
 
 export type SubmitPullRequestCommentRequest = {
   comment: PullRequestReviewComment;
+  drafts?: ReadonlyArray<Pick<StoredReviewDraft, 'id' | 'body'>>;
   source: Extract<ReviewSource, { type: 'pull-request' }>;
 };
 
@@ -960,6 +977,7 @@ export type SetPullRequestFileViewedRequest = {
 export type SubmitPullRequestReviewRequest = {
   body?: string;
   comments: ReadonlyArray<PullRequestReviewComment>;
+  drafts?: ReadonlyArray<Pick<StoredReviewDraft, 'id' | 'body'>>;
   event: PullRequestReviewEvent;
   source: Extract<ReviewSource, { type: 'pull-request' }>;
 };

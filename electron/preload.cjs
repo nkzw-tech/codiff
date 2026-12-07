@@ -70,6 +70,10 @@ const codiff = {
     ipcRenderer.invoke('codiff:getRepositoryHistory', limit, source),
   getReviewProjects: () => ipcRenderer.invoke('codiff:getReviewProjects'),
   listReviewRequests: (query) => ipcRenderer.invoke('codiff:listReviewRequests', query),
+  changeReviewDraft: (scope, id, previousBody, draft) => {
+    const error = ipcRenderer.sendSync('codiff:changeReviewDraft', scope, id, previousBody, draft);
+    if (error) throw new Error(error);
+  },
   saveReviewProgress: (change) => ipcRenderer.invoke('codiff:saveReviewProgress', change),
   getRepositoryState: (source) => {
     const initial = source ? undefined : initialRepositoryState;
