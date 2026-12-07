@@ -1,9 +1,6 @@
-//! `codiff setup rex` and its `--remove`: the Rex actions that open and close the terminal
-//! review. The codiff command runs them here, since the review's actions come with it.
-//!
-//! Rex's `init.lua` requires `codiff.lua`, which holds the reviewer's settings and is
-//! written once, and which requires `codiff_open.lua`, the actions, written anew each
-//! time with the path of the codiff command.
+//! `codiff setup rex`. Rex's `init.lua` requires `codiff.lua`, the reviewer's settings,
+//! which is written once, and that requires `codiff_open.lua`, the actions, which are
+//! written anew each time, since they come with this version of codiff.
 
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -38,7 +35,6 @@ fn beside(init: &Path, name: &str) -> PathBuf {
     init.parent().unwrap_or(Path::new(".")).join(name)
 }
 
-/// The text of `path`, or nothing when it doesn't exist.
 fn read(path: &Path) -> Result<String> {
     match std::fs::read_to_string(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(String::new()),
@@ -50,7 +46,6 @@ fn read(path: &Path) -> Result<String> {
 /// Rex's configuration half written. A link, such as one into a dotfiles repository,
 /// stays a link, and the file it leads to is the one written.
 fn write(path: &Path, text: &str) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     let failed = || format!("Could not write {}", path.display());
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let directory = path.parent().unwrap_or(Path::new("."));
@@ -58,15 +53,18 @@ fn write(path: &Path, text: &str) -> Result<()> {
     staged.write_all(text.as_bytes()).with_context(failed)?;
     // The file keeps its permissions, and a new one gets the usual ones rather than
     // the temporary file's private ones.
-    let permissions = std::fs::metadata(&path)
-        .map(|metadata| metadata.permissions())
-        .unwrap_or_else(|_| std::fs::Permissions::from_mode(0o644));
-    staged.as_file().set_permissions(permissions).with_context(failed)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let permissions = std::fs::metadata(&path)
+            .map(|metadata| metadata.permissions())
+            .unwrap_or_else(|_| std::fs::Permissions::from_mode(0o644));
+        staged.as_file().set_permissions(permissions).with_context(failed)?;
+    }
     staged.persist(&path).with_context(failed)?;
     Ok(())
 }
 
-/// Whether `text`, a file's, is missing or codiff's, by `mark`.
 fn ours(text: &str, mark: &str) -> bool {
     text.is_empty() || text.starts_with(mark)
 }
@@ -93,8 +91,6 @@ fn is_require(line: &str) -> bool {
     line == REQUIRE || line.starts_with(&format!("{REQUIRE} --"))
 }
 
-/// Writes the actions, which run `launcher`, the settings unless they are there, and the
-/// line in `init.lua` that requires them.
 pub fn setup(launcher: &Path) -> Result<()> {
     let init = init_path()?;
     // Everything is checked before anything is written.
@@ -190,7 +186,6 @@ pub fn remove() -> Result<()> {
     Ok(())
 }
 
-/// Asks Rex to read its configuration again, or says how to.
 fn reload() {
     let reloaded = Command::new(crate::rex::program()).args(["config", "reload"]).output();
     match reloaded {
@@ -210,8 +205,7 @@ mod tests {
     use super::{is_require, quote};
 
     #[test]
-    fn quotes_for_lua() {
-        assert_eq!(quote(r#"/a "b"\c"#), r#""/a \"b\"\\c""#);
+    fn quotes_line_breaks_for_lua() {
         assert_eq!(quote("a\nb"), r#""a\nb""#);
     }
 

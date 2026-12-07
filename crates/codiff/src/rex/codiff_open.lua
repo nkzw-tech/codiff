@@ -139,11 +139,11 @@ local function check_placement(placement)
   end
 end
 
--- The arguments to start with, less -w when the words give a walkthrough file, which
+-- The arguments to start with, less -w when the target gives a walkthrough file, which
 -- codiff takes in place of writing one.
-local function without_walkthrough_flag(args, words)
+local function without_walkthrough_flag(args, target)
   local file = false
-  for _, word in ipairs(words) do
+  for _, word in ipairs(target) do
     if word == "--walkthrough-file" or word:sub(1, 19) == "--walkthrough-file=" then file = true end
   end
   local kept = {}
@@ -153,9 +153,9 @@ local function without_walkthrough_flag(args, words)
   return kept
 end
 
--- by_setting lets the walkthrough setting decide on a walkthrough, where the words alone
+-- by_setting lets the walkthrough setting decide on a walkthrough, where the target alone
 -- do otherwise.
-local function open(ctx, opts, words, by_setting)
+local function open(ctx, opts, target, by_setting)
   local cwd = opts.cwd or cwd_of(ctx)
   -- The review opens in this pane rather than asking for another.
   local command = { BIN, "--tui", "--here" }
@@ -165,10 +165,10 @@ local function open(ctx, opts, words, by_setting)
     table.insert(command, "--from-block")
     table.insert(command, ctx.block_id)
   end
-  for _, arg in ipairs(without_walkthrough_flag(opts.args, words)) do
+  for _, arg in ipairs(without_walkthrough_flag(opts.args, target)) do
     table.insert(command, arg)
   end
-  for _, word in ipairs(words) do table.insert(command, word) end
+  for _, word in ipairs(target) do table.insert(command, word) end
   -- The shell flavor gives the review the environment of the reviewer's terminals, such
   -- as EDITOR and the PATH the agents are on, which interactive takes from ~/.zshrc and
   -- the like too. A review that fails within a minute, such as outside a repository, leaves

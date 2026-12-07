@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, sep } from 'node:path';
 import process from 'node:process';
@@ -46,21 +46,19 @@ const runCommand = ({ args, command }, forwarded, cwd) => {
   process.exit(result.status ?? 1);
 };
 
-// `rex`, as the terminal review finds it.
+// As crates/codiff/src/rex.rs finds `rex`.
 const getRexCommand = () => {
   if (process.env.CODIFF_REX_PATH) {
     return process.env.CODIFF_REX_PATH;
   }
   const bundled = process.env.REX_BIN_DIR ? join(process.env.REX_BIN_DIR, 'rex') : '';
-  return bundled && existsSync(bundled) ? bundled : 'rex';
+  return bundled && statSync(bundled, { throwIfNoEntry: false })?.isFile() ? bundled : 'rex';
 };
 
-// A word as Rex's action reads it, with a shell's rules.
+// Rex's action reads the target with a shell's rules.
 const shellQuote = (word) =>
   /^[\w\-./:=@%+,#]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 
-// Run in Rex with `codiff setup rex` done, the terminal review opens in a pane beside the
-// agent. Without Codiff's action there, `rex do` fails and the app opens it instead.
 const openInRex = (args, cwd) => {
   if (!process.env.REX_BLOCK) {
     return false;
@@ -214,8 +212,8 @@ export const openCodiff = async ({
     ...(needsRepository ? [sessionCwd] : []),
   ];
   // The terminal review doesn't take GitLab merge requests yet.
-  const mergeRequest = forwardedArgs.find((arg) => !arg.startsWith('-')) === 'mr';
-  if (!mergeRequest && openInRex(reviewArgs, sessionCwd)) {
+  const terminalCanReview = forwardedArgs.find((arg) => !arg.startsWith('-')) !== 'mr';
+  if (terminalCanReview && openInRex(reviewArgs, sessionCwd)) {
     process.stdout.write('Opened the walkthrough in Rex.\n');
     process.exit(0);
   }

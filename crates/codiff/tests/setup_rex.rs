@@ -18,7 +18,6 @@ fn remove(config: &Path, rex: &Path) -> Output {
     run(&config.join("init.lua"), rex, &["--remove-rex"])
 }
 
-/// Runs codiff with `REX_CONFIG` at `init` itself.
 fn run(init: &Path, rex: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_codiff"))
         .args(args)
@@ -58,7 +57,6 @@ fn setup_keeps_the_settings_and_remove_takes_everything_out() {
     assert!(read(&config.path().join("codiff.lua")).contains("shift+cmd+r"));
     assert!(read(&bin.path().join("calls")).contains("config reload"));
 
-    // Set up again, it writes the action anew but keeps the settings and the one line.
     let settings = config.path().join("codiff.lua");
     let edited = format!("{}settings.placement = \"tab\"\n", read(&settings));
     std::fs::write(&settings, &edited).unwrap();
@@ -211,4 +209,22 @@ fn the_launcher_is_quoted_for_lua() {
     assert!(output.status.success(), "{output:?}");
     let action = read(&config.path().join("codiff_open.lua"));
     assert!(action.contains(r#"local BIN = "/Users/me/my \"apps\"\\codiff""#), "{action}");
+}
+
+#[test]
+fn setup_finds_rexs_configuration_in_the_config_directory() {
+    let home = TempDir::new().unwrap();
+    let bin = TempDir::new().unwrap();
+    let rex = fake_rex(bin.path());
+    let output = Command::new(env!("CARGO_BIN_EXE_codiff"))
+        .args(["--setup-rex", LAUNCHER])
+        .env_remove("REX_CONFIG")
+        .env("XDG_CONFIG_HOME", home.path())
+        .env("CODIFF_REX_PATH", &rex)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let rex_config = home.path().join("rex");
+    assert_eq!(read(&rex_config.join("init.lua")), "require(\"codiff\")\n");
+    assert!(rex_config.join("codiff_open.lua").exists());
 }

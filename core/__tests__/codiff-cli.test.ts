@@ -1655,15 +1655,26 @@ test('skill launchers open the walkthrough in Rex when Codiff is set up there', 
 
   const { stdout } = await open(['HEAD']);
   expect(stdout).toContain('Opened the walkthrough in Rex.');
-  expect((await readFile(rexArgs, 'utf8')).trim().split('\n')).toEqual([
-    'do',
-    'codiff_open',
-    '--timeout',
-    '10s',
-    `target=--agent claude --walkthrough-file ${walkthroughFile.replace("it's", String.raw`it'\''s`).replace(/^/, "'")}' HEAD ${cwd}`,
-    `cwd=${cwd}`,
+  const rexCall = (await readFile(rexArgs, 'utf8')).trim().split('\n');
+  expect(rexCall.slice(0, 4)).toEqual(['do', 'codiff_open', '--timeout', '10s']);
+  expect(rexCall[5]).toBe(`cwd=${cwd}`);
+  // Rex's action reads the target with a shell's rules.
+  const target = rexCall[4].slice('target='.length);
+  const { stdout: words } = await execFileAsync('/bin/sh', ['-c', `printf "%s\\n" ${target}`]);
+  expect(words.trimEnd().split('\n')).toEqual([
+    '--agent',
+    'claude',
+    '--walkthrough-file',
+    walkthroughFile,
+    'HEAD',
+    cwd,
   ]);
   await expect(logger.readArgs()).rejects.toThrow();
+
+  // Rex names the directory of its own `rex`.
+  await unlink(rexArgs);
+  await open(['HEAD'], { CODIFF_REX_PATH: '', REX_BIN_DIR: logger.directory });
+  expect(await readFile(rexArgs, 'utf8')).toContain('codiff_open');
 
   // Without Codiff's action in Rex, the app opens it.
   await open(['HEAD'], { FAKE_REX_STATUS: '1' });

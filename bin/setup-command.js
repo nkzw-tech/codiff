@@ -10,48 +10,35 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const { listAgentSkills } = require('../electron/agent-skills.cjs');
 const { readConfig } = require('../electron/config.cjs');
-const { createSkillInstaller } = require('../electron/main/agent-skill.cjs');
-const { renderOpenCodeCommand } = require('../electron/opencode.cjs');
+const { createSkillInstallers } = require('../electron/main/agent-skill.cjs');
 
 const USAGE =
   'Usage: codiff setup rex [--remove] | codiff setup skill [--agent <codex|claude|opencode|pi|agy>]';
 
-/** @param {ReadonlyArray<string>} names */
-const andList = (names) =>
-  names.length < 3
-    ? names.join(' and ')
-    : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
+const andList = (names) => new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
 
-// The app's skill installer, which reports in dialogs, reports here instead.
-const installers = new Map(
-  listAgentSkills().map((skill) => [
-    skill.id,
-    createSkillInstaller({
-      app: /** @type {any} */ ({ getPath: () => homedir(), isPackaged: false }),
-      dialog: /** @type {any} */ ({
-        showMessageBox: async (/** @type {any[]} */ ...args) => {
-          const { detail, message, type } = args[args.length - 1];
-          (type === 'error' ? console.error : console.log)(`${message}\n${detail}`);
-        },
-      }),
-      renderManagedFile:
-        skill.id === 'opencode'
-          ? (_file, template) =>
-              renderOpenCodeCommand(template, readConfig().settings.opencodeModel)
-          : undefined,
-      root,
-      skill,
-    }),
-  ]),
-);
+// The app's installer reports in dialogs, which are lines here.
+const consoleDialog = {
+  showMessageBox: async (/** @type {any[]} */ ...args) => {
+    const { detail, message, type } = args[args.length - 1];
+    (type === 'error' ? console.error : console.log)(`${message}\n${detail}`);
+  },
+};
+
+// The skills are under root, packaged or not.
+const installers = createSkillInstallers({
+  app: /** @type {any} */ ({ getPath: () => homedir(), isPackaged: false }),
+  dialog: /** @type {any} */ (consoleDialog),
+  getOpenCodeModel: () => readConfig().settings.opencodeModel,
+  root,
+});
 
 const installed = (skill) => installers.get(skill.id).getStatus().installed;
 
-// An agent is installed when the directory its skills go in is there, such as ~/.pi/agent.
-const agentIsInstalled = (skill) =>
-  existsSync(join(homedir(), skill.targets[0].targetSubdir.split('/skills/')[0]));
+// Where an agent keeps its settings, such as .pi/agent, which is there once it is installed.
+const agentHome = (skill) => skill.targets[0].targetSubdir.split('/skills/')[0];
+const agentIsInstalled = (skill) => existsSync(join(homedir(), agentHome(skill)));
 
-/** A yes-or-no question with yes as the default, or null when no one can answer. */
 const terminalQuestion = () =>
   process.stdin.isTTY && process.stdout.isTTY
     ? (/** @type {string} */ question) =>
@@ -106,7 +93,6 @@ const setupRex = async ({ launcher, remove, ask }) => {
     console.error('codiff: Rex runs the terminal review, which is available on macOS and Linux.');
     return 1;
   }
-  // The launcher finds the terminal review as `codiff --tui` does.
   const [command, ...args] = process.env.CODIFF_TUI_COMMAND
     ? [process.env.CODIFF_TUI_COMMAND]
     : ['/bin/sh', join(root, 'bin/codiff-app'), '--tui'];
@@ -125,7 +111,6 @@ const setupRex = async ({ launcher, remove, ask }) => {
   if (remove || listAgentSkills().some(installed)) {
     return 0;
   }
-  // Agents open their walkthroughs in Rex through the skill.
   if (!ask) {
     console.log('Run `codiff setup skill` so that agents open their walkthroughs in Rex too.');
     return 0;
@@ -134,8 +119,7 @@ const setupRex = async ({ launcher, remove, ask }) => {
 };
 
 /**
- * `codiff setup rex [--remove]` and `codiff setup skill [--agent <id>]`.
- * @param {ReadonlyArray<string>} args the arguments after `setup`
+ * @param {ReadonlyArray<string>} args after `setup`
  * @param {string} launcher the path the codiff command was run by
  */
 export const runSetup = async (args, launcher) => {

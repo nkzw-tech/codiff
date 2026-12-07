@@ -77,7 +77,7 @@ test('setup skill --agent installs the skill for that agent alone', async () => 
   await expect(lstat(join(setup.home, '.pi/agent/skills/codiff'))).rejects.toThrow();
 
   await expect(setup.run(['skill', '--agent=cursor'])).rejects.toMatchObject({
-    stderr: expect.stringContaining('codex, claude, pi, opencode, agy'),
+    stderr: expect.stringContaining('unknown agent cursor'),
   });
 });
 

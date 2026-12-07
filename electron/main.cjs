@@ -37,7 +37,6 @@ const { getOpenAIModelReasoningEffort, normalizeOpenAIModel } = require('./codex
 const { readCodexModels } = require('./codex-models.cjs');
 const { readPiModels } = require('./pi-models.cjs');
 const { createModelCatalog } = require('./model-discovery-command.cjs');
-const { renderOpenCodeCommand } = require('./opencode.cjs');
 const { createWalkthroughCommit } = require('./walkthrough-commit.cjs');
 const { readKeyboardLayout, watchKeyboardLayout } = require('./keyboard-layout.cjs');
 const { diagnoseWalkthroughMismatch } = require('./walkthrough-diagnosis.cjs');
@@ -58,7 +57,7 @@ const {
   listAgents,
   normalizeAgentBackend,
 } = require('./agent.cjs');
-const { buildInstallSkillMenuItem, listAgentSkills } = require('./agent-skills.cjs');
+const { buildInstallSkillMenuItem } = require('./agent-skills.cjs');
 const {
   beginInitialAgentDetection,
   configToPreferences,
@@ -96,7 +95,7 @@ const {
   takeLaunchOptions,
   getLaunchPath,
 } = require('./main/command-line.cjs');
-const { createSkillInstaller } = require('./main/agent-skill.cjs');
+const { createSkillInstallers } = require('./main/agent-skill.cjs');
 const { createEditorOpener } = require('./main/editor.cjs');
 const { createDefinitionSearchCoordinator } = require('./definition-search.cjs');
 const { createTerminalHelper } = require('./main/terminal-helper.cjs');
@@ -208,24 +207,12 @@ let initialModelDiscoveryScheduled = false;
 let codexModels;
 /** @type {Promise<void> | undefined} */
 let codexModelDiscovery;
-/**
- * @type {Map<string, ReturnType<typeof createSkillInstaller>>}
- */
-const skillInstallers = new Map(
-  listAgentSkills().map((skill) => [
-    skill.id,
-    createSkillInstaller({
-      app,
-      dialog,
-      renderManagedFile:
-        skill.id === 'opencode'
-          ? (_file, template) => renderOpenCodeCommand(template, config.settings.opencodeModel)
-          : undefined,
-      root,
-      skill,
-    }),
-  ]),
-);
+const skillInstallers = createSkillInstallers({
+  app,
+  dialog,
+  getOpenCodeModel: () => config.settings.opencodeModel,
+  root,
+});
 
 const refreshInstalledAgentFiles = () => {
   for (const installer of skillInstallers.values()) {
