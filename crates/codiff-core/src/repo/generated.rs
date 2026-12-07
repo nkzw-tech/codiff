@@ -8,51 +8,17 @@ use crate::git::git_bytes;
 
 const ATTRIBUTES: [&str; 2] = ["linguist-generated", "gitlab-generated"];
 
-const DIRECTORY_NAMES: [&str; 2] = ["__generated__", "__snapshots__"];
+#[derive(serde::Deserialize)]
+struct GeneratedPaths {
+    directories: Vec<String>,
+    lockfiles: Vec<String>,
+    suffixes: Vec<String>,
+}
 
-const BASENAMES: [&str; 11] = [
-    "bun.lock",
-    "bun.lockb",
-    "cargo.lock",
-    "gemfile.lock",
-    "npm-shrinkwrap.json",
-    "package-lock.json",
-    "pnpm-lock.yaml",
-    "poetry.lock",
-    "pubspec.lock",
-    "uv.lock",
-    "yarn.lock",
-];
-
-const SUFFIXES: [&str; 27] = [
-    ".d.ts.map",
-    ".g.dart",
-    ".generated.cjs",
-    ".generated.css",
-    ".generated.js",
-    ".generated.jsx",
-    ".generated.mjs",
-    ".generated.ts",
-    ".generated.tsx",
-    ".pb.go",
-    ".pb.gw.go",
-    ".snap",
-    ".snapshot",
-    "-generated.js",
-    "-generated.ts",
-    "-generated.tsx",
-    ".min.cjs",
-    ".min.css",
-    ".min.js",
-    ".min.mjs",
-    ".pb.cc",
-    ".pb.h",
-    ".pb.rb",
-    "_generated.go",
-    "_generated.rs",
-    "_pb2.py",
-    "_pb2_grpc.py",
-];
+static PATHS: std::sync::LazyLock<GeneratedPaths> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../core/lib/generated-paths.json"))
+        .expect("bundled generated-file rules")
+});
 
 fn path_parts(path: &str) -> Vec<String> {
     path.replace('\\', "/")
@@ -67,9 +33,9 @@ pub fn is_generated_path(path: &str) -> bool {
     let Some(basename) = parts.last() else {
         return false;
     };
-    parts.iter().any(|part| DIRECTORY_NAMES.contains(&part.as_str()))
-        || BASENAMES.contains(&basename.as_str())
-        || SUFFIXES.iter().any(|suffix| basename.ends_with(suffix))
+    parts.iter().any(|part| PATHS.directories.contains(part))
+        || PATHS.lockfiles.contains(basename)
+        || PATHS.suffixes.iter().any(|suffix| basename.ends_with(suffix))
         || (basename.ends_with(".map") && !basename.ends_with(".importmap"))
 }
 
@@ -77,7 +43,7 @@ pub fn is_generated_path(path: &str) -> bool {
 pub fn generated_summary(path: &str) -> &'static str {
     let parts = path_parts(path);
     let basename = parts.last().map(String::as_str).unwrap_or_default();
-    if BASENAMES.contains(&basename) {
+    if PATHS.lockfiles.iter().any(|name| name == basename) {
         "Lockfile collapsed into one generated-file review unit."
     } else if parts.iter().any(|part| part == "__snapshots__")
         || basename.ends_with(".snap")

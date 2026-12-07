@@ -1,55 +1,11 @@
 // @ts-check
 
+import generatedPaths from './generated-paths.json' with { type: 'json' };
+
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
-const GENERATED_DIRECTORY_NAMES = new Set(['__generated__', '__snapshots__']);
-
-const GENERATED_BASENAMES = new Set([
-  'bun.lock',
-  'bun.lockb',
-  'cargo.lock',
-  'gemfile.lock',
-  'npm-shrinkwrap.json',
-  'package-lock.json',
-  'pnpm-lock.yaml',
-  'poetry.lock',
-  'pubspec.lock',
-  'uv.lock',
-  'yarn.lock',
-]);
-
-const GENERATED_EXTENSIONS = [
-  '.d.ts.map',
-  '.g.dart',
-  '.generated.cjs',
-  '.generated.css',
-  '.generated.js',
-  '.generated.jsx',
-  '.generated.mjs',
-  '.generated.ts',
-  '.generated.tsx',
-  '.pb.go',
-  '.pb.gw.go',
-  '.snap',
-  '.snapshot',
-];
-
-const GENERATED_SUFFIXES = [
-  '-generated.js',
-  '-generated.ts',
-  '-generated.tsx',
-  '.min.cjs',
-  '.min.css',
-  '.min.js',
-  '.min.mjs',
-  '.pb.cc',
-  '.pb.h',
-  '.pb.rb',
-  '_generated.go',
-  '_generated.rs',
-  '_pb2.py',
-  '_pb2_grpc.py',
-];
+const GENERATED_DIRECTORY_NAMES = new Set(generatedPaths.directories);
+const GENERATED_BASENAMES = new Set(generatedPaths.lockfiles);
 
 /** @param {string} path */
 const getPathParts = (path) => path.replaceAll('\\', '/').split('/').filter(Boolean);
@@ -65,8 +21,7 @@ const isGeneratedWalkthroughPath = (path) => {
   return (
     parts.some((part) => GENERATED_DIRECTORY_NAMES.has(part)) ||
     GENERATED_BASENAMES.has(basename) ||
-    GENERATED_EXTENSIONS.some((extension) => basename.endsWith(extension)) ||
-    GENERATED_SUFFIXES.some((suffix) => basename.endsWith(suffix)) ||
+    generatedPaths.suffixes.some((suffix) => basename.endsWith(suffix)) ||
     (basename.endsWith('.map') && !basename.endsWith('.importmap'))
   );
 };

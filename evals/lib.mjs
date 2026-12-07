@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 const require = createRequire(import.meta.url);
-const { getSectionWalkthroughHunks } = require('../core/lib/narrative-walkthrough-diff.cjs');
+const { getSectionWalkthroughHunks } = require('../core/lib/narrative-walkthrough-diff.js');
 
 export const root = dirname(import.meta.dirname);
 export const runsRoot = join(root, 'evals', 'runs');

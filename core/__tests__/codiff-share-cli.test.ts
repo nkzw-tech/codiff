@@ -23,7 +23,7 @@ const { readRepositoryState } = require('../../electron/git-state.cjs') as {
     }>;
   }>;
 };
-const { getSectionWalkthroughHunks } = require('../lib/narrative-walkthrough-diff.cjs') as {
+const { getSectionWalkthroughHunks } = require('../lib/narrative-walkthrough-diff.js') as {
   getSectionWalkthroughHunks: (
     file: { path: string },
     section: { id: string; patch: string },

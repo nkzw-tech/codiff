@@ -311,6 +311,7 @@ dependencies = [
  "insta",
  "libc",
  "regex",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

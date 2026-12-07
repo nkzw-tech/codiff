@@ -50,14 +50,6 @@ export default defineConfig({
       'vite.config.ts.timestamp-*',
     ],
     options: { typeAware: true, typeCheck: true },
-    overrides: [
-      {
-        env: {
-          node: true,
-        },
-        files: ['core/lib/narrative-walkthrough-diff.cjs'],
-      },
-    ],
     // Enable these v3 rules individually as existing findings are addressed.
     rules: {
       'quality/no-array-filter-map': 'off',

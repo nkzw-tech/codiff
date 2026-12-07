@@ -16,7 +16,6 @@ const macAssetCatalogPath = existsSync(join(__dirname, 'electron/icons/Assets.ca
   : undefined;
 const linuxIconPath = './electron/icons/icon.png';
 const windowsIconPath = './electron/icons/icon.ico';
-const walkthroughDiffRuntimePath = 'core/lib/narrative-walkthrough-diff.cjs';
 const skipSquirrel = process.env.CODIFF_SKIP_SQUIRREL === '1';
 const osxNotarize =
   process.env.APPLE_ID && process.env.APPLE_PASSWORD && process.env.APPLE_TEAM_ID
@@ -54,7 +53,8 @@ module.exports = {
   hooks: {
     packageAfterCopy: async (_forgeConfig, buildPath) => {
       for (const path of [
-        walkthroughDiffRuntimePath,
+        'core/lib/narrative-walkthrough-diff.js',
+        'core/lib/generated-paths.json',
         'core/walkthrough/narrative-walkthrough.schema.json',
       ]) {
         const destination = join(buildPath, path);
