@@ -359,19 +359,24 @@ fn review_payload(event: ReviewEvent, body: &str, comments: &[NewComment]) -> Re
 
 const PENDING_REVIEW_ERROR: &str = "You already have a pending GitHub review on this pull request. Submit or discard it on GitHub, then retry. Your comment draft is still here.";
 
-/// Posts one comment at the head GitHub has now. When GitHub refuses it because the
-/// reviewer has a review waiting there, says so, as Codiff does. Like Codiff, it doesn't
-/// check that head against the one codiff showed, so after a push the comment goes to the
-/// newer head; marking files viewed is the one action refused then.
+async fn check_reviewed_head(root: &Path, pr: &PullRequest) -> Result<()> {
+    let metadata = read_metadata(root, &pr.reference).await?;
+    if pr.head_sha.is_empty() || metadata["head"]["sha"].as_str() != Some(&pr.head_sha) {
+        bail!("The pull request has new changes. Refresh before submitting your review.");
+    }
+    Ok(())
+}
+
+/// Posts a comment on the revision that supplied its line numbers.
 pub async fn send_comment(
     root: &Path,
     pull_request: &PullRequest,
     comment: &NewComment,
 ) -> Result<()> {
     let reference = &pull_request.reference;
-    let metadata = read_metadata(root, reference).await?;
+    check_reviewed_head(root, pull_request).await?;
     let mut payload = comment_payload(comment);
-    payload["commit_id"] = metadata["head"]["sha"].clone();
+    payload["commit_id"] = serde_json::json!(pull_request.head_sha);
     let path =
         format!("repos/{}/{}/pulls/{}/comments", reference.owner, reference.repo, reference.number);
     let sent =
@@ -389,8 +394,7 @@ pub async fn send_comment(
     }
 }
 
-/// Submits a review with `comments` on its lines. As in Codiff, the payload has no
-/// `commit_id`, so GitHub takes the review for the head it has now.
+/// Submits the review against the displayed commit, including if a push races the POST.
 pub async fn submit_review(
     root: &Path,
     pull_request: &PullRequest,
@@ -398,7 +402,9 @@ pub async fn submit_review(
     body: &str,
     comments: &[NewComment],
 ) -> Result<()> {
-    let payload = review_payload(event, body, comments)?;
+    let mut payload = review_payload(event, body, comments)?;
+    check_reviewed_head(root, pull_request).await?;
+    payload["commit_id"] = serde_json::json!(pull_request.head_sha);
     let reference = &pull_request.reference;
     let path =
         format!("repos/{}/{}/pulls/{}/reviews", reference.owner, reference.repo, reference.number);

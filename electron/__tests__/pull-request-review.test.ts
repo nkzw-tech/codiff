@@ -18,6 +18,7 @@ const { submitPullRequestReview } = require('../git-state/pull-request.cjs') as 
       comments: ReadonlyArray<Record<string, unknown>>;
       event: 'APPROVE' | 'COMMENT' | 'REQUEST_CHANGES';
       source: {
+        headSha?: string;
         provider: 'github';
         type: 'pull-request';
         url: string;
@@ -80,6 +81,14 @@ process.stdin.on('end', () => {
     url: 'https://github.com/nkzw-tech/codiff/pull/12',
   };
 
+  await expect(
+    submitPullRequestReview(repo, {
+      comments: [],
+      event: 'APPROVE',
+      source: { ...source, headSha: 'previous-head' },
+    }),
+  ).rejects.toThrow('Refresh before submitting');
+
   await submitPullRequestReview(repo, {
     comments: [
       {
@@ -127,6 +136,7 @@ process.stdin.on('end', () => {
   );
   expect(reviewCalls).toHaveLength(3);
   expect(JSON.parse(reviewCalls[0].input)).toEqual({
+    commit_id: '0123456789abcdef0123456789abcdef01234567',
     body: '',
     comments: [
       {
@@ -139,11 +149,13 @@ process.stdin.on('end', () => {
     event: 'COMMENT',
   });
   expect(JSON.parse(reviewCalls[1].input)).toEqual({
+    commit_id: '0123456789abcdef0123456789abcdef01234567',
     body: 'General feedback.',
     comments: [],
     event: 'COMMENT',
   });
   expect(JSON.parse(reviewCalls[2].input)).toEqual({
+    commit_id: '0123456789abcdef0123456789abcdef01234567',
     body: 'Requesting changes.',
     comments: [],
     event: 'REQUEST_CHANGES',

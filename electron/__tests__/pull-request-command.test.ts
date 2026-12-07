@@ -179,7 +179,7 @@ printf '%s' '{}'
   expect(calls).toEqual([
     'api -H Accept: application/vnd.github.full+json repos/nkzw-tech/codiff/pulls/12 | ',
     'api -X POST repos/nkzw-tech/codiff/pulls/12/reviews --input - | ' +
-      '{"body":"General feedback.","comments":[],"event":"COMMENT"}',
+      '{"body":"General feedback.","comments":[],"event":"COMMENT","commit_id":"0123456789abcdef0123456789abcdef01234567"}',
   ]);
 });
 

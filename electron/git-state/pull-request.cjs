@@ -1125,6 +1125,14 @@ const hasPendingPullRequestReview = async (repoRoot, pullRequest) => {
   return Array.isArray(pages) && pages.flat().some((review) => review?.state === 'PENDING');
 };
 
+/** @param {string | undefined} reviewed @param {string | undefined} current */
+const reviewedCommit = (reviewed, current) => {
+  if (!current || (reviewed && reviewed !== current)) {
+    throw new Error('The pull request has new changes. Refresh before submitting your review.');
+  }
+  return reviewed || current;
+};
+
 /** @param {string} launchPath @param {SubmitPullRequestCommentRequest} request */
 const submitPullRequestComment = async (launchPath, request) => {
   const repoRoot = (await git(launchPath, ['rev-parse', '--show-toplevel'])).trim();
@@ -1133,7 +1141,7 @@ const submitPullRequestComment = async (launchPath, request) => {
   await selectPullRequestRemote(repoRoot, pullRequest, metadata.head?.sha);
   const payload = {
     ...normalizePullRequestComment(request.comment),
-    commit_id: metadata.head?.sha,
+    commit_id: reviewedCommit(request.source.headSha, metadata.head?.sha),
   };
 
   const rawComment = await ghApi(
@@ -1180,7 +1188,10 @@ const submitPullRequestReview = async (launchPath, request) => {
       '--input',
       '-',
     ],
-    createPullRequestReviewPayload(request),
+    {
+      ...createPullRequestReviewPayload(request),
+      commit_id: reviewedCommit(request.source.headSha, metadata.head?.sha),
+    },
   );
 };
 
