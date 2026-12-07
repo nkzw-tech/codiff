@@ -963,6 +963,9 @@ case "$*" in
       exit 1
     fi
     echo '{{}}' ;;
+  *"/pulls?state=open&per_page=50&page=1")
+    if [ -e "$d/page1" ]; then cat "$d/page1"; else echo '[{{"number":7,"title":"Name the top"}}]'; fi ;;
+  *"/pulls?state=open&per_page=50&page=2") echo '[{{"number":7,"title":"Name the top"}}]' ;;
   */reviews?per_page*)
     if [ -e "$d/pending" ]; then echo '[[{{"state":"PENDING"}}]]'; else echo '[[]]'; fi ;;
   *"graphql --input -"*)
@@ -998,6 +1001,78 @@ esac
     .unwrap();
     std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     dir
+}
+
+#[test]
+fn browses_history_and_open_prs_without_leaving_the_review() {
+    let repo = review();
+    repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
+    let gh = fake_gh();
+    let program = gh.path().join("gh");
+    let env = [("CODIFF_GH_PATH", program.to_str().unwrap())];
+    let mut session = Session::start_env(&repo, &[], None, &env);
+    session.wait_for("fn top() {}");
+
+    session.send(b"jcKeep this local draft\r");
+    session.wait_for_draft("Keep this local draft");
+    session.send(b"H");
+    session.wait_for("base  ·");
+    session.send(b"base\r");
+    session.wait_for("Commit ");
+    session.send(b"P");
+    session.wait_for("#7  Name the top");
+    session.send(b"\r");
+    let screen = session.wait_for("fn pr() {}");
+    assert!(!screen.contains("Keep this local draft"));
+
+    session.send(b"P");
+    session.wait_for("#7  Name the top");
+    session.send(b"\t");
+    session.wait_for("base  ·");
+    session.send(b"\r");
+    session.wait_for_draft("Keep this local draft");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
+fn filters_across_pr_pages_and_retries_a_failed_open() {
+    let repo = review();
+    repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
+    let gh = fake_gh();
+    let first: Vec<_> = (8..58)
+        .map(|number| serde_json::json!({"number": number, "title": "Earlier entry"}))
+        .collect();
+    std::fs::write(gh.path().join("page1"), serde_json::to_vec(&first).unwrap()).unwrap();
+    std::fs::write(gh.path().join("fail-comments"), "").unwrap();
+    let program = gh.path().join("gh");
+    let env = [("CODIFF_GH_PATH", program.to_str().unwrap())];
+    let mut session = Session::start_env(&repo, &[], None, &env);
+    session.wait_for("fn top() {}");
+    session.send(b"P");
+    session.wait_for("Earlier entry");
+    session.send(b"Name the top\r");
+    session.wait_for("#7  Name the top");
+    session.send(b"\r");
+    session.wait_for("HTTP 404");
+    std::fs::remove_file(gh.path().join("fail-comments")).unwrap();
+    session.send(b"\r");
+    session.wait_for("fn pr() {}");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
+fn a_missing_github_remote_keeps_the_local_review_open() {
+    let repo = review();
+    let mut session = Session::start(&repo, &[], None);
+    session.wait_for("fn top() {}");
+    session.send(b"P");
+    session.wait_for("No GitHub remote");
+    session.send(b"\x1b");
+    session.wait_for("fn top() {}");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
 }
 
 #[test]

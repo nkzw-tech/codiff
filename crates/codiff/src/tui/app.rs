@@ -15,6 +15,7 @@ use ratatui::layout::{Position, Rect};
 
 use crate::rex::AgentTerminal;
 
+use super::browser::{Browser, Tab};
 use super::comments::{self, CommentRef, Draft, Drafts, Thread};
 use super::highlight::{Highlighter, Mode, Palette};
 use super::keys::{Action, Keymap};
@@ -279,6 +280,7 @@ pub struct App {
     pub drafts: Drafts,
     pub notice: Option<String>,
     pub chooser: Option<Choice>,
+    pub browser: Option<Browser>,
     /// What to send to GitHub in turn, whether something is on its way, and why the last
     /// sending failed.
     pub send: VecDeque<Send>,
@@ -297,7 +299,7 @@ pub struct App {
     /// The questions no agent has taken yet, by id.
     pub to_ask: Vec<u64>,
     questions: u64,
-    mode: Mode,
+    pub(super) mode: Mode,
 }
 
 /// How many of a row's lines keep to themselves when the width changes or an answer
@@ -497,6 +499,7 @@ impl App {
             drafts: Drafts::default(),
             notice: None,
             chooser: None,
+            browser: None,
             send: VecDeque::new(),
             refused: VecDeque::new(),
             sending: false,
@@ -813,6 +816,10 @@ impl App {
             })
             .filter(|character| !character.is_control())
             .collect();
+        if let Some(browser) = &mut self.browser {
+            browser.filter(&line);
+            return;
+        }
         if let Some(search) = &mut self.search {
             search.query.push_str(&line);
             self.find_from_cursor();
@@ -1528,7 +1535,11 @@ impl App {
     }
 
     fn taking_input(&self) -> bool {
-        self.composer.is_some() || self.search.is_some() || self.chooser.is_some() || self.show_help
+        self.browser.is_some()
+            || self.composer.is_some()
+            || self.search.is_some()
+            || self.chooser.is_some()
+            || self.show_help
     }
 
     /// Writes the next comment GitHub refused under its line again, to send with Enter.
@@ -2013,6 +2024,13 @@ impl App {
             return;
         }
         self.notice = None;
+        if let Some(browser) = &mut self.browser {
+            if browser.key(key) {
+                self.browser = None;
+                self.write_refused();
+            }
+            return;
+        }
         if self.composer.is_some() {
             self.compose(key);
             return;
@@ -2060,6 +2078,10 @@ impl App {
         let half_page = (self.page() / 2) as isize;
         match action {
             Action::Quit => self.quit = true,
+            Action::History | Action::PullRequests => {
+                let tab = if action == Action::History { Tab::History } else { Tab::PullRequests };
+                self.browser = Some(Browser::new(&self.state, tab));
+            }
             Action::SearchDiffs => self.search = Some(Search::default()),
             Action::Help => {
                 self.show_help = true;

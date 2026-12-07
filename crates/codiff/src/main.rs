@@ -136,13 +136,6 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
         (None, true) => tui::Narrative::Agent,
         (None, false) => tui::Narrative::None,
     };
-    let mut viewed = tui::viewed::Viewed::load(
-        config::state().map(|state| state.join("viewed.json")),
-        &state.root,
-    );
-    if state.pull_request.is_none() {
-        viewed.shared = config::home().map(|home| home.join("review-state.sqlite"));
-    }
     let label = describe(source.as_ref(), &state);
     let review = tui::Review { state, source, label, from_block: cli.from_block };
     let setup = tui::Setup {
@@ -153,7 +146,7 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
         notice,
         handoff: cli.handoff,
     };
-    tui::run(review, setup, keymap, narrative, viewed, watcher, result_file).await
+    tui::run(review, setup, keymap, narrative, watcher, result_file).await
 }
 
 /// Names the review source for the top bar.

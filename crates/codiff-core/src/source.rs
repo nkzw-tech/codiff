@@ -247,7 +247,16 @@ pub fn parse_review_url(arg: &str) -> Result<Option<PullRequestRef>> {
 /// the GitHub CLI picks it: upstream, then github, then origin, then any other, so a
 /// fork's clone finds its upstream's pull requests.
 async fn resolve_pull_request(repo: &Path, number: u32) -> Result<PullRequestRef> {
-    let remotes = crate::git::git(repo, &["remote", "-v"]).await.unwrap_or_default();
+    let Some((owner, repo)) = default_github_repository(repo).await? else {
+        bail!(
+            "could not resolve PR #{number} from this repository's GitHub remotes; pass the pull request's URL"
+        );
+    };
+    Ok(PullRequestRef { owner, repo, number })
+}
+
+pub async fn default_github_repository(repo: &Path) -> Result<Option<(String, String)>> {
+    let remotes = crate::git::git(repo, &["remote", "-v"]).await?;
     let mut candidates: Vec<((u8, bool), String, String)> = Vec::new();
     for line in remotes.lines() {
         let mut fields = line.split_whitespace();
@@ -263,12 +272,7 @@ async fn resolve_pull_request(repo: &Path, number: u32) -> Result<PullRequestRef
         candidates.push((priority, owner, name_of_repo));
     }
     candidates.sort();
-    let Some((_, owner, repo_name)) = candidates.into_iter().next() else {
-        bail!(
-            "could not resolve PR #{number} from this repository's GitHub remotes; pass the pull request's URL"
-        );
-    };
-    Ok(PullRequestRef { owner, repo: repo_name, number })
+    Ok(candidates.into_iter().next().map(|(_, owner, repo)| (owner, repo)))
 }
 
 /// How early a remote comes when picking one, as the GitHub CLI picks it.

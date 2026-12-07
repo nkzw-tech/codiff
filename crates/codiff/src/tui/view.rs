@@ -46,6 +46,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         app.links.clear();
         return;
     }
+    if let Some(browser) = &app.browser {
+        app.links.clear();
+        browser.draw(frame);
+        return;
+    }
     let walkthrough = app.view == View::Walkthrough;
     let [top, stepper, body, bottom] = Layout::vertical([
         Constraint::Length(1),
@@ -972,6 +977,8 @@ fn status_letter(status: FileStatus) -> Span<'static> {
 fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
     let hints: &[(&[Action], &str)] = match (app.focus, app.view) {
         (Focus::Diff, View::Walkthrough) => &[
+            (&[Action::History], "history"),
+            (&[Action::PullRequests], "PRs"),
             (&[Action::MoveDown, Action::MoveUp], "move"),
             (&[Action::NextFile, Action::PreviousFile], "stop"),
             (&[Action::NextHunk, Action::PreviousHunk], "hunk"),
@@ -980,6 +987,8 @@ fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
             (&[Action::Quit], "quit"),
         ],
         (Focus::Diff, View::Tree) => &[
+            (&[Action::History], "history"),
+            (&[Action::PullRequests], "PRs"),
             (&[Action::MoveDown, Action::MoveUp], "move"),
             (&[Action::ScrollLeft, Action::ScrollRight], "pan"),
             (&[Action::NextFile, Action::PreviousFile], "file"),
@@ -990,6 +999,8 @@ fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
             (&[Action::Quit], "quit"),
         ],
         (Focus::Files, _) => &[
+            (&[Action::History], "history"),
+            (&[Action::PullRequests], "PRs"),
             (&[Action::MoveDown, Action::MoveUp], "select"),
             (&[Action::ToggleFocus], "diff"),
             (&[Action::Help], "help"),

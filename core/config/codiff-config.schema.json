@@ -329,6 +329,16 @@
               "description": "Previous file, or stop in a walkthrough.",
               "default": "p"
             },
+            "history": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Browse repository history.",
+              "default": "H"
+            },
+            "pull_requests": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Browse open GitHub pull requests.",
+              "default": "P"
+            },
             "search_diffs": {
               "$ref": "#/definitions/terminalKey",
               "description": "Find text in the diffs.",

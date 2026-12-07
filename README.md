@@ -48,6 +48,8 @@ codiff /path/to/repository
 
 The macOS, Linux, and Windows apps each include one `codiff` command. It opens the desktop app by default. Use `--tui` (`-t` or `--terminal`) to review in the terminal, or `--app` (`-a`) to open the desktop app. Both interfaces accept the same local Git targets and GitHub pull requests.
 
+Inside a terminal review, press `H` to browse the current branch’s commit history or `P` to browse open GitHub pull requests. Type to filter the loaded entries, use the arrow keys to select one, and press Enter to review it. Tab switches lists and Esc returns to the current review. Select **Local changes** in history to return to your working tree.
+
 On your first interactive `codiff --tui` review, the CLI asks where plain `codiff` should open in the future. That review opens in the terminal either way. You can also set `settings.interface` to `"app"` or `"tui"` in `codiff.jsonc`. Commands specific to an interface go there automatically, so `codiff --plan plan.md` opens the app even with a terminal default.
 
 On Windows, extract the release zip, open Codiff, and choose **File > Install Terminal Helper**. Open a new terminal to use `codiff`.

@@ -42,6 +42,25 @@ pub struct PullRequest {
     pub comments: Vec<ReviewComment>,
 }
 
+#[derive(serde::Deserialize)]
+pub struct OpenPullRequest {
+    pub number: u32,
+    pub title: String,
+}
+
+/// Lists one page of open pull requests, newest first.
+pub async fn list_open(
+    root: &Path,
+    owner: &str,
+    repo: &str,
+    page: usize,
+    per_page: usize,
+) -> Result<Vec<OpenPullRequest>> {
+    let path = format!("repos/{owner}/{repo}/pulls?state=open&per_page={per_page}&page={page}");
+    serde_json::from_slice(&gh(root, &[&path], None).await?)
+        .context("Invalid GitHub pull request list")
+}
+
 /// A comment of a pull request review, on one line or ending on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewComment {

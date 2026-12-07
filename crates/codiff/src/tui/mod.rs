@@ -1,6 +1,7 @@
 //! The terminal UI.
 
 mod app;
+mod browser;
 pub mod comments;
 mod drafts;
 pub mod highlight;
@@ -96,7 +97,6 @@ pub async fn run(
     setup: Setup,
     keymap: keys::Keymap,
     narrative: Narrative,
-    viewed: viewed::Viewed,
     watcher: Option<Watcher>,
     result_file: &mut Option<PathBuf>,
 ) -> Result<()> {
@@ -118,6 +118,7 @@ pub async fn run(
     }));
     let (result, failed, comments) = match capture_input() {
         Ok(()) => {
+            let viewed = load_viewed(&state);
             let mut app = App::new(state, label, style, keymap, mode, None, viewed);
             app.notice = app.keymap.left_off().or(notice);
             app.can_regenerate = matches!(narrative, Narrative::Agent);
@@ -125,14 +126,7 @@ pub async fn run(
             app.author = author(&app.state.root).await;
             app.in_rex = crate::rex::own_block().map(|own| app::InRex { own, from: from_block });
             app.agent = settings.as_ref().map(Settings::label).unwrap_or_default();
-            let mut drafts = crate::config::home().map(|home| {
-                drafts::Store::new(home.join("review-state.sqlite"), &app.state, source.as_ref())
-            });
-            if let Some(store) = &mut drafts
-                && let Err(error) = store.restore(&mut app)
-            {
-                app.notice = Some(format!("Could not load drafts: {error}"));
-            }
+            let drafts = restore_drafts(&mut app, source.as_ref());
             let handoff_origin = settings.as_ref().ok().and_then(|settings| {
                 let mut selected = settings.clone();
                 handoff.apply(&mut selected);
@@ -177,6 +171,26 @@ pub async fn run(
         eprintln!("codiff: {}", text::printable(&failure));
     }
     result
+}
+
+fn load_viewed(state: &ReviewState) -> viewed::Viewed {
+    let mut viewed = viewed::Viewed::load(
+        crate::config::state().map(|path| path.join("viewed.json")),
+        &state.root,
+    );
+    if state.pull_request.is_none() {
+        viewed.shared = crate::config::home().map(|home| home.join("review-state.sqlite"));
+    }
+    viewed
+}
+
+fn restore_drafts(app: &mut App, source: Option<&Source>) -> Option<drafts::Store> {
+    let mut store =
+        drafts::Store::new(crate::config::home()?.join("review-state.sqlite"), &app.state, source);
+    if let Err(error) = store.restore(app) {
+        app.notice = Some(format!("Could not load drafts: {error}"));
+    }
+    Some(store)
 }
 
 /// What the event loop keeps besides the app: how to read the review again, and the
@@ -241,6 +255,60 @@ impl Delivered {
 }
 
 impl Session {
+    async fn open(&mut self, app: &mut App, opened: browser::Opened) -> Result<()> {
+        app.browser = None;
+        if self.source == opened.source {
+            return Ok(());
+        }
+        if self.sending.is_some()
+            || !app.send.is_empty()
+            || self.delivering.is_some()
+            || self.viewed_sync.busy()
+        {
+            anyhow::bail!("A review update is still being sent. Try again when it finishes.");
+        }
+        if let Some(store) = &mut self.drafts {
+            store.sync(app).context("Could not save drafts")?;
+        } else if app.drafts.written().next().is_some() || !app.summaries.is_empty() {
+            anyhow::bail!("Could not save drafts without a Codiff config directory.");
+        }
+
+        let browser::Opened { state, source, watcher } = opened;
+        let viewed = load_viewed(&state);
+        let label = crate::describe(source.as_ref(), &state);
+        let mut next = App::new(
+            state,
+            label,
+            app.style,
+            std::mem::take(&mut app.keymap),
+            app.mode,
+            None,
+            viewed,
+        );
+        next.sidebar_hidden = app.sidebar_hidden;
+        next.focus = app.focus;
+        next.in_rex = app.in_rex.take();
+        next.author = std::mem::take(&mut app.author);
+        next.agent = std::mem::take(&mut app.agent);
+        next.comments_prefix = app.comments_prefix.take();
+        self.drafts = restore_drafts(&mut next, source.as_ref());
+        self.source = source;
+        self.watcher = watcher;
+        self.refreshing = None;
+        self.handoff_origin = None;
+        self.asking.clear();
+        if self.generation.take().is_some() {
+            report("idle", "Walkthrough stopped");
+        }
+        if matches!(self.narrative, Narrative::File(_)) {
+            self.narrative = Narrative::None;
+        }
+        next.can_regenerate = matches!(self.narrative, Narrative::Agent);
+        *app = next;
+        self.narrate(app, None, true).await;
+        Ok(())
+    }
+
     fn apply_settings(&mut self, app: &mut App) {
         let Some(config_path) = &self.config_path else {
             return;
@@ -760,7 +828,7 @@ async fn review(
         }
         // A refresh, or a theme from the settings, builds the review anew, which would drop
         // text being written or a choice being made, so they wait for them.
-        let typing = app.composer.is_some() || app.chooser.is_some();
+        let typing = app.composer.is_some() || app.chooser.is_some() || app.browser.is_some();
         if !typing && session.settings_watcher.as_ref().is_some_and(FileWatcher::changed) {
             session.apply_settings(app);
         }
@@ -835,6 +903,11 @@ async fn review(
                 Some(Err(error)) => return Err(error.into()),
                 None => app.quit = true,
             },
+            opened = browser::Browser::next(&mut app.browser, session.options) => {
+                if let Some(opened) = opened && let Err(error) = session.open(app, opened).await {
+                    app.notice = Some(format!("{error:#}"));
+                }
+            }
             () = WAKE.notified() => {}
             () = tokio::time::sleep(Duration::from_secs(1)), if agent_working => {}
         }
