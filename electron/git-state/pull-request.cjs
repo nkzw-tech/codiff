@@ -36,7 +36,7 @@ const { parseReviewUrl } = require('../review-source.cjs');
  * @typedef {{number: number; owner: string; repo: string; url: string}} PullRequestReference
  * @typedef {{direction: 'fetch' | 'push'; name: string; owner: string; repo: string}} GitHubRemote
  * @typedef {{filename: string; patch?: string; previous_filename?: string; status: string}} GitHubPullRequestFile
- * @typedef {{base?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; body?: string | null; body_html?: string | null; head?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; node_id?: string; title?: string; user?: {avatar_url?: string; html_url?: string; login?: string}}} GitHubPullRequestMetadata
+ * @typedef {{base?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; body?: string | null; body_html?: string | null; changed_files?: number; head?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; node_id?: string; title?: string; user?: {avatar_url?: string; html_url?: string; login?: string}}} GitHubPullRequestMetadata
  * @typedef {{author?: {avatar_url?: string}; commit?: {author?: {date?: string; email?: string; name?: string}; message?: string}; parents?: ReadonlyArray<{sha?: string}>; sha?: string}} GitHubCommit
  * @typedef {{[key: string]: any}} GitHubReviewComment
  * @typedef {{comments?: {nodes?: ReadonlyArray<{databaseId?: number | null}>} | null; isResolved?: boolean}} GitHubReviewThread
@@ -474,12 +474,21 @@ const readGitHubImageFile = async (repoRoot, repository, ref, path) => {
 };
 
 /** @param {string} repoRoot @param {PullRequestReference} pullRequest */
-const readPullRequestDiff = async (repoRoot, pullRequest) =>
-  ghApi(repoRoot, [
-    '-H',
-    'Accept: application/vnd.github.v3.diff',
-    `repos/${pullRequest.owner}/${pullRequest.repo}/pulls/${pullRequest.number}`,
-  ]);
+const readPullRequestDiff = async (repoRoot, pullRequest) => {
+  try {
+    return await ghApi(repoRoot, [
+      '-H',
+      'Accept: application/vnd.github.v3.diff',
+      `repos/${pullRequest.owner}/${pullRequest.repo}/pulls/${pullRequest.number}`,
+    ]);
+  } catch (error) {
+    if (error instanceof Error && /diff exceeded the maximum.*\(HTTP 406\)/.test(error.message)) {
+      // GitHub still serves per-file patches in the paginated files response.
+      return undefined;
+    }
+    throw error;
+  }
+};
 
 /** @param {unknown} side */
 const fromGitHubReviewSide = (side) => (side === 'LEFT' ? 'deletions' : 'additions');
@@ -854,13 +863,23 @@ const BINARY_DIFF_MARKER = /^Binary files .* differ/m;
  *
  * @param {PullRequestReference} pullRequest
  * @param {GitHubPullRequestFile} file
- * @param {string} patch
+ * @param {string | undefined} patch
  * @param {import('./common.cjs').FileContentResult} [oldFile]
  * @param {import('./common.cjs').FileContentResult} [newFile]
  * @returns {import('../../core/types.ts').DiffSection}
  */
 const createPullRequestSection = (pullRequest, file, patch, oldFile, newFile) => {
   const id = `${file.filename}:pull-request:${pullRequest.number}`;
+  if (patch === undefined && !oldFile?.binary && !newFile?.binary) {
+    return {
+      binary: false,
+      id,
+      kind: 'pull-request',
+      loadState: 'error',
+      patch: '',
+      summary: createSummary('GitHub did not provide a patch for this file.', { canLoad: false }),
+    };
+  }
   const patchBinary = !patch || BINARY_DIFF_MARKER.test(patch);
   // Expandable context can only be rendered when both sides' contents are present.
   const attemptedContent = oldFile != null && newFile != null;
@@ -895,7 +914,7 @@ const createPullRequestSection = (pullRequest, file, patch, oldFile, newFile) =>
     id,
     kind: 'pull-request',
     loadState: patchBinary ? 'binary' : 'ready',
-    patch,
+    patch: patch ?? '',
     summary: createSummary(
       patchBinary ? 'Binary file changed.' : 'Showing the pull request patch for this file.',
       { canLoad: false },
@@ -919,6 +938,11 @@ const readPullRequestSnapshot = async (repoRoot, pullRequest) => {
       metadata.head.sha === before.head?.sha &&
       metadata.base?.sha === before.base?.sha
     ) {
+      if (metadata.changed_files != null && apiFiles.length < metadata.changed_files) {
+        throw new Error(
+          `GitHub returned only ${apiFiles.length} of ${metadata.changed_files} changed files.`,
+        );
+      }
       return { metadata, apiFiles, diff, reviewComments, viewedFiles };
     }
     before = metadata;
@@ -936,7 +960,7 @@ const readPullRequestState = async (launchPath, source) => {
     pullRequest,
   );
   const remote = await selectPullRequestRemote(repoRoot, pullRequest, metadata.head?.sha);
-  const diffByPath = splitPullRequestDiff(diff);
+  const diffByPath = splitPullRequestDiff(diff ?? '');
   // Load every file's base and head contents up front from the local refs, so
   // each diff renders in its final collapsed layout immediately and never shifts
   // as expandable context becomes available. Files larger than the eager limit
@@ -979,7 +1003,13 @@ const readPullRequestState = async (launchPath, source) => {
       const oldFile = contentRefs && !BINARY_DIFF_MARKER.test(patch) ? oldFiles.get(oldPath) : null;
       const newFile =
         contentRefs && !BINARY_DIFF_MARKER.test(patch) ? newFiles.get(file.filename) : null;
-      const section = createPullRequestSection(pullRequest, file, patch, oldFile, newFile);
+      const section = createPullRequestSection(
+        pullRequest,
+        file,
+        diff === undefined && !patch ? undefined : patch,
+        oldFile,
+        newFile,
+      );
 
       return {
         fingerprint: getFingerprint(

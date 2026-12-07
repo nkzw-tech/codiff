@@ -985,7 +985,9 @@ case "$*" in
     if [ -e "$d/fail-comments" ]; then echo 'gh: Not Found (HTTP 404)' >&2; exit 1; fi
     while [ -e "$d/stall" ]; do sleep 0.05; done
     if [ -e "$d/comments.json" ]; then cat "$d/comments.json"; else echo '[[]]'; fi ;;
-  *v3.diff*) cat "$d/diff" ;;
+  *v3.diff*)
+    if [ -e "$d/diff-error" ]; then cat "$d/diff-error" >&2; exit 1; fi
+    cat "$d/diff" ;;
   */files*)
     cat "$d/files.json"
     if [ -f "$d/next-pull.json" ]; then
@@ -1111,6 +1113,32 @@ fn a_pull_request_opens_with_codiffs_hunk_ids() {
     );
     session.send(b"q");
     assert!(session.wait_exit().success());
+}
+
+#[test]
+fn a_large_pull_request_opens_with_per_file_patches() {
+    let repo = review();
+    repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
+    let gh = fake_gh();
+    let error = gh.path().join("diff-error");
+    std::fs::write(
+        &error,
+        "gh: Sorry, the diff exceeded the maximum number of lines (20000) (HTTP 406)",
+    )
+    .unwrap();
+    std::fs::write(gh.path().join("files.json"), r#"[[{"filename":"large.rs","status":"modified"}],[{"filename":"src/app.rs","status":"added","patch":"@@ -0,0 +1 @@\n+fn pr() {}"}]]"#).unwrap();
+    let home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &home, &[]);
+    session.wait_for("GitHub did not provide a patch");
+    session.send(b"J");
+    session.wait_for("fn pr() {}");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+
+    std::fs::write(&error, "gh: Not Acceptable (HTTP 406)").unwrap();
+    let mut session = open_pull_request(&repo, &gh, &home, &[]);
+    assert!(!session.wait_exit().success());
+    assert!(session.contents().contains("Not Acceptable"));
 }
 
 #[test]

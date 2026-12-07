@@ -86,13 +86,12 @@ pub async fn read(
     let base = format!("repos/{}/{}/pulls/{}", reference.owner, reference.repo, reference.number);
     let files_path = format!("{base}/files?per_page=100");
     let files_args = ["--paginate", "--slurp", files_path.as_str()];
-    let diff_args = ["-H", "Accept: application/vnd.github.v3.diff", base.as_str()];
     let mut before = read_metadata(root, reference).await?;
     let mut retried = false;
     let (metadata, pages, diff, viewed, comments) = loop {
         let (pages, diff, viewed, comments) = tokio::try_join!(
             gh(root, &files_args, None),
-            gh(root, &diff_args, None),
+            read_diff(root, &base),
             async { Ok(read_viewed(root, reference).await.ok()) },
             read_comments(root, reference),
         )?;
@@ -136,6 +135,11 @@ pub async fn read(
         .flat_map(|page| page.as_array().into_iter().flatten())
         .filter_map(|file| changed_file(reference, file, &patches))
         .collect();
+    if let Some(total) = metadata["changed_files"].as_u64()
+        && (files.len() as u64) < total
+    {
+        bail!("GitHub returned only {} of {total} changed files.", files.len());
+    }
     files.sort_by(|left, right| file_sort(&left.path, &right.path));
 
     let description = metadata["body"]
@@ -154,6 +158,22 @@ pub async fn read(
         comments,
     };
     Ok((files, pull_request))
+}
+
+async fn read_diff(root: &Path, path: &str) -> Result<Vec<u8>> {
+    let args = ["-H", "Accept: application/vnd.github.v3.diff", path];
+    match gh(root, &args, None).await {
+        Err(error) => {
+            let message = error.to_string();
+            if message.contains("diff exceeded the maximum") && message.contains("(HTTP 406)") {
+                // GitHub still serves per-file patches in the paginated files response.
+                Ok(Vec::new())
+            } else {
+                Err(error)
+            }
+        }
+        result => result,
+    }
 }
 
 async fn read_metadata(root: &Path, reference: &PullRequestRef) -> Result<Value> {
@@ -559,12 +579,19 @@ fn changed_file(reference: &PullRequestRef, file: &Value, patches: &Chunks) -> O
         .max(by_header)
         .map(|at| patches.chunks[at].clone())
         .unwrap_or_else(|| patch_from_file(file, &path, old_path.as_deref().unwrap_or(&path)));
-    let binary = patch.is_empty() || BINARY_PATCH.is_match(&patch);
+    let binary = BINARY_PATCH.is_match(&patch);
+    let (load_state, summary) = if patch.is_empty() {
+        (LoadState::Error, Some("GitHub did not provide a patch for this file.".to_owned()))
+    } else if binary {
+        (LoadState::Binary, Some("Binary file changed.".to_owned()))
+    } else {
+        (LoadState::Ready, None)
+    };
     let section = Section {
         id: format!("{path}:pull-request:{}", reference.number),
         kind: SectionKind::PullRequest,
-        load_state: if binary { LoadState::Binary } else { LoadState::Ready },
-        summary: binary.then(|| "Binary file changed.".to_owned()),
+        load_state,
+        summary,
         // A binary patch names the blobs, which tell one version from another.
         identity: binary.then(|| patch.clone()),
         patch: if binary { String::new() } else { patch },
