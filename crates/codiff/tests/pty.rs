@@ -507,6 +507,45 @@ fn start_generating(repo: &Repo, claude: &TempDir, config: Option<&str>) -> Sess
 }
 
 #[test]
+fn desktop_agents_read_the_handoff_and_generate_in_the_terminal() {
+    let repo = review();
+    for (agent, variable, output) in [
+        (
+            "agy",
+            "CODIFF_AGY_PATH",
+            serde_json::json!({"event":"result","result":{"status":"SUCCESS","structured_output":serde_json::from_str::<serde_json::Value>(RENAME).unwrap()}}),
+        ),
+        (
+            "opencode",
+            "CODIFF_OPENCODE_PATH",
+            serde_json::json!({"type":"text","part":{"type":"text","text":RENAME}}),
+        ),
+    ] {
+        let fixture = TempDir::new().unwrap();
+        let program = fixture.path().join(agent);
+        std::fs::write(&program, format!("#!/bin/sh\nif [ \"$1\" = serve ]; then echo 'unknown command serve' >&2; exit 1; fi\ncat > \"$(dirname \"$0\")/prompt\"\necho '{output}'\n")).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let context = fixture.path().join("context.json");
+        std::fs::write(&context, r#"{"objective":"Preserve my handoff"}"#).unwrap();
+        let mut session = Session::start_env(
+            &repo,
+            &["-w", "--agent", agent, "--walkthrough-context", context.to_str().unwrap()],
+            None,
+            &[(variable, program.to_str().unwrap())],
+        );
+        session.wait_for("Renames the top function.");
+        assert!(
+            std::fs::read_to_string(fixture.path().join("prompt"))
+                .unwrap()
+                .contains("Preserve my handoff")
+        );
+        session.send(b"q");
+        assert!(session.wait_exit().success());
+    }
+}
+
+#[test]
 fn rexs_toggle_has_the_agent_write_a_walkthrough_unless_the_setting_is_off() {
     let repo = review();
     let answer = RENAME;
@@ -1925,15 +1964,15 @@ fn the_settings_apply_as_they_change_but_not_as_the_app_saves_its_own() {
 #[test]
 fn an_agent_the_terminal_does_not_run_yet_is_said_so() {
     let repo = review();
-    let config = r#"{"settings": {"agentBackend": "opencode"}}"#;
+    let config = r#"{"settings": {"agentBackend": "future"}}"#;
     let mut session = Session::start(&repo, &[], Some(config));
-    session.wait_for("The terminal doesn't run opencode yet");
+    session.wait_for("The terminal doesn't run future yet");
     session.send(b"q");
     assert!(session.wait_exit().success());
     // An agent picked on the command line is the one that runs.
     let mut session = Session::start(&repo, &["--agent", "pi"], Some(config));
     let screen = session.wait_for("fn top() {}");
-    assert!(!screen.contains("doesn't run opencode"), "{screen}");
+    assert!(!screen.contains("doesn't run future"), "{screen}");
     session.send(b"q");
     assert!(session.wait_exit().success());
 }

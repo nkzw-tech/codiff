@@ -82,6 +82,7 @@ pub struct Setup {
     pub settings: Result<Settings, String>,
     /// What the first screen says, such as why it has no walkthrough.
     pub notice: Option<String>,
+    pub handoff: crate::cli::Handoff,
 }
 
 /// Woken by whatever the review waits for, once its answer is in, which goes before the
@@ -98,8 +99,12 @@ pub async fn run(
     viewed: viewed::Viewed,
     watcher: Option<Watcher>,
 ) -> Result<()> {
-    let Setup { config, config_path, agent, settings, notice } = setup;
+    let Setup { config, config_path, agent, mut settings, notice, handoff } = setup;
     let Review { state, source, label, from_block } = review;
+    if let Ok(settings) = &mut settings {
+        settings.agy_executable =
+            handoff.agy_executable_path.as_ref().and_then(|p| std::path::absolute(p).ok());
+    }
     let style = config.diff_style;
     // Ask before raw mode starts, so the terminal's answer isn't read as keys.
     let mode = config.theme.mode().unwrap_or_else(highlight::Mode::detect);
@@ -135,6 +140,7 @@ pub async fn run(
                 delivering: None,
                 settings_watcher: config_path.clone().map(FileWatcher::start),
                 config_path,
+                handoff,
                 agent,
                 config,
             };
@@ -158,6 +164,7 @@ pub async fn run(
 /// What the event loop keeps besides the app: how to read the review again, and the
 /// work going on in the background.
 struct Session {
+    handoff: crate::cli::Handoff,
     /// The links the last frame made the terminal open.
     linked: Vec<view::ShownLink>,
     source: Option<Source>,
@@ -240,7 +247,11 @@ impl Session {
         app.keymap = keymap;
         app.comments_prefix = config.review_comments_prefix.clone();
         app.agent = settings.as_ref().map(Settings::label).unwrap_or_default();
-        self.settings = settings;
+        self.settings = settings.map(|mut settings| {
+            settings.agy_executable =
+                self.handoff.agy_executable_path.as_ref().and_then(|p| std::path::absolute(p).ok());
+            settings
+        });
         if config.diff_style != self.config.diff_style {
             app.set_style(config.diff_style);
         }
@@ -261,14 +272,19 @@ impl Session {
     }
 
     fn generator(&self, state: &ReviewState) -> Option<Generator> {
-        let settings = self.settings.as_ref().ok()?.clone();
+        let mut settings = self.settings.as_ref().ok()?.clone();
+        self.handoff.apply(&mut settings);
+        let contextual = settings.session.is_some() || settings.context.is_some();
         let hunks = state.files.iter().map(|file| viewed::hunk_ids(file).len()).sum();
         Some(Generator {
             settings: self.config.walkthrough_settings(settings, hunks),
             source: self.source.clone(),
             custom_prompt: self.config.walkthrough_prompt.clone(),
-            cache: crate::generation::default_cache(),
-            shared_db: crate::config::home().map(|home| home.join("review-state.sqlite")),
+            cache: (!contextual).then(crate::generation::default_cache).flatten(),
+            shared_db: (!contextual)
+                .then(crate::config::home)
+                .flatten()
+                .map(|home| home.join("review-state.sqlite")),
         })
     }
 

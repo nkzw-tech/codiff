@@ -109,7 +109,7 @@ const saveReviewProgress = (change) => {
  * @param {string | undefined} prompt
  */
 const walkthroughKey = (state, agent, model, effort, prompt) => {
-  if (!['claude', 'codex', 'pi'].includes(agent) || !state.files.length) return;
+  if (!state.files.length) return;
   const files = [];
   for (const file of state.files) {
     const identity = fingerprint(file);

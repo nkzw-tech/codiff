@@ -70,9 +70,8 @@ async fn run(cli: Cli) -> Result<()> {
         anyhow::bail!("{reason}");
     }
     let notice = settings.as_ref().err().cloned().or_else(|| {
-        (cli.setting_asks(&config) && !walkthrough).then(|| {
-            "No walkthrough, since codiff finds none of Codex, Claude Code, and pi.".to_owned()
-        })
+        (cli.setting_asks(&config) && !walkthrough)
+            .then(|| "No walkthrough, since codiff found no installed review agent.".to_owned())
     });
     let (state, source) = if walkthrough {
         read_walkthrough_state(&target.repo, target.source.as_ref(), options).await?
@@ -116,7 +115,14 @@ async fn run(cli: Cli) -> Result<()> {
     }
     let label = describe(source.as_ref(), &state);
     let review = tui::Review { state, source, label, from_block: cli.from_block };
-    let setup = tui::Setup { config, config_path: location, agent: cli.agent, settings, notice };
+    let setup = tui::Setup {
+        config,
+        config_path: location,
+        agent: cli.agent,
+        settings,
+        notice,
+        handoff: cli.handoff,
+    };
     tui::run(review, setup, keymap, narrative, viewed, watcher).await
 }
 

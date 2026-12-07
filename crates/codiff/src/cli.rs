@@ -74,6 +74,51 @@ pub struct Cli {
     /// Override the agent backend for this session.
     #[arg(long, value_enum)]
     pub agent: Option<Agent>,
+
+    #[command(flatten)]
+    pub handoff: Handoff,
+}
+
+#[derive(Debug, Default, clap::Args)]
+pub struct Handoff {
+    /// Seed a walkthrough with context from this JSON file.
+    #[arg(long)]
+    pub walkthrough_context: Option<PathBuf>,
+    /// Read the conversation for the walkthrough from this Codex session.
+    #[arg(long)]
+    codex_session: Option<String>,
+    #[arg(long)]
+    claude_session: Option<String>,
+    #[arg(long)]
+    opencode_session: Option<String>,
+    #[arg(long)]
+    pi_session: Option<String>,
+    #[arg(long)]
+    agy_session: Option<String>,
+    #[arg(long, hide = true)]
+    agy_data_dir: Option<PathBuf>,
+    #[arg(long, hide = true)]
+    pub agy_executable_path: Option<PathBuf>,
+}
+
+impl Handoff {
+    pub fn apply(&self, settings: &mut crate::agent::Settings) {
+        settings.session = match settings.agent {
+            Agent::Codex => &self.codex_session,
+            Agent::Claude => &self.claude_session,
+            Agent::Opencode => &self.opencode_session,
+            Agent::Pi => &self.pi_session,
+            Agent::Agy => &self.agy_session,
+        }
+        .clone();
+        settings.context =
+            self.walkthrough_context.as_ref().and_then(|p| std::path::absolute(p).ok());
+        settings.agy_data_dir = self
+            .agy_data_dir
+            .clone()
+            .or_else(|| std::env::var_os("ANTIGRAVITY_APP_DATA_DIR").map(PathBuf::from))
+            .and_then(|p| std::path::absolute(p).ok());
+    }
 }
 
 impl Cli {
@@ -191,6 +236,6 @@ mod tests {
     #[test]
     fn rejects_conflicting_walkthrough_sources() {
         assert!(parse(&["-w", "--walkthrough-file", "w.json"]).is_err());
-        assert!(parse(&["--agent", "opencode"]).is_err());
+        assert_eq!(parse(&["--agent", "opencode"]).unwrap().agent, Some(Agent::Opencode));
     }
 }

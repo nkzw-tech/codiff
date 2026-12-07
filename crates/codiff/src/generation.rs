@@ -291,7 +291,9 @@ mod tests {
     fn the_cache_key_sees_changes_past_the_prompt_excerpts() {
         let generator = Generator {
             source: None,
-            settings: Settings { agent: Agent::Claude, model: None, effort: None },
+            settings: crate::config::Config::default()
+                .agent_settings(Some(Agent::Claude), |_| true)
+                .unwrap(),
             custom_prompt: None,
             cache: Some("/cache".into()),
             shared_db: None,

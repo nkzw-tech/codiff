@@ -1,4 +1,4 @@
-//! Runs Codex, Claude Code, or Pi headless to answer one prompt with JSON, with tools
+//! Runs the configured review agent headless to answer one prompt with JSON, with tools
 //! off, or Codex in a read-only sandbox, so the answer comes from the prompt.
 
 use std::path::{Path, PathBuf};
@@ -15,11 +15,14 @@ use tokio::process::Command;
 pub enum Agent {
     Codex,
     Claude,
+    Opencode,
     Pi,
+    Agy,
 }
 
 impl Agent {
-    pub const PREFERRED: [Agent; 3] = [Agent::Codex, Agent::Claude, Agent::Pi];
+    pub const PREFERRED: [Agent; 5] =
+        [Agent::Codex, Agent::Claude, Agent::Opencode, Agent::Pi, Agent::Agy];
 
     /// The first agent installed, or Codex when none is, so an error names its missing
     /// program.
@@ -37,6 +40,8 @@ impl Agent {
             Agent::Codex => "Codex",
             Agent::Claude => "Claude Code",
             Agent::Pi => "Pi",
+            Agent::Opencode => "OpenCode",
+            Agent::Agy => "Antigravity",
         }
     }
 
@@ -45,6 +50,8 @@ impl Agent {
             Agent::Codex => "codex",
             Agent::Claude => "claude",
             Agent::Pi => "pi",
+            Agent::Opencode => "opencode",
+            Agent::Agy => "agy",
         }
     }
 
@@ -53,6 +60,8 @@ impl Agent {
     pub fn minimum_timeout(self) -> Duration {
         match self {
             Agent::Codex | Agent::Claude => Duration::from_secs(90),
+            Agent::Opencode => Duration::from_secs(300),
+            Agent::Agy => Duration::from_secs(120),
             Agent::Pi => Duration::from_secs(180),
         }
     }
@@ -66,6 +75,10 @@ pub struct Settings {
     pub model: Option<String>,
     /// Codex's `model_reasoning_effort`. Claude Code and Pi keep their own, as in Codiff.
     pub effort: Option<String>,
+    pub session: Option<String>,
+    pub context: Option<PathBuf>,
+    pub agy_data_dir: Option<PathBuf>,
+    pub agy_executable: Option<PathBuf>,
 }
 
 impl Settings {
@@ -96,48 +109,62 @@ pub async fn run(
     mut progress: impl FnMut(Progress) + Send,
 ) -> Result<String> {
     let label = settings.agent.label();
-    let mut command = Command::new(program(settings.agent));
+    let bridge = matches!(settings.agent, Agent::Opencode | Agent::Agy)
+        || settings.session.is_some()
+        || settings.context.is_some();
+    let mut command =
+        if bridge { desktop_command()? } else { Command::new(program(settings.agent)) };
     // Codex reads the schema from a file and writes its answer to one.
     let scratch = tempfile::tempdir()?;
     let answer_path = scratch.path().join("answer.json");
-    let input = match settings.agent {
-        Agent::Codex => {
-            let schema_path = scratch.path().join("schema.json");
-            std::fs::write(&schema_path, schema.to_string())?;
-            command.arg("exec");
-            if let Some(model) = &settings.model {
-                command.args(["-m", model]);
+    let input = if bridge {
+        serde_json::json!({
+            "agent": settings.agent.name(), "model": settings.model, "effort": settings.effort,
+            "session": settings.session, "context": settings.context, "agyDataDir": settings.agy_data_dir,
+            "agyExecutable": settings.agy_executable, "timeoutMs": timeout.as_millis() as u64,
+            "prompt": prompt, "schema": schema,
+        }).to_string()
+    } else {
+        match settings.agent {
+            Agent::Opencode | Agent::Agy => unreachable!("desktop adapter"),
+            Agent::Codex => {
+                let schema_path = scratch.path().join("schema.json");
+                std::fs::write(&schema_path, schema.to_string())?;
+                command.arg("exec");
+                if let Some(model) = &settings.model {
+                    command.args(["-m", model]);
+                }
+                if let Some(effort) = &settings.effort {
+                    command.args(["-c", &format!("model_reasoning_effort={effort:?}")]);
+                }
+                command.arg("--cd").arg(root);
+                command.args(["--sandbox", "read-only", "--ephemeral", "--ignore-rules"]);
+                command.args(["--color", "never", "--json", "--output-schema"]);
+                command.arg(&schema_path).arg("--output-last-message");
+                command.arg(&answer_path).arg("-");
+                prompt.to_owned()
             }
-            if let Some(effort) = &settings.effort {
-                command.args(["-c", &format!("model_reasoning_effort={effort:?}")]);
+            Agent::Claude => {
+                command.args(["-p", "--output-format", "stream-json", "--verbose"]);
+                command.args(["--include-partial-messages", "--json-schema", &schema.to_string()]);
+                command.args(["--permission-mode", "dontAsk", "--no-session-persistence"]);
+                command.args(["--tools", ""]);
+                if let Some(model) = &settings.model {
+                    command.args(["--model", model]);
+                }
+                prompt.to_owned()
             }
-            command.arg("--cd").arg(root);
-            command.args(["--sandbox", "read-only", "--ephemeral", "--ignore-rules"]);
-            command.args(["--color", "never", "--json", "--output-schema"]);
-            command.arg(&schema_path).arg("--output-last-message");
-            command.arg(&answer_path).arg("-");
-            prompt.to_owned()
-        }
-        Agent::Claude => {
-            command.args(["-p", "--output-format", "stream-json", "--verbose"]);
-            command.args(["--include-partial-messages", "--json-schema", &schema.to_string()]);
-            command.args(["--permission-mode", "dontAsk", "--no-session-persistence"]);
-            command.args(["--tools", ""]);
-            if let Some(model) = &settings.model {
-                command.args(["--model", model]);
+            Agent::Pi => {
+                command.args(["--print", "--no-session", "--no-skills", "--no-prompt-templates"]);
+                command.args(["--no-context-files", "--no-tools"]);
+                if let Some(model) = &settings.model {
+                    command.args(["--model", model]);
+                }
+                // Pi has no structured output, so the prompt asks for the schema instead.
+                format!(
+                    "{prompt}\n\nYour final reply must be a single JSON object. Do not include any prose outside the JSON. Follow this JSON Schema exactly:\n{schema}"
+                )
             }
-            prompt.to_owned()
-        }
-        Agent::Pi => {
-            command.args(["--print", "--no-session", "--no-skills", "--no-prompt-templates"]);
-            command.args(["--no-context-files", "--no-tools"]);
-            if let Some(model) = &settings.model {
-                command.args(["--model", model]);
-            }
-            // Pi has no structured output, so the prompt asks for the schema instead.
-            format!(
-                "{prompt}\n\nYour final reply must be a single JSON object. Do not include any prose outside the JSON. Follow this JSON Schema exactly:\n{schema}"
-            )
         }
     };
     command.current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -173,10 +200,23 @@ pub async fn run(
         };
         let mut lines = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = lines.next_line().await {
-            let now = match settings.agent {
-                Agent::Codex => codex.push(&line),
-                Agent::Claude => claude.push(&line),
-                Agent::Pi => None,
+            let now = if bridge {
+                let Ok(event) = serde_json::from_str::<Value>(&line) else { continue };
+                if let Some(answer) = event["answer"].as_str() {
+                    output = answer.to_owned();
+                    continue;
+                }
+                match event["progress"].as_str() {
+                    Some("agent-generation") => Some(Progress::Thinking),
+                    Some("response-received") => Some(Progress::Writing),
+                    _ => None,
+                }
+            } else {
+                match settings.agent {
+                    Agent::Codex => codex.push(&line),
+                    Agent::Claude => claude.push(&line),
+                    Agent::Pi | Agent::Opencode | Agent::Agy => None,
+                }
             };
             if let Some(now) = now
                 && now != last
@@ -184,8 +224,10 @@ pub async fn run(
                 last = now;
                 progress(now);
             }
-            output.push_str(&line);
-            output.push('\n');
+            if !bridge {
+                output.push_str(&line);
+                output.push('\n');
+            }
         }
         (output, claude, codex)
     };
@@ -200,7 +242,12 @@ pub async fn run(
         let detail = one_line(if stderr.trim().is_empty() { &output } else { &stderr });
         bail!("{label} exited with {status}: {detail}");
     }
+    if bridge {
+        anyhow::ensure!(!output.trim().is_empty(), "{label} finished without an answer.");
+        return Ok(output);
+    }
     match settings.agent {
+        Agent::Opencode | Agent::Agy => unreachable!("desktop adapter"),
         Agent::Codex => match std::fs::read_to_string(&answer_path) {
             Ok(answer) if !answer.trim().is_empty() => Ok(answer),
             _ => codex.answer(),
@@ -208,6 +255,31 @@ pub async fn run(
         Agent::Claude => claude.answer(),
         Agent::Pi => pi_answer(&output),
     }
+}
+
+/// Use the runtime shipped with the app, or Node in a source checkout.
+fn desktop_command() -> Result<Command> {
+    let executable = std::env::current_exe()?;
+    let bin = executable.parent().context("Missing executable directory")?;
+    let packaged = bin.join("../electron/terminal-agent.cjs");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../electron/terminal-agent.cjs");
+    let script = if packaged.is_file() { packaged } else { source };
+    anyhow::ensure!(
+        script.is_file(),
+        "The desktop agent adapter is missing. Use codiff --tui from the app or source checkout."
+    );
+    let runtime = [bin.join("../../../MacOS/codiff"), bin.join("../../../codiff")]
+        .into_iter()
+        .find(|path| path.is_file());
+    let mut command = if let Some(runtime) = runtime {
+        let mut command = Command::new(runtime);
+        command.env("ELECTRON_RUN_AS_NODE", "1");
+        command
+    } else {
+        Command::new("node")
+    };
+    command.arg(script);
+    Ok(command)
 }
 
 /// Pi's own directory: `PI_CODING_AGENT_DIR`, or `~/.pi/agent`.
@@ -237,6 +309,19 @@ fn locate(agent: Agent) -> Option<PathBuf> {
     match agent {
         Agent::Codex => bundled_codex(),
         Agent::Claude => None,
+        Agent::Opencode | Agent::Agy => {
+            let home = std::env::home_dir()?;
+            let candidates: &[&str] = if agent == Agent::Opencode {
+                &[".opencode/bin/opencode"]
+            } else {
+                &[
+                    ".local/bin/agy",
+                    ".gemini/antigravity/bin/agy",
+                    ".gemini/antigravity-cli/bin/agy",
+                ]
+            };
+            candidates.iter().map(|path| home.join(path)).find(|path| path.is_file())
+        }
         // Pi's installer keeps its launcher in its own directory, which the PATH of a
         // login shell, such as a pane Rex opens, may lack.
         Agent::Pi => {
@@ -266,6 +351,8 @@ fn path_variable(agent: Agent) -> &'static str {
         Agent::Codex => "CODIFF_CODEX_PATH",
         Agent::Claude => "CODIFF_CLAUDE_PATH",
         Agent::Pi => "CODIFF_PI_PATH",
+        Agent::Opencode => "CODIFF_OPENCODE_PATH",
+        Agent::Agy => "CODIFF_AGY_PATH",
     }
 }
 

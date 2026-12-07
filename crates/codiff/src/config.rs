@@ -26,11 +26,14 @@ pub struct Config {
     pub walkthrough: Option<bool>,
     /// The agent the settings name, when the terminal can run it.
     pub agent: Option<Agent>,
-    /// An agent the settings name that the terminal can't run yet, such as opencode.
+    /// An agent the settings name that the terminal can't run yet, such as a backend added in a later release.
     pub unsupported_agent: Option<String>,
     pub codex_model: Option<String>,
     pub codex_effort: Option<String>,
     pub claude_model: Option<String>,
+    pub opencode_model: Option<String>,
+    pub agy_model: Option<String>,
+    pub agy_effort: Option<String>,
     pub pi_model: Option<String>,
     /// Extra instructions for walkthroughs, such as the language to write in.
     pub walkthrough_prompt: Option<String>,
@@ -61,6 +64,12 @@ struct Shared {
     open_ai_reasoning_effort: Option<String>,
     #[serde(deserialize_with = "or_default")]
     claude_model: Option<String>,
+    #[serde(deserialize_with = "or_default")]
+    opencode_model: Option<String>,
+    #[serde(deserialize_with = "or_default")]
+    agy_model: Option<String>,
+    #[serde(deserialize_with = "or_default")]
+    agy_reasoning_effort: Option<String>,
     #[serde(deserialize_with = "or_default")]
     pi_model: Option<String>,
     #[serde(deserialize_with = "or_default")]
@@ -175,9 +184,25 @@ impl Config {
             Agent::Claude => {
                 (Some(self.claude_model.clone().unwrap_or_else(|| "sonnet".to_owned())), None)
             }
+            Agent::Opencode => (
+                Some(self.opencode_model.clone().unwrap_or_else(|| "opencode-default".into())),
+                None,
+            ),
+            Agent::Agy => (
+                Some(self.agy_model.clone().unwrap_or_else(|| "agy-default".into())),
+                self.agy_effort.clone(),
+            ),
             Agent::Pi => (self.pi_model.clone(), None),
         };
-        Ok(Settings { agent, model, effort })
+        Ok(Settings {
+            agent,
+            model,
+            effort,
+            context: None,
+            session: None,
+            agy_executable: None,
+            agy_data_dir: None,
+        })
     }
 }
 
@@ -261,6 +286,9 @@ pub fn parse(text: &str) -> Result<Config> {
         codex_model: named(settings.open_ai_model),
         codex_effort: named(settings.open_ai_reasoning_effort),
         claude_model: named(settings.claude_model),
+        opencode_model: named(settings.opencode_model),
+        agy_model: named(settings.agy_model),
+        agy_effort: named(settings.agy_reasoning_effort),
         pi_model: named(settings.pi_model).filter(|model| model != PI_DEFAULT_MODEL),
         walkthrough_prompt: named(settings.walkthrough_prompt),
         review_comments_prefix: settings.review_comments_prefix,
@@ -389,8 +417,10 @@ mod tests {
         );
         // Selecting a different provider requires a command-line override.
         let opencode = parse(r#"{"settings": {"agentBackend": "opencode"}}"#).unwrap();
-        assert_eq!(opencode.unsupported_agent.as_deref(), Some("opencode"));
-        assert!(opencode.agent_settings(None, only(&[Agent::Pi])).is_err());
+        assert_eq!(
+            opencode.agent_settings(None, only(&[Agent::Pi])).unwrap().agent,
+            Agent::Opencode
+        );
     }
 
     #[test]
