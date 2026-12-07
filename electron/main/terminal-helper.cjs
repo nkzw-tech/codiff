@@ -27,6 +27,7 @@ const createTerminalHelper = ({ app, dialog, root }) => {
   let installedWindowsPath = false;
 
   const getTerminalHelperTargetPaths = () => [
+    ...(process.platform === 'linux' ? ['/usr/bin/codiff'] : []),
     '/opt/homebrew/bin/codiff',
     '/usr/local/bin/codiff',
     join(app.getPath('home'), '.local/bin/codiff'),

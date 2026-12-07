@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=<%= productName %>
+GenericName=<%= genericName %>
+Comment=<%= description %>
+Exec=/usr/lib/<%= name %>/codiff %U
+Icon=<%= name %>
+StartupWMClass=<%= productName %>
+Terminal=false
+StartupNotify=true
+Categories=<%= categories.join(';') %>;
+<% if (mimeType.length) { %>MimeType=<%= mimeType.join(';') %>;<% } %>

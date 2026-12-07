@@ -16,7 +16,11 @@ const macIconAssetName = 'Icon';
 const macAssetCatalogPath = existsSync(join(__dirname, 'electron/icons/Assets.car'))
   ? './electron/icons/Assets.car'
   : undefined;
-const linuxIconPath = './electron/icons/icon.png';
+const linuxPackageOptions = {
+  bin: 'resources/app/bin/codiff',
+  desktopTemplate: join(__dirname, 'electron/linux/codiff.desktop'),
+  icon: './electron/icons/icon.png',
+};
 const windowsIconPath = './electron/icons/icon.ico';
 const skipSquirrel = process.env.CODIFF_SKIP_SQUIRREL === '1';
 const osxNotarize =
@@ -133,15 +137,11 @@ module.exports = {
       platforms: ['win32'],
     },
     {
-      config: {
-        icon: linuxIconPath,
-      },
+      config: { options: linuxPackageOptions },
       name: '@electron-forge/maker-deb',
     },
     {
-      config: {
-        icon: linuxIconPath,
-      },
+      config: { options: linuxPackageOptions },
       name: '@electron-forge/maker-rpm',
     },
   ],

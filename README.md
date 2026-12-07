@@ -30,7 +30,7 @@ brew install --cask nkzw-tech/tap/codiff
 
 Download the latest Codiff app from [GitHub Releases](https://github.com/nkzw-tech/codiff/releases).
 
-After installing the app, run `Codiff > Install Terminal Helper` to make the `codiff` command available in your shell.
+Homebrew and the Linux Debian and RPM packages install the `codiff` shell command automatically. If you install the macOS app directly, choose **Codiff > Install Terminal Helper**.
 
 ## Command Line
 
