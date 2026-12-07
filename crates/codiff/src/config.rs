@@ -15,7 +15,7 @@ use crate::tui::highlight::Mode;
 use crate::tui::keys::Binding;
 
 /// Codiff's settings as the terminal uses them.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Config {
     /// The diff style the review starts with.
     pub diff_style: DiffStyle,
@@ -48,22 +48,39 @@ struct File {
 }
 
 /// The settings the app and the terminal share, in the app's names. Those the terminal
-/// doesn't use, such as the app's fonts, are passed over.
+/// doesn't use, such as the app's fonts, are passed over. As the app does, a value it
+/// can't take, such as a theme a later app adds, leaves the default.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Shared {
+    #[serde(deserialize_with = "or_default")]
     agent_backend: Option<String>,
-    #[serde(rename = "openAIModel")]
+    #[serde(rename = "openAIModel", deserialize_with = "or_default")]
     open_ai_model: Option<String>,
-    #[serde(rename = "openAIReasoningEffort")]
+    #[serde(rename = "openAIReasoningEffort", deserialize_with = "or_default")]
     open_ai_reasoning_effort: Option<String>,
+    #[serde(deserialize_with = "or_default")]
     claude_model: Option<String>,
+    #[serde(deserialize_with = "or_default")]
     pi_model: Option<String>,
+    #[serde(deserialize_with = "or_default")]
     diff_style: DiffStyle,
+    #[serde(deserialize_with = "or_default")]
     show_whitespace: bool,
+    #[serde(deserialize_with = "or_default")]
     theme: Theme,
+    #[serde(deserialize_with = "or_default")]
     walkthrough_prompt: Option<String>,
+    #[serde(deserialize_with = "or_default")]
     review_comments_prefix: Option<String>,
+}
+
+/// A shared setting, or its default when the app would take another in its place.
+fn or_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(T::deserialize(value).unwrap_or_default())
 }
 
 /// The terminal's own settings.
@@ -195,15 +212,14 @@ pub fn parse(text: &str) -> Result<Config> {
         return Ok(Config::default());
     }
     let File { settings, terminal } = serde_json::from_slice(&json)?;
-    // The app writes empty text for a setting left to its default.
-    let named = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
+    // The app trims what it reads, and writes empty text for a setting left to its default.
+    let named = |text: Option<String>| {
+        text.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty())
+    };
     let backend = named(settings.agent_backend);
-    let agent = backend.as_deref().and_then(|name| match name {
-        "codex" => Some(Agent::Codex),
-        "claude" => Some(Agent::Claude),
-        "pi" => Some(Agent::Pi),
-        _ => None,
-    });
+    let agent = backend
+        .as_deref()
+        .and_then(|name| Agent::PREFERRED.into_iter().find(|agent| agent.name() == name));
     Ok(Config {
         diff_style: settings.diff_style,
         show_whitespace: settings.show_whitespace,
@@ -270,11 +286,19 @@ mod tests {
         assert_eq!(defaults.theme.mode(), None);
         assert!(parse(r#"{"settings": {"piModel": "pi-default"}}"#).unwrap().pi_model.is_none());
 
-        let error =
-            parse("// settings\n{\"settings\": {\n  /* the\n  colors */ \"theme\": \"blue\"\n}}")
-                .unwrap_err()
-                .to_string();
-        assert!(error.contains("unknown variant `blue`"), "{error}");
+        // As the app does, a value it can't take leaves the default, and text is trimmed.
+        let lenient =
+            parse(r#"{"settings": {"theme": "sepia", "diffStyle": null, "piModel": " x "}}"#)
+                .unwrap();
+        assert_eq!((lenient.theme, lenient.diff_style), (Theme::System, DiffStyle::Split));
+        assert_eq!(lenient.pi_model.as_deref(), Some("x"));
+        // The terminal's own settings are its to check, and an error names its line.
+        let error = parse(
+            "// settings\n{\"terminal\": {\n  /* the\n  keys */ \"walkthrough\": \"yes\"\n}}",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("invalid type"), "{error}");
         assert!(error.contains("line 4 column"), "{error}");
         let error = parse("{ / }").unwrap_err().to_string();
         assert!(error.contains("doesn't start a comment"), "{error}");

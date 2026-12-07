@@ -7,13 +7,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use codiff_core::process;
-use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, clap::ValueEnum)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, clap::ValueEnum)]
 pub enum Agent {
     Codex,
     Claude,
@@ -66,7 +64,7 @@ pub struct Settings {
     pub agent: Agent,
     /// `None` leaves the choice to the agent's CLI.
     pub model: Option<String>,
-    /// Codex's `model_reasoning_effort`, Claude's `--effort`, or Pi's `--thinking`.
+    /// Codex's `model_reasoning_effort`. Claude Code and Pi keep their own, as in Codiff.
     pub effort: Option<String>,
 }
 
@@ -128,9 +126,6 @@ pub async fn run(
             if let Some(model) = &settings.model {
                 command.args(["--model", model]);
             }
-            if let Some(effort) = &settings.effort {
-                command.args(["--effort", effort]);
-            }
             prompt.to_owned()
         }
         Agent::Pi => {
@@ -138,9 +133,6 @@ pub async fn run(
             command.args(["--no-context-files", "--no-tools"]);
             if let Some(model) = &settings.model {
                 command.args(["--model", model]);
-            }
-            if let Some(effort) = &settings.effort {
-                command.args(["--thinking", effort]);
             }
             // Pi has no structured output, so the prompt asks for the schema instead.
             format!(
@@ -219,7 +211,7 @@ pub async fn run(
 }
 
 /// Pi's own directory: `PI_CODING_AGENT_DIR`, or `~/.pi/agent`.
-fn pi_settings() -> Option<PathBuf> {
+fn pi_directory() -> Option<PathBuf> {
     let set = std::env::var_os("PI_CODING_AGENT_DIR").filter(|directory| !directory.is_empty());
     set.map(PathBuf::from).or_else(|| std::env::home_dir().map(|home| home.join(".pi/agent")))
 }
@@ -248,7 +240,7 @@ fn locate(agent: Agent) -> Option<PathBuf> {
         // Pi's installer keeps its launcher in its own directory, which the PATH of a
         // login shell, such as a pane Rex opens, may lack.
         Agent::Pi => {
-            let pi = pi_settings()?.join("bin/pi");
+            let pi = pi_directory()?.join("bin/pi");
             pi.is_file().then_some(pi)
         }
     }

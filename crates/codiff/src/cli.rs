@@ -10,8 +10,8 @@ use crate::config::Config;
 #[command(
     name = "codiff",
     version,
-    // An option given again, such as by Rex's settings and then the words typed, takes
-    // its last value.
+    // An option given again, such as by Rex's action and then the words typed, takes its
+    // last value.
     args_override_self = true
 )]
 pub struct Cli {
@@ -83,6 +83,13 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("codiff").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn the_version_is_the_apps() {
+        let package: serde_json::Value =
+            serde_json::from_str(include_str!("../../../package.json")).unwrap();
+        assert_eq!(package["version"], env!("CARGO_PKG_VERSION"));
     }
 
     #[test]

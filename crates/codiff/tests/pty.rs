@@ -58,11 +58,11 @@ impl Session {
         repo: &Repo,
         args: &[&str],
         config: Option<&str>,
-        state_home: &TempDir,
+        codiff_home: &TempDir,
         env: &[(&str, &str)],
     ) -> Self {
         let program = std::path::Path::new(env!("CARGO_BIN_EXE_codiff"));
-        Self::start_program(program, repo, args, config, state_home, env)
+        Self::start_program(program, repo, args, config, codiff_home, env)
     }
 
     /// Starts `program` rather than this build of codiff, such as a copy that isn't a
@@ -72,7 +72,7 @@ impl Session {
         repo: &Repo,
         args: &[&str],
         config: Option<&str>,
-        state_home: &TempDir,
+        codiff_home: &TempDir,
         env: &[(&str, &str)],
     ) -> Self {
         let config_home = TempDir::new().unwrap();
@@ -93,7 +93,7 @@ impl Session {
             (config, false) => config.map(str::to_owned),
         };
         if let Some(config) = config {
-            std::fs::write(state_home.path().join("codiff.jsonc"), config).unwrap();
+            std::fs::write(codiff_home.path().join("codiff.jsonc"), config).unwrap();
         }
         let size = PtySize { rows: ROWS, cols: COLS, pixel_width: 0, pixel_height: 0 };
         let pair = native_pty_system().openpty(size).unwrap();
@@ -104,7 +104,7 @@ impl Session {
         command.env("XDG_CONFIG_HOME", config_home.path());
         // Codiff's settings, the viewed marks, and the walkthroughs, shared when a test
         // shares the directory.
-        command.env("CODIFF_CONFIG_DIR", state_home.path());
+        command.env("CODIFF_CONFIG_DIR", codiff_home.path());
         // Rex's configuration is under the config home too, so no test can change the
         // real one that REX_CONFIG names.
         command.env_remove("REX_CONFIG");
@@ -191,7 +191,7 @@ impl Session {
             child,
             _master: pair.master,
             _config_home: config_home,
-            codiff_home: state_home.path().to_owned(),
+            codiff_home: codiff_home.path().to_owned(),
             _own_home: None,
         }
     }
@@ -406,19 +406,19 @@ fn a_walkthrough_file_opens_the_walkthrough_view() {
 #[test]
 fn viewed_marks_survive_a_restart() {
     let repo = review();
-    let state_home = TempDir::new().unwrap();
-    let mut session = Session::start_with(&repo, &[], None, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = Session::start_with(&repo, &[], None, &codiff_home, &[]);
     session.wait_for("▾ src/app.rs");
     session.send(b"v");
     session.wait_for("▸ src/app.rs");
     session.send(b"q");
     assert!(session.wait_exit().success());
 
-    let mut session = Session::start_with(&repo, &[], None, &state_home, &[]);
+    let mut session = Session::start_with(&repo, &[], None, &codiff_home, &[]);
     session.wait_for("▸ src/app.rs");
     session.send(b"q");
     assert!(session.wait_exit().success());
-    assert!(state_home.path().join("terminal/viewed.json").exists());
+    assert!(codiff_home.path().join("terminal/viewed.json").exists());
 }
 
 #[test]
@@ -541,7 +541,10 @@ fn an_agent_writes_the_walkthrough_while_the_diff_shows() {
     let mut session = start_generating(
         &repo,
         &claude,
-        Some(r#"{"settings": {"walkthroughPrompt": "Answer in Korean."}}"#),
+        // Codex's effort is no other agent's.
+        Some(
+            r#"{"settings": {"walkthroughPrompt": "Answer in Korean.", "openAIReasoningEffort": "high"}}"#,
+        ),
     );
     session.wait_for("Writing a walkthrough with claude sonnet: thinking");
     // The stand-in answers once the test has seen it thinking.
@@ -1059,14 +1062,14 @@ fn quitting_undoes_a_mark_github_refuses_meanwhile() {
     std::fs::write(gh.path().join("fail"), "").unwrap();
     let program = gh.path().join("gh");
     let env = [("CODIFF_GH_PATH", program.to_str().unwrap())];
-    let state_home = TempDir::new().unwrap();
-    let mut session = Session::start_with(&repo, &["#7"], None, &state_home, &env);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = Session::start_with(&repo, &["#7"], None, &codiff_home, &env);
     session.wait_for("▾ src/app.rs");
     session.send(b"v");
     session.wait_for("▸ src/app.rs");
     session.send(b"q");
     assert!(session.wait_exit().success());
-    let saved = std::fs::read_to_string(state_home.path().join("terminal/viewed.json")).unwrap();
+    let saved = std::fs::read_to_string(codiff_home.path().join("terminal/viewed.json")).unwrap();
     assert!(!saved.contains("file:src/app.rs"), "the refused mark isn't kept: {saved}");
 }
 
@@ -1092,13 +1095,13 @@ fn fake_program(name: &str, body: &str) -> (TempDir, String) {
 fn open_pull_request(
     repo: &Repo,
     gh: &TempDir,
-    state_home: &TempDir,
+    codiff_home: &TempDir,
     env: &[(&str, &str)],
 ) -> Session {
     let program = gh.path().join("gh");
     let mut env: Vec<(&str, &str)> = env.to_vec();
     env.push(("CODIFF_GH_PATH", program.to_str().unwrap()));
-    Session::start_with(repo, &["#7"], None, state_home, &env)
+    Session::start_with(repo, &["#7"], None, codiff_home, &env)
 }
 
 #[test]
@@ -1106,8 +1109,8 @@ fn a_review_goes_to_github_with_its_summary() {
     let repo = review();
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
     let gh = fake_gh();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
     session.send(b"S");
     session.wait_for("Submit a review");
@@ -1130,8 +1133,8 @@ fn quitting_prints_a_refused_comment_that_waits_for_the_text_being_written() {
     let gh = fake_gh();
     std::fs::write(gh.path().join("slow"), "").unwrap();
     std::fs::write(gh.path().join("fail"), "").unwrap();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
     session.send(b"jc");
     session.wait_for("Comment on src/app.rs:1");
@@ -1156,8 +1159,8 @@ fn quitting_sends_the_comments_on_their_way_first() {
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
     let gh = fake_gh();
     std::fs::write(gh.path().join("slow"), "").unwrap();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
     session.send(b"jc");
     session.wait_for("Comment on src/app.rs:1");
@@ -1179,8 +1182,8 @@ fn a_comment_github_refuses_for_a_pending_review_comes_back_to_be_written() {
     let gh = fake_gh();
     std::fs::write(gh.path().join("fail"), "").unwrap();
     std::fs::write(gh.path().join("pending"), "").unwrap();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
     session.send(b"jc");
     session.wait_for("Comment on src/app.rs:1");
@@ -1255,17 +1258,17 @@ fn a_comment_being_written_shows_when_the_terminal_fails() {
     let (said, pid) = (dir.path().join("said"), dir.path().join("pid"));
     // codiff draws through a pipe whose reader the test can stop, which fails the next
     // frame as a terminal gone away would.
-    let script = r#""$REXVIEW" '#7' 2>"$SAID" | sh -c 'echo $$ > "$PID"; exec cat'"#;
+    let script = r#""$CODIFF" '#7' 2>"$SAID" | sh -c 'echo $$ > "$PID"; exec cat'"#;
     let env = [
-        ("REXVIEW", env!("CARGO_BIN_EXE_codiff")),
+        ("CODIFF", env!("CARGO_BIN_EXE_codiff")),
         ("CODIFF_GH_PATH", gh_program.to_str().unwrap()),
         ("SAID", said.to_str().unwrap()),
         ("PID", pid.to_str().unwrap()),
     ];
-    let state_home = TempDir::new().unwrap();
+    let codiff_home = TempDir::new().unwrap();
     let shell = std::path::Path::new("/bin/sh");
     let mut session =
-        Session::start_program(shell, &repo, &["-c", script], None, &state_home, &env);
+        Session::start_program(shell, &repo, &["-c", script], None, &codiff_home, &env);
     session.wait_for("fn pr() {}");
     session.send(b"jc");
     session.wait_for("Comment on src/app.rs:1");
@@ -1287,8 +1290,8 @@ fn quitting_says_when_a_comment_on_its_way_fails() {
     let gh = fake_gh();
     std::fs::write(gh.path().join("slow"), "").unwrap();
     std::fs::write(gh.path().join("fail"), "").unwrap();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
     session.send(b"jc");
     session.wait_for("Comment on src/app.rs:1");
@@ -1330,8 +1333,8 @@ fn quitting_says_when_github_refused_one_of_several_viewed_marks() {
     // GitHub takes a second over each mark, and refuses the first.
     write("slow", "");
     write("fail", "");
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("▾ src/two.rs");
     session.send(b"v");
     let mutations = gh.path().join("mutations");
@@ -1360,8 +1363,8 @@ fn quitting_says_when_a_retried_comment_fails_again() {
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
     let gh = fake_gh();
     std::fs::write(gh.path().join("fail"), "").unwrap();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
     session.send(b"jc");
     session.wait_for("Comment on src/app.rs:1");
@@ -1385,8 +1388,8 @@ fn a_comment_being_written_outlives_the_refresh_a_sent_one_asks_for() {
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
     let gh = fake_gh();
     std::fs::write(gh.path().join("slow"), "").unwrap();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
     session.send(b"jc");
     session.wait_for("Comment on src/app.rs:1");
@@ -1511,8 +1514,8 @@ fn codiff_answers_keys_while_a_pull_request_refreshes() {
     let repo = review();
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
     let gh = fake_gh();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
     let stall = gh.path().join("stall");
     std::fs::write(&stall, "").unwrap();
@@ -1551,8 +1554,8 @@ fn a_mark_made_while_a_pull_request_refreshes_stays() {
         )
     };
     std::fs::write(gh.path().join("viewed.json"), viewed("")).unwrap();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("[ ] Viewed");
     // The refresh reads what GitHub has viewed, and then stalls.
     let stall = gh.path().join("stall");
@@ -1597,8 +1600,8 @@ fn a_refresh_asked_for_while_another_is_read_runs_without_a_key() {
     let repo = review();
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
     let gh = fake_gh();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
     let stall = gh.path().join("stall");
     std::fs::write(&stall, "").unwrap();
@@ -1659,9 +1662,9 @@ fn a_pull_request_whose_comments_cant_be_read_fails_at_once() {
     std::fs::write(gh.path().join("fail-comments"), "").unwrap();
     // Which threads are resolved is optional, and doesn't hold the failure up.
     std::fs::write(gh.path().join("stall-threads"), "").unwrap();
-    let state_home = TempDir::new().unwrap();
+    let codiff_home = TempDir::new().unwrap();
     let started = Instant::now();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     assert!(!session.wait_exit().success());
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     assert!(session.contents().contains("Not Found"), "{}", session.contents());
@@ -1791,8 +1794,8 @@ fn a_mark_is_refused_once_the_pull_request_has_new_changes() {
         r#"{"data":{"repository":{"pullRequest":{"headRefOid":"abc123","files":{"nodes":[],"pageInfo":{"endCursor":null,"hasNextPage":false}}}}}}"#,
     )
     .unwrap();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("[ ] Viewed");
     // The author pushes after the review was read.
     let pull = std::fs::read_to_string(gh.path().join("pull.json")).unwrap();
@@ -1857,6 +1860,47 @@ fn a_style_switched_with_s_stays_when_other_settings_change() {
     std::fs::write(session.config_file(), r#"{"settings": {"theme": "light"}}"#).unwrap();
     let screen = session.wait_for("Settings applied.");
     assert!(screen.lines().next().unwrap().contains("unified"), "{screen}");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
+fn the_settings_apply_as_they_change_but_not_as_the_app_saves_its_own() {
+    let repo = review();
+    let mut session = Session::start(&repo, &[], Some(r#"{"settings": {"theme": "dark"}}"#));
+    session.wait_for("fn top() {}");
+    let write = |text: &str| std::fs::write(session.config_file(), text).unwrap();
+    // The settings are checked every second, so two seconds let a change come in.
+    let settle = || std::thread::sleep(Duration::from_secs(2));
+
+    // The app saves what only it reads, and mid-write the file may be empty.
+    write(r#"{"settings": {"theme": "dark", "lastRepositoryPath": "/work"}}"#);
+    settle();
+    write("");
+    settle();
+    assert!(!session.contents().contains("Settings applied."), "{}", session.contents());
+
+    write(r#"{"settings": {"theme": "blue", "diffStyle": 1}, "terminal": {"keys": {"quit": 3}}}"#);
+    session.wait_for("Settings not applied:");
+    write(r#"{"settings": {"diffStyle": "unified"}, "terminal": {"keys": {"quit": "x"}}}"#);
+    let screen = session.wait_for("Settings applied.");
+    assert!(screen.lines().next().unwrap().contains("unified"), "{screen}");
+    session.send(b"x");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
+fn an_agent_the_terminal_does_not_run_yet_is_said_so() {
+    let repo = review();
+    let config = r#"{"settings": {"agentBackend": "opencode"}}"#;
+    let mut session = Session::start(&repo, &[], Some(config));
+    session.wait_for("The terminal doesn't run opencode yet");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+    // An agent picked on the command line is the one that runs.
+    let mut session = Session::start(&repo, &["--agent", "pi"], Some(config));
+    let screen = session.wait_for("fn top() {}");
+    assert!(!screen.contains("doesn't run opencode"), "{screen}");
     session.send(b"q");
     assert!(session.wait_exit().success());
 }
@@ -1951,8 +1995,8 @@ fn a_link_in_a_comment_opens_from_the_terminal() {
         r#"[[{"id":1,"user":{"login":"alice"},"body":"See [the repro](https://e.com/r).","path":"src/app.rs","line":2,"side":"RIGHT"}]]"#,
     )
     .unwrap();
-    let state_home = TempDir::new().unwrap();
-    let mut session = open_pull_request(&repo, &gh, &state_home, &[]);
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for_card("alice", "See the repro.");
     session.send(b"q");
     assert!(session.wait_exit().success());

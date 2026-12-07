@@ -389,17 +389,26 @@ const readConfig = (configDir) => {
   }
 };
 
+/** @type {unknown} */
+let lastTerminalSettings;
+
 /**
  * The terminal mode's own settings in the config file, which the app keeps as they are.
+ * A file that can't be read, such as one being edited by hand, gives the ones last read.
  * @returns {unknown}
  */
 const readTerminalSettings = () => {
+  if (!existsSync(getConfigPath())) {
+    return (lastTerminalSettings = undefined);
+  }
   try {
     const raw = parseJsonc(readFileSync(getConfigPath(), 'utf8'));
-    return typeof raw?.terminal === 'object' && raw.terminal !== null ? raw.terminal : undefined;
+    lastTerminalSettings =
+      typeof raw?.terminal === 'object' && raw.terminal !== null ? raw.terminal : undefined;
   } catch {
-    return undefined;
+    // Keep the ones last read.
   }
+  return lastTerminalSettings;
 };
 
 /**

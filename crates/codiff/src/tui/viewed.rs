@@ -1,6 +1,6 @@
 //! Viewed marks, kept per repository in `terminal/viewed.json` in Codiff's config
-//! directory, apart from the app's. A mark
-//! stores the file's fingerprint, so it lapses on its own once the file's diff changes.
+//! directory, apart from the app's. A mark stores the file's fingerprint, so it lapses on
+//! its own once the file's diff changes.
 //! Whole files are marked from the tree, and walkthrough cards mark their hunks; a file
 //! whose hunks are all marked counts as viewed, as in Codiff.
 

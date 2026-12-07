@@ -89,9 +89,15 @@ test('saving the settings keeps the terminal mode settings', () => {
   config.settings.codeFontSize = 19;
   writeConfig(config);
 
-  const saved = JSON.parse(readFileSync(join(configDirectory, 'codiff.jsonc'), 'utf8'));
+  const configPath = join(configDirectory, 'codiff.jsonc');
+  const saved = JSON.parse(readFileSync(configPath, 'utf8'));
   expect(saved.terminal).toEqual(terminal);
   expect(saved.settings.codeFontSize).toBe(19);
+
+  // A file broken while it is edited by hand keeps the terminal mode settings last read.
+  writeFileSync(configPath, '{ "terminal": ');
+  writeConfig(config);
+  expect(JSON.parse(readFileSync(configPath, 'utf8')).terminal).toEqual(terminal);
 });
 
 test('schema defaults match config defaults', () => {

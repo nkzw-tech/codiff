@@ -63,7 +63,8 @@ async fn run(cli: Cli) -> Result<()> {
             "No walkthrough, since codiff finds none of Codex, Claude Code, and pi.".to_owned()
         })
         .or_else(|| {
-            let agent = config.unsupported_agent.as_ref()?;
+            // An agent picked on the command line is the one that runs.
+            let agent = config.unsupported_agent.as_ref().filter(|_| cli.agent.is_none())?;
             Some(format!("The terminal doesn't run {agent} yet, so another agent writes."))
         });
     let (state, source) = if walkthrough {

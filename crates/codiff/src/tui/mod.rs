@@ -123,7 +123,6 @@ pub async fn run(
                 watcher,
                 source,
                 options: Options { show_whitespace: config.show_whitespace },
-                diff_style: config.diff_style,
                 narrative,
                 generation: None,
                 settings,
@@ -137,6 +136,7 @@ pub async fn run(
                 settings_watcher: config_path.clone().map(FileWatcher::start),
                 config_path,
                 agent,
+                config,
             };
             session.narrate(&mut app, None, true).await;
             event_loop(&mut terminal, app, session).await
@@ -159,8 +159,9 @@ struct Session {
     linked: Vec<view::ShownLink>,
     source: Option<Source>,
     options: Options,
-    /// The `diff_style` setting as last applied, so `s` holds until the setting changes.
-    diff_style: DiffStyle,
+    /// The settings as last applied, so `s` holds until the diff style setting changes,
+    /// and a save of the app's own settings changes nothing here.
+    config: Config,
     narrative: Narrative,
     generation: Option<Generation>,
     watcher: Option<Watcher>,
@@ -213,6 +214,11 @@ impl Session {
         let Some(config_path) = &self.config_path else {
             return;
         };
+        // The app writes the file in place, so a look in the middle of a write may find it
+        // empty, and the next look, a second later, finds it whole.
+        if std::fs::read(config_path).is_ok_and(|text| text.trim_ascii().is_empty()) {
+            return;
+        }
         let read = crate::config::load(config_path).and_then(|config| {
             let keymap = keys::Keymap::new(&config.keys)?;
             let settings = config.agent_settings(self.agent, crate::agent::available);
@@ -225,23 +231,25 @@ impl Session {
                 return;
             }
         };
+        if config == self.config {
+            return;
+        }
         app.keymap = keymap;
-        app.comments_prefix = config.review_comments_prefix;
+        app.comments_prefix = config.review_comments_prefix.clone();
         app.agent = settings.label();
         if let Narrative::Agent(generator) = &mut self.narrative {
             generator.settings = settings.clone();
-            generator.custom_prompt = config.walkthrough_prompt;
+            generator.custom_prompt = config.walkthrough_prompt.clone();
         }
         self.settings = settings;
-        if config.diff_style != self.diff_style {
-            self.diff_style = config.diff_style;
+        if config.diff_style != self.config.diff_style {
             app.set_style(config.diff_style);
         }
         if config.show_whitespace != self.options.show_whitespace {
             self.options.show_whitespace = config.show_whitespace;
             app.refresh = true;
         }
-        // shortcut: "auto" keeps the colors in use, since asking the terminal for its
+        // shortcut: "system" keeps the colors in use, since asking the terminal for its
         // background would read its answer as keys; ask before raw mode if that bites.
         if let Some(mode) = config.theme.mode() {
             app.set_mode(mode);
@@ -250,6 +258,7 @@ impl Session {
             Some(left_off) => format!("Settings applied. {left_off}"),
             None => "Settings applied.".to_owned(),
         });
+        self.config = config;
     }
 
     /// Pastes the comments in the background, as Rex takes a moment.

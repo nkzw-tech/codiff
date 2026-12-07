@@ -49,8 +49,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Installs the toolchain and components rust-toolchain.toml names.
-      - run: rustup toolchain install
+      - run: |
+          rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      # Formatting and lints are the same on each system.
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+      - run: |
+          cargo test --locked
