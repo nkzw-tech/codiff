@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import process from 'node:process';
 import reviewSource from '../electron/review-source.cjs';
+import { waitForWalkthroughResult } from './walkthrough-result.js';
 
 const codiffRoot = resolve(import.meta.dirname, '..');
 const getCodiffCommand = () => {
@@ -60,23 +62,32 @@ const getRexCommand = () => {
 const shellQuote = (word) =>
   /^[\w\-./:=@%+,#]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 
-const openInRex = (args, cwd) => {
+const openInRex = async (args, cwd) => {
   if (!process.env.REX_BLOCK) {
     return false;
   }
-  const result = spawnSync(
-    getRexCommand(),
-    [
-      'do',
-      'codiff_open',
-      '--timeout',
-      '10s',
-      `target=${args.map(shellQuote).join(' ')}`,
-      `cwd=${cwd}`,
-    ],
-    { stdio: 'ignore' },
-  );
-  return result.status === 0;
+  const directory = mkdtempSync(join(tmpdir(), 'codiff-rex-result-'));
+  const resultPath = join(directory, 'result.txt');
+  try {
+    const result = spawnSync(
+      getRexCommand(),
+      [
+        'do',
+        'codiff_open',
+        '--timeout',
+        '10s',
+        `target=${['--walkthrough-result-file', resultPath, ...args].map(shellQuote).join(' ')}`,
+        `cwd=${cwd}`,
+      ],
+      { stdio: 'ignore' },
+    );
+    if (result.status !== 0) return false;
+    const reply = await waitForWalkthroughResult(resultPath);
+    if (reply.status === 'unavailable') throw new Error(reply.reason);
+    return true;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 };
 
 export const openCodiff = async ({
@@ -220,7 +231,7 @@ export const openCodiff = async ({
       /^(mr|merge-request)$/i.test(arg) ||
       reviewSource.parseReviewUrl(arg)?.provider === 'gitlab',
   );
-  if (terminalCanReview && openInRex(reviewArgs, sessionCwd)) {
+  if (terminalCanReview && (await openInRex(reviewArgs, sessionCwd))) {
     process.stdout.write('Opened the walkthrough in Rex.\n');
     process.exit(0);
   }

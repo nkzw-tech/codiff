@@ -16,10 +16,10 @@ export const waitForWalkthroughResult = async (
   const startedAt = Date.now();
   let childError = null;
   let childExit = null;
-  child.once('error', (error) => {
+  child?.once('error', (error) => {
     childError = error;
   });
-  child.once('exit', (code, signal) => {
+  child?.once('exit', (code, signal) => {
     childExit = { code, signal };
   });
 

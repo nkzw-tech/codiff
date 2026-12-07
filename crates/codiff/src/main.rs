@@ -31,7 +31,28 @@ fn main() -> ExitCode {
 }
 
 #[tokio::main]
-async fn run(cli: Cli) -> Result<()> {
+async fn run(mut cli: Cli) -> Result<()> {
+    let mut result_file = cli.walkthrough_result_file.take();
+    let result = run_review(cli, &mut result_file).await;
+    if let (Err(error), Some(path)) = (&result, result_file) {
+        report_walkthrough(
+            &path,
+            &format!("unavailable\n{}", tui::text::printable(&format!("{error:#}"))),
+        )?;
+    }
+    result
+}
+
+fn report_walkthrough(path: &std::path::Path, message: &str) -> Result<()> {
+    use std::io::Write;
+    let mut file =
+        tempfile::NamedTempFile::new_in(path.parent().context("Missing result directory")?)?;
+    file.write_all(message.as_bytes())?;
+    file.persist(path)?;
+    Ok(())
+}
+
+async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> Result<()> {
     if cli.walkthrough_guide {
         println!(
             "{}\n\n```json\n{}\n```",
@@ -57,6 +78,7 @@ async fn run(cli: Cli) -> Result<()> {
     // leaves the review here.
     let cwd = std::env::current_dir()?;
     if rex::own_block().is_some()
+        && result_file.is_none()
         && !cli.here
         && !cli.check
         && cli.from_block.is_none()
@@ -131,7 +153,7 @@ async fn run(cli: Cli) -> Result<()> {
         notice,
         handoff: cli.handoff,
     };
-    tui::run(review, setup, keymap, narrative, viewed, watcher).await
+    tui::run(review, setup, keymap, narrative, viewed, watcher, result_file).await
 }
 
 /// Names the review source for the top bar.

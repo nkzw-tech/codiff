@@ -53,6 +53,10 @@ pub struct Cli {
     #[arg(long, value_name = "PATH")]
     pub walkthrough_file: Option<PathBuf>,
 
+    /// Acknowledge the skill handoff once this pane has checked the walkthrough.
+    #[arg(long, hide = true, requires = "walkthrough_file", conflicts_with = "check")]
+    pub walkthrough_result_file: Option<PathBuf>,
+
     /// Check that the walkthrough file fits the diff, and exit.
     #[arg(long, requires = "walkthrough_file")]
     pub check: bool,

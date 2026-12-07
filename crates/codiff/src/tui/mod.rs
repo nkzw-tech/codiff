@@ -98,6 +98,7 @@ pub async fn run(
     narrative: Narrative,
     viewed: viewed::Viewed,
     watcher: Option<Watcher>,
+    result_file: &mut Option<PathBuf>,
 ) -> Result<()> {
     let Setup { config, config_path, agent, mut settings, notice, handoff } = setup;
     let Review { state, source, label, from_block } = review;
@@ -162,7 +163,7 @@ pub async fn run(
                 config,
             };
             session.narrate(&mut app, None, true).await;
-            event_loop(&mut terminal, app, session).await
+            event_loop(&mut terminal, app, session, result_file).await
         }
         Err(error) => (Err(error.into()), Vec::new(), None),
     };
@@ -640,9 +641,10 @@ async fn event_loop(
     terminal: &mut DefaultTerminal,
     mut app: App,
     mut session: Session,
+    result_file: &mut Option<PathBuf>,
 ) -> (Result<()>, Vec<String>, Option<String>) {
     // What is on its way to GitHub is settled even when the review stops on an error.
-    let reviewed = review(terminal, &mut app, &mut session).await;
+    let reviewed = review(terminal, &mut app, &mut session, result_file).await;
     // A mark GitHub refuses after the reviewer quit is still undone, so it isn't saved.
     let mut failed = session.settle_viewed(&mut app).await;
     // Finish queued GitHub requests in order and report any rejected comments.
@@ -680,6 +682,7 @@ async fn review(
     terminal: &mut DefaultTerminal,
     app: &mut App,
     session: &mut Session,
+    result_file: &mut Option<PathBuf>,
 ) -> Result<()> {
     let mut keys = EventStream::new();
     while !app.quit {
@@ -799,6 +802,13 @@ async fn review(
         session.linked = std::mem::take(&mut app.links);
         execute!(stdout(), EndSynchronizedUpdate)?;
         drawn?;
+        if let Some(path) = result_file.as_ref() {
+            if let Some(app::Status::Failed(reason)) = &app.status {
+                anyhow::bail!("{reason}");
+            }
+            crate::report_walkthrough(path, "ready\n")?;
+            result_file.take();
+        }
         let startable = !app.to_ask.is_empty()
             || refreshable
             || (session.delivering.is_none() && app.to_send.is_some())

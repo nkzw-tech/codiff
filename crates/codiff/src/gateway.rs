@@ -28,6 +28,7 @@ const TERMINAL_OPTIONS: &[&str] = &[
     "remove-rex",
     "setup-rex",
     "targets",
+    "walkthrough-result-file",
 ];
 /// The app looks for an installed agent only for a settings file it creates, or for one
 /// with this marker beside it.
@@ -273,6 +274,7 @@ pub fn run(args: Vec<OsString>) -> Result<ExitCode> {
     }
     let cli = Cli::parse_from(args.into_iter().take(1).chain(request.args));
     if request.explicit == Some(Interface::Terminal)
+        && cli.walkthrough_result_file.is_none()
         && cli.setup_rex.is_none()
         && !cli.remove_rex
         && !request.prints

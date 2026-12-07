@@ -46,7 +46,14 @@ fn cli_rejects_walkthrough_files_that_do_not_apply() {
         json!({ "title": "T", "chapters": [{ "id": "c", "stops": [{ "hunkIds": [hunk_id], "prose": "p" }] }] }).to_string()
     };
     std::fs::write(&file, document("bogus:staged:h9")).unwrap();
-    let (ok, _, stderr) = codiff(&repo, &["--walkthrough-file", path]);
+    let result = outside.path().join("result.txt");
+    let (ok, _, stderr) = codiff(
+        &repo,
+        &["--walkthrough-file", path, "--walkthrough-result-file", result.to_str().unwrap()],
+    );
+    let response = std::fs::read_to_string(result).unwrap();
+    assert!(response.starts_with("unavailable\n"));
+    assert!(response.contains("Unresolved hunk ids: bogus:staged:h9"));
     assert!(!ok);
     assert!(stderr.starts_with(
         "codiff: Walkthrough file could not be applied to this diff: Unresolved hunk ids: bogus:staged:h9. This diff's hunk ids: a.txt:unstaged:h1,"

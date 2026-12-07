@@ -1641,7 +1641,14 @@ test('skill launchers open the walkthrough in Rex when Codiff is set up there', 
   const rex = join(logger.directory, 'rex');
   await writeFile(
     rex,
-    `#!/bin/sh\nprintf "%s\\n" "$@" > '${rexArgs}'\nexit \${FAKE_REX_STATUS:-0}\n`,
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.writeFileSync(${JSON.stringify(rexArgs)}, args.join('\\n'));
+if (process.env.FAKE_REX_STATUS) process.exit(Number(process.env.FAKE_REX_STATUS));
+const match = args[4].match(/^target=--walkthrough-result-file (?:'([^']+)'|([^ ]+)) /);
+fs.writeFileSync(match[1] || match[2], process.env.FAKE_REX_REPLY || 'ready\\n');
+`,
   );
   await chmod(rex, 0o755);
   const open = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
@@ -1669,7 +1676,7 @@ test('skill launchers open the walkthrough in Rex when Codiff is set up there', 
   // Rex's action reads the target with a shell's rules.
   const target = rexCall[4].slice('target='.length);
   const { stdout: words } = await execFileAsync('/bin/sh', ['-c', `printf "%s\\n" ${target}`]);
-  expect(words.trimEnd().split('\n')).toEqual([
+  expect(words.trimEnd().split('\n').slice(2)).toEqual([
     '--agent',
     'claude',
     '--walkthrough-file',
@@ -1678,6 +1685,10 @@ test('skill launchers open the walkthrough in Rex when Codiff is set up there', 
     cwd,
   ]);
   await expect(logger.readArgs()).rejects.toThrow();
+
+  await expect(
+    open(['HEAD'], { FAKE_REX_REPLY: 'unavailable\nUnknown hunk ID fixture' }),
+  ).rejects.toThrow('Unknown hunk ID fixture');
 
   // Rex names the directory of its own `rex`.
   await unlink(rexArgs);
