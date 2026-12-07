@@ -1,6 +1,7 @@
 // @ts-check
 
 const { createHash } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 const { existsSync, mkdirSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
@@ -185,6 +186,13 @@ const writeSharedWalkthrough = (key, walkthrough) => {
 
 /** @param {{root:string, branch?:string | null, source:import('../core/types.ts').ReviewSource}} state */
 const draftScope = ({ root, branch, source }) => {
+  const checkout = () =>
+    branch ||
+    'detached:' +
+      (spawnSync('git', ['rev-parse', '--verify', 'HEAD'], {
+        cwd: root,
+        encoding: 'utf8',
+      }).stdout?.trim() || '');
   switch (source.type) {
     case 'pull-request':
       return source.provider === 'gitlab'
@@ -202,9 +210,9 @@ const draftScope = ({ root, branch, source }) => {
         String(source.symmetric),
       ]);
     case 'working-tree':
-      return digest(['draft-v1', root, source.type, branch || '']);
+      return digest(['draft-v1', root, source.type, checkout()]);
     case 'branch-working-tree':
-      return digest(['draft-v1', root, source.type, branch || '', source.ref]);
+      return digest(['draft-v1', root, source.type, checkout(), source.ref]);
   }
 };
 
@@ -249,7 +257,7 @@ const changeDraft = (scope, id, previousBody, draft) => {
 
 // Reserve the displayed versions as one transaction before contacting GitHub.
 // A killed client releases its reservation automatically after the request window.
-/** @template T @param {string | undefined} scope @param {ReadonlyArray<Pick<SavedDraft,'id' | 'body'>> | undefined} drafts @param {()=>Promise<T>} publish */
+/** @template T @param {string | undefined} scope @param {ReadonlyArray<Pick<SavedDraft,'id' | 'body'>> | undefined} drafts @param {()=>T} publish */
 const publishDrafts = async (scope, drafts, publish) => {
   if (!scope || !drafts?.length) return publish();
   const db = open();

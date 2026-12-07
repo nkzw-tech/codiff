@@ -1176,6 +1176,52 @@ fn open_pull_request(
 }
 
 #[test]
+fn local_drafts_follow_the_checkout_and_preserve_desktop_range_anchors() {
+    let repo = review();
+    let home = TempDir::new().unwrap();
+    let mut session = Session::start_with(&repo, &[], None, &home, &[]);
+    session.wait_for("fn top() {}");
+    session.send(b"jcCheck this locally\r");
+    session.wait_for_draft("Check this locally");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+    let desktop = |check: &str| {
+        let code = format!(
+            r#"
+        const assert = require('node:assert/strict');
+        const {{readRepositoryState}} = require('./electron/git-state.cjs');
+        const {{draftScope,readDrafts,changeDraft}} = require('./electron/review-state.cjs');
+        (async () => {{
+          const state = await readRepositoryState(process.argv[1]); const scope = draftScope(state);
+          const drafts = readDrafts(scope); {check}
+        }})().catch(e=>{{ console.error(e); process.exitCode=1; }});
+        "#
+        );
+        let output = std::process::Command::new("node")
+            .args(["-e", &code])
+            .arg(repo.path())
+            .env("CODIFF_CONFIG_DIR", home.path())
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    desktop(
+        r#"assert.equal(drafts.length,1); const [d] = drafts; assert.equal(d.body,'Check this locally');
+      assert.ok(state.files.some(f=>f.sections.some(s=>s.id===d.sectionId)));
+      changeDraft(scope,d.id,d.body,{...d,body:'Range from desktop',startLineNumber:1});"#,
+    );
+    let mut session = Session::start_with(&repo, &[], None, &home, &[]);
+    session.wait_for_draft("Range from desktop");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+    let output = session.output_after_exit();
+    assert!(String::from_utf8_lossy(&output).contains("lines 1-"));
+    repo.git(&["checkout", "-q", "-b", "independent"]);
+    desktop("assert.deepEqual(drafts,[])");
+}
+
+#[test]
 fn a_half_written_draft_crosses_clients_and_is_cleared_after_publication() {
     let repo = review();
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);

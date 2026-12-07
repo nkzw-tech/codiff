@@ -1874,13 +1874,17 @@ ipcMain.handle('codiff:getRepositoryState', async (event, source) => {
   if (windowRepositoryRequests.get(event.sender.id) === request)
     windowDraftScopes.set(event.sender.id, scope);
   const reviewed = withReviewProgress(state);
-  return scope
-    ? {
-        ...reviewed,
-        draftScope: scope,
-        savedDrafts: readDrafts(scope).filter((draft) => 'filePath' in draft),
-      }
-    : reviewed;
+  if (!scope) return reviewed;
+  try {
+    return {
+      ...reviewed,
+      draftScope: scope,
+      savedDrafts: readDrafts(scope).filter((draft) => 'filePath' in draft),
+    };
+  } catch (error) {
+    console.warn('Could not read saved review drafts', error);
+    return { ...reviewed, draftScope: scope };
+  }
 });
 
 ipcMain.on('codiff:readReviewDrafts', (event, scope) => {

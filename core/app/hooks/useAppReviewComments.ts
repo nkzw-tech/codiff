@@ -88,8 +88,8 @@ export function useAppReviewComments({
       let saved;
       try {
         saved = window.codiff.readReviewDrafts(scope);
-      } catch (error) {
-        window.alert(String(error));
+      } catch {
+        // Keep the current review usable if its background refresh fails.
         return;
       }
       if (!saved) {

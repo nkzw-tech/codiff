@@ -99,13 +99,18 @@ pub(super) fn scope(state: &ReviewState, source: Option<&Source>) -> String {
     }
     let root = state.root.to_string_lossy();
     let branch = || {
-        std::process::Command::new("git")
-            .args(["symbolic-ref", "--short", "HEAD"])
-            .current_dir(&state.root)
-            .output()
-            .ok()
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim_end().to_owned())
-            .unwrap_or_default()
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&state.root)
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .map(|output| String::from_utf8_lossy(&output.stdout).trim_end().to_owned())
+        };
+        git(&["symbolic-ref", "--short", "HEAD"]).unwrap_or_else(|| {
+            format!("detached:{}", git(&["rev-parse", "--verify", "HEAD"]).unwrap_or_default())
+        })
     };
     match source {
         Some(Source::Commit(reference)) => {
@@ -204,7 +209,15 @@ impl Store {
     }
 
     pub fn refresh(&mut self, app: &mut App, source: Option<&Source>) -> Result<()> {
-        self.scope = scope(&app.state, source);
+        let next = scope(&app.state, source);
+        if self.scope != next {
+            self.scope = next;
+            self.saved.clear();
+            app.drafts.drafts.clear();
+            app.summaries.clear();
+            app.refused.clear();
+            app.rebuild_keeping_lines();
+        }
         self.restore(app)
     }
 
