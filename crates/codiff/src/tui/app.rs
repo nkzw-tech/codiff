@@ -591,6 +591,7 @@ impl App {
         self.mode = mode;
         // Only the colors change, so the rows, the place, and the search stay as they are.
         self.palette = Palette::new(mode);
+        self.colors.fill(SideColors::default());
         self.start_coloring(vec![true; self.state.files.len()]);
     }
 

@@ -236,7 +236,11 @@ of rendered previews.
 Choose `View > Diff > Font Size`, use the code font size commands in the command bar, or use
 <kbd>Cmd/Ctrl</kbd>+<kbd>+</kbd>, <kbd>Cmd/Ctrl</kbd>+<kbd>-</kbd>, and
 <kbd>Cmd/Ctrl</kbd>+<kbd>0</kbd> to change only diff and code rendering font size.
-Set `settings.codeTheme` to a Zed theme file such as `"themes/my-theme.json"` for all appearances,
+Desktop and terminal code views use **Licht** in light mode and **Dunkel** in dark mode by default.
+The terminal bundles the bat and delta TextMate versions and follows `settings.theme`, using the
+terminal background in system mode.
+
+On desktop, set `settings.codeTheme` to a Zed theme file such as `"themes/my-theme.json"` for all appearances,
 or to `{ "light": "themes/day.json", "dark": "themes/night.json" }`. Omitted modes use Codiff’s
 bundled [Licht](core/themes/licht.json) and [Dunkel](core/themes/dunkel.json). Paths and installed
 npm package entries (e.g. `"my-theme/themes/day.json"`) resolve from the config directory. In a

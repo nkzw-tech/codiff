@@ -503,7 +503,7 @@ fn changed_lines_get_syntax_colors_and_marked_words() {
     let mut terminal = Terminal::new(TestBackend::new(90, 8)).unwrap();
     terminal.draw(|frame| view::draw(frame, &mut app)).unwrap();
     let (x, y) = locate(terminal.backend().buffer(), "+let");
-    assert_eq!(terminal.backend().buffer()[(x + 1, y)].fg, ratatui::style::Color::Reset);
+    assert_eq!(Some(terminal.backend().buffer()[(x + 1, y)].fg), app.palette.code.fg);
     // The colors come from a thread after the review shows.
     wait_for_colors(&mut app, |app| app.colors.iter().any(|line| !line.colors.is_empty()));
     terminal.draw(|frame| view::draw(frame, &mut app)).unwrap();
@@ -552,7 +552,9 @@ fn a_theme_switch_colors_the_code_again() {
     wait_for_colors(&mut app, |app| app.colors.iter().all(|line| !line.colors.is_empty()));
     let dark = app.colors.clone();
     app.set_mode(Mode::Light);
-    wait_for_colors(&mut app, |app| app.colors != dark);
+    assert!(app.colors.iter().all(|line| line.colors.is_empty()));
+    wait_for_colors(&mut app, |app| app.colors.iter().all(|line| !line.colors.is_empty()));
+    assert_ne!(app.colors, dark);
 }
 
 #[test]
@@ -2147,7 +2149,7 @@ fn an_answers_markdown_shows_without_its_marks() {
     let find = |needle: &str| locate(buffer, needle);
     let (x, y) = find("Use run() and care.");
     let at = |offset: u16| &buffer[(x + offset, y)];
-    assert_eq!(at(0).fg, ratatui::style::Color::Reset, "the answer's own color");
+    assert_eq!(Some(at(0).fg), app.palette.code.fg, "the answer's own color");
     assert_eq!(at(4).fg, ratatui::style::Color::Cyan, "code");
     assert!(at(14).modifier.contains(ratatui::style::Modifier::BOLD), "bold");
     let (x, y) = find("  let x = `y`;");
@@ -2760,7 +2762,7 @@ fn a_match_in_a_walkthroughs_prose_is_set_apart_beside_its_code_span() {
     for offset in 0..4 {
         assert_eq!(buffer[(x + offset, y as u16)].bg, ratatui::style::Color::Yellow, "{screen}");
     }
-    assert_eq!(buffer[(x + 4, y as u16)].bg, ratatui::style::Color::Reset);
+    assert_eq!(Some(buffer[(x + 4, y as u16)].bg), app.palette.code.bg);
 }
 
 #[test]

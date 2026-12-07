@@ -37,8 +37,6 @@ const CHECKBOX_GAP: &str = "  ";
 pub fn on_checkbox(from_right: u16) -> bool {
     (1..=CHECKBOX_CELLS).contains(&from_right)
 }
-const ADDED: Color = Color::Green;
-const DELETED: Color = Color::Red;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     // A terminal with no room, such as a pane squeezed shut, gets nothing until it has some.
@@ -354,9 +352,9 @@ fn draw_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
                 Entry::File { index, name, depth } => {
                     let file = &app.state.files[*index];
                     let viewed = app.marks.files[*index];
-                    let status = if viewed { "✓".dim() } else { status_letter(file.status) };
+                    let status = if viewed { '✓' } else { status_letter(file.status) };
                     let label = format!("{}{status} {name}", "  ".repeat(*depth));
-                    let line = with_counts(&label, app.counts[*index], width);
+                    let line = with_counts(&label, app.counts[*index], width, &app.palette);
                     highlight(if viewed { line.dim() } else { line }, *index == app.selected)
                 }
             })
@@ -374,7 +372,7 @@ fn draw_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
                     highlight(Line::from(fit(&label, width)), *item == app.selected)
                 }
                 Outline::File { name, count, .. } => {
-                    with_counts(&format!("    {name}"), *count, width).dim()
+                    with_counts(&format!("    {name}"), *count, width, &app.palette).dim()
                 }
                 Outline::Support { item } => {
                     let label =
@@ -390,13 +388,14 @@ fn draw_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut summary = vec![Line::from("")];
     for (name, count) in names.iter().zip(app.totals) {
         let mut line = Line::from(format!("{name:<6}")).dim();
-        line.spans.extend(counts(count).spans);
+        line.spans.extend(counts(count, &app.palette).spans);
         summary.push(line);
     }
     frame.render_widget(Paragraph::new(summary), totals);
 }
 
 fn draw_diff(frame: &mut Frame, app: &App, area: Rect) {
+    frame.buffer_mut().set_style(area, app.palette.code);
     if app.state.files.is_empty() && app.rows.rows.is_empty() {
         frame.render_widget(Paragraph::new("  No changes to review.").dim(), area);
         return;
@@ -583,7 +582,7 @@ fn stop_title(app: &App, index: usize, width: usize) -> Line<'static> {
     };
     let title = stop.group.title.clone().unwrap_or_else(|| stop.group.id.clone());
     let badge = match stop.importance {
-        Importance::Critical => Some(Span::raw("CRITICAL").fg(DELETED).bold()),
+        Importance::Critical => Some(Span::raw("CRITICAL").fg(app.palette.deleted_sign).bold()),
         Importance::Context => Some(Span::raw("CONTEXT").dim()),
         Importance::Normal => None,
     };
@@ -661,7 +660,7 @@ fn header(
     let arrow = if folded { "▸" } else { "▾" };
     let checkbox = if viewed { "[✓] Viewed" } else { "[ ] Viewed" };
     let room = width.saturating_sub(CHECKBOX_GAP.len() + usize::from(CHECKBOX_CELLS));
-    let mut line = with_counts(&format!("{arrow} {title}"), count, room);
+    let mut line = with_counts(&format!("{arrow} {title}"), count, room, palette);
     if !viewed {
         line.spans[0].style = line.spans[0].style.add_modifier(Modifier::BOLD);
     }
@@ -679,8 +678,8 @@ fn header(
 }
 
 /// `label` cut to leave room for line counts at the right edge.
-fn with_counts(label: &str, count: LineCount, width: usize) -> Line<'static> {
-    let count = counts(count);
+fn with_counts(label: &str, count: LineCount, width: usize, palette: &Palette) -> Line<'static> {
+    let count = counts(count, palette);
     let room = width.saturating_sub(count.width() + 1);
     let mut line = Line::from(vec![Span::raw(fit(label, room)), Span::raw(" ")]);
     line.spans.extend(count.spans);
@@ -709,7 +708,7 @@ fn draw_stepper(frame: &mut Frame, app: &App, area: Rect) {
             *current_at = spans.iter().map(Span::width).sum();
             spans.push(Span::raw(format!(" {} ", item + 1)).reversed().bold());
         } else if app.visited.get(item) == Some(&true) {
-            spans.push(Span::raw(" ✓ ").fg(ADDED));
+            spans.push(Span::raw(" ✓ ").fg(app.palette.added_sign));
         } else {
             spans.push(Span::raw(format!(" {} ", item + 1)).dim());
         }
@@ -829,10 +828,10 @@ fn code_spans(
             changed_at += 1;
         }
         let mut style = base;
-        if let Some((range, color)) = colors.get(color_at)
+        if let Some((range, token)) = colors.get(color_at)
             && range.contains(&at)
         {
-            style = style.fg(*color);
+            style = style.patch(*token);
         }
         // A match or a change inside joined characters sets all of them apart.
         let ends = at + grapheme.len();
@@ -955,22 +954,22 @@ fn split_side(
     spans
 }
 
-fn counts(count: LineCount) -> Line<'static> {
+fn counts(count: LineCount, palette: &Palette) -> Line<'static> {
     Line::from(vec![
-        Span::raw(format!("+{}", count.added)).fg(ADDED),
+        Span::raw(format!("+{}", count.added)).fg(palette.added_sign),
         Span::raw(" "),
-        Span::raw(format!("-{}", count.deleted)).fg(DELETED),
+        Span::raw(format!("-{}", count.deleted)).fg(palette.deleted_sign),
     ])
 }
 
-fn status_letter(status: FileStatus) -> Span<'static> {
+fn status_letter(status: FileStatus) -> char {
     match status {
-        FileStatus::Added => "A".fg(ADDED),
-        FileStatus::Untracked => "U".fg(ADDED),
-        FileStatus::Deleted => "D".fg(DELETED),
-        FileStatus::Renamed => "R".fg(Color::Yellow),
-        FileStatus::Conflicted => "!".fg(Color::Magenta),
-        FileStatus::Modified => "M".fg(Color::Yellow),
+        FileStatus::Added => 'A',
+        FileStatus::Untracked => 'U',
+        FileStatus::Deleted => 'D',
+        FileStatus::Renamed => 'R',
+        FileStatus::Conflicted => '!',
+        FileStatus::Modified => 'M',
     }
 }
 
@@ -1179,8 +1178,9 @@ mod tests {
     fn long_lines_cost_only_what_fits() {
         // A minified line: one color range per two characters.
         let line = code_line(LineKind::Added, &"a;".repeat(10_000));
-        let colors: LineColors =
-            (0..10_000).map(|token| (token * 2..token * 2 + 2, Color::Red)).collect();
+        let colors: LineColors = (0..10_000)
+            .map(|token| (token * 2..token * 2 + 2, Style::new().fg(Color::Red)))
+            .collect();
         let palette = Palette::new(Mode::Dark);
         let started = Instant::now();
         for _ in 0..20 {

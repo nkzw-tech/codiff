@@ -295,7 +295,7 @@ fn review() -> Repo {
 
 /// The screen without its top bar, which shows the temporary repository path.
 fn below_top_bar(contents: &str) -> String {
-    contents.lines().skip(1).collect::<Vec<_>>().join("\n")
+    contents.lines().skip(1).map(str::trim_end).collect::<Vec<_>>().join("\n")
 }
 
 #[test]

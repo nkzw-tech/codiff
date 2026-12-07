@@ -1,19 +1,34 @@
 //! Syntax colors, word-level change marks, and the diff palette for dark and light
 //! terminals.
 
+use std::io::Cursor;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier, Style};
 use similar::{ChangeTag, TextDiff};
 use syntect::easy::HighlightLines;
-use syntect::highlighting::Theme;
+use syntect::highlighting::{self, FontStyle, Theme, ThemeSet};
 use syntect::parsing::{SyntaxReference, SyntaxSet};
-use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
 
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
-static THEMES: LazyLock<EmbeddedLazyThemeSet> = LazyLock::new(two_face::theme::extra);
+static LICHT: LazyLock<Theme> = LazyLock::new(|| {
+    ThemeSet::load_from_reader(&mut Cursor::new(include_bytes!(
+        "../../../../core/themes/Licht.tmTheme"
+    )))
+    .expect("bundled Licht theme")
+});
+static DUNKEL: LazyLock<Theme> = LazyLock::new(|| {
+    ThemeSet::load_from_reader(&mut Cursor::new(include_bytes!(
+        "../../../../core/themes/Dunkel.tmTheme"
+    )))
+    .expect("bundled Dunkel theme")
+});
+
+fn terminal_color(color: highlighting::Color) -> Color {
+    Color::Rgb(color.r, color.g, color.b)
+}
 
 /// Below this similarity two paired lines count as rewritten, and marking their
 /// changed words would only add noise.
@@ -26,6 +41,13 @@ pub enum Mode {
 }
 
 impl Mode {
+    fn theme(self) -> &'static Theme {
+        match self {
+            Self::Light => &LICHT,
+            Self::Dark => &DUNKEL,
+        }
+    }
+
     /// Asks the terminal for its colors, and assumes dark when it doesn't answer.
     pub fn detect() -> Self {
         match terminal_colorsaurus::theme_mode(terminal_colorsaurus::QueryOptions::default()) {
@@ -38,6 +60,7 @@ impl Mode {
 /// Colors of changed lines, tuned for the terminal background.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
+    pub code: Style,
     pub added_sign: Color,
     pub deleted_sign: Color,
     pub added_line: Color,
@@ -50,32 +73,41 @@ pub struct Palette {
 
 impl Palette {
     pub fn new(mode: Mode) -> Self {
-        let rgb = |value: u32| Color::Rgb((value >> 16) as u8, (value >> 8) as u8, value as u8);
+        let settings = &mode.theme().settings;
+        let code = Style::new()
+            .fg(terminal_color(settings.foreground.expect("bundled theme foreground")))
+            .bg(terminal_color(settings.background.expect("bundled theme background")));
+        // The desktop's diff signs use --diff-addition/deletion (App.css).
+        // Pierre mixes its diff colors into the code background in Lab (12% light,
+        // 20% dark), then overlays changed words (15% light, 20% dark).
+        let rgb = Color::from_u32;
         match mode {
             Mode::Dark => Self {
-                added_sign: rgb(0x3fb950),
-                deleted_sign: rgb(0xf85149),
-                added_line: rgb(0x12261e),
-                deleted_line: rgb(0x2d1214),
-                added_word: rgb(0x1e5a37),
-                deleted_word: rgb(0x6e1e24),
+                code,
+                added_sign: rgb(0x6fd094),
+                deleted_sign: rgb(0xee7e7e),
+                added_line: rgb(0x243425),
+                deleted_line: rgb(0x3e2522),
+                added_word: rgb(0x305234),
+                deleted_word: rgb(0x65322f),
                 header: rgb(0x2a2a2a),
             },
             Mode::Light => Self {
-                added_sign: rgb(0x1a7f37),
-                deleted_sign: rgb(0xcf222e),
-                added_line: rgb(0xe6ffec),
-                deleted_line: rgb(0xffebe9),
-                added_word: rgb(0xabf2bc),
-                deleted_word: rgb(0xffc1c0),
+                code,
+                added_sign: rgb(0x1f7a44),
+                deleted_sign: rgb(0xb8312f),
+                added_line: rgb(0xe9f7e7),
+                deleted_line: rgb(0xffe9e3),
+                added_word: rgb(0xc8eed0),
+                deleted_word: rgb(0xffcdca),
                 header: rgb(0xeeeeee),
             },
         }
     }
 }
 
-/// Foreground colors by byte range of one line.
-pub type LineColors = Vec<(Range<usize>, Color)>;
+/// Syntax foreground and font style by byte range of one line.
+pub type LineColors = Vec<(Range<usize>, Style)>;
 
 pub struct Highlighter {
     theme: &'static Theme,
@@ -83,11 +115,7 @@ pub struct Highlighter {
 
 impl Highlighter {
     pub fn new(mode: Mode) -> Self {
-        let name = match mode {
-            Mode::Dark => EmbeddedThemeName::OneHalfDark,
-            Mode::Light => EmbeddedThemeName::Github,
-        };
-        Self { theme: THEMES.get(name) }
+        Self { theme: mode.theme() }
     }
 
     /// Colors consecutive lines of one file, carrying parser state from line to line so
@@ -114,15 +142,23 @@ impl Highlighter {
                 for (style, text) in regions {
                     let end = (start + text.len()).min(line.len());
                     if start < end {
-                        let color = style.foreground;
-                        let color = Color::Rgb(color.r, color.g, color.b);
-                        // Neighbors of one color, such as a word and the space after it,
+                        let mut token = Style::new().fg(terminal_color(style.foreground));
+                        for (font, modifier) in [
+                            (FontStyle::BOLD, Modifier::BOLD),
+                            (FontStyle::ITALIC, Modifier::ITALIC),
+                            (FontStyle::UNDERLINE, Modifier::UNDERLINED),
+                        ] {
+                            if style.font_style.contains(font) {
+                                token = token.add_modifier(modifier);
+                            }
+                        }
+                        // Neighbors of one style, such as a word and the space after it,
                         // keep one range.
                         match colors.last_mut() {
-                            Some((range, last)) if *last == color && range.end == start => {
+                            Some((range, last)) if *last == token && range.end == start => {
                                 range.end = end;
                             }
-                            _ => colors.push((start..end, color)),
+                            _ => colors.push((start..end, token)),
                         }
                     }
                     start += text.len();
@@ -199,6 +235,27 @@ mod tests {
             "file names work too"
         );
         assert!(highlighter.lines("notes.unknown", ["plain"])[0].is_empty());
+    }
+
+    #[test]
+    fn uses_the_bat_theme_colors_and_font_styles() {
+        let source = r#"let s = "hello\n"; // comment"#;
+        for (mode, keyword, string) in
+            [(Mode::Light, 0xc56e0e, 0x00a33f), (Mode::Dark, 0xeb9a3d, 0x52ce81)]
+        {
+            let lines = Highlighter::new(mode).lines("main.rs", [source]);
+            for (token, color, bold) in [
+                ("let", keyword, false),
+                ("hello", string, false),
+                (r"\n", string, true),
+                ("comment", 0x919191, false),
+            ] {
+                let start = source.find(token).unwrap();
+                let (_, style) = lines[0].iter().find(|(range, _)| range.contains(&start)).unwrap();
+                assert_eq!(style.fg, Some(Color::from_u32(color)), "{mode:?} {token}");
+                assert_eq!(style.add_modifier.contains(Modifier::BOLD), bold, "{mode:?} {token}");
+            }
+        }
     }
 
     #[test]
