@@ -68,6 +68,8 @@ Walkthroughs support Codex, Claude Code, OpenCode, Pi, and Antigravity. Use the 
 codiff --tui -w --agent opencode --opencode-session <session-id>
 ```
 
+In [Rex](https://www.superlogical.com/rex), `codiff setup rex` adds actions that open the terminal review in a pane beside your terminal. Press `shift+cmd+r` to choose what to review and again to close it. The key, where the pane opens, and the arguments every review starts with are in `codiff.lua` beside Rex's `init.lua`. With Codiff set up in Rex, an agent's skill opens its walkthrough in a pane too. `codiff setup skill` installs the Codiff skill for the agents it finds, and `codiff setup rex --remove` takes the actions out of Rex again.
+
 ### Review targets
 
 Review a specific commit:

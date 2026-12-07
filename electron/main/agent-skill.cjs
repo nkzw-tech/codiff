@@ -13,6 +13,8 @@ const {
   writeFileSync,
 } = require('node:fs');
 const { dirname, join } = require('node:path');
+const { listAgentSkills } = require('../agent-skills.cjs');
+const { renderOpenCodeCommand } = require('../opencode.cjs');
 
 /**
  * @typedef {{
@@ -243,4 +245,31 @@ const createSkillInstaller = ({ app, dialog, renderManagedFile, root, skill }) =
   };
 };
 
-module.exports = { createSkillInstaller };
+/**
+ * An installer for each agent's skill, with OpenCode's command rendered for its model.
+ * @param {{
+ *   app: import('electron').App;
+ *   dialog: import('electron').Dialog;
+ *   getOpenCodeModel: () => unknown;
+ *   root: string;
+ * }} options
+ */
+const createSkillInstallers = ({ app, dialog, getOpenCodeModel, root }) => {
+  return new Map(
+    listAgentSkills().map((skill) => [
+      skill.id,
+      createSkillInstaller({
+        app,
+        dialog,
+        renderManagedFile:
+          skill.id === 'opencode'
+            ? (_file, template) => renderOpenCodeCommand(template, getOpenCodeModel())
+            : undefined,
+        root,
+        skill,
+      }),
+    ]),
+  );
+};
+
+module.exports = { createSkillInstaller, createSkillInstallers };

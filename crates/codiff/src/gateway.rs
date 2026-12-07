@@ -25,6 +25,8 @@ const TERMINAL_OPTIONS: &[&str] = &[
     "check",
     "from-block",
     "here",
+    "remove-rex",
+    "setup-rex",
     "targets",
 ];
 /// The app looks for an installed agent only for a settings file it creates, or for one
@@ -94,7 +96,10 @@ fn request(args: &[OsString]) -> Request {
             }
         } else {
             request.needs_app |= first_word
-                && matches!(text.to_ascii_lowercase().as_str(), "mr" | "merge-request" | "update")
+                && matches!(
+                    text.to_ascii_lowercase().as_str(),
+                    "mr" | "merge-request" | "update" | "setup"
+                )
                 || codiff_core::source::parse_review_url(&text).is_err();
             first_word = false;
             request.args.push(arg.clone());
@@ -252,6 +257,11 @@ pub fn run(args: Vec<OsString>) -> Result<ExitCode> {
     let choice = choose(&request, preference.flatten(), app.is_some())?;
     if choice == Interface::App {
         let mut command = app.context("Missing desktop app")?;
+        if request.args.first().is_some_and(|arg| arg == "setup")
+            && std::env::var_os("CODIFF_LAUNCHER").is_none()
+        {
+            command.env("CODIFF_LAUNCHER", &args[0]);
+        }
         command.env("CODIFF_DESKTOP_CLI", "1").args(request.args);
         #[cfg(unix)]
         {
@@ -263,6 +273,8 @@ pub fn run(args: Vec<OsString>) -> Result<ExitCode> {
     }
     let cli = Cli::parse_from(args.into_iter().take(1).chain(request.args));
     if request.explicit == Some(Interface::Terminal)
+        && cli.setup_rex.is_none()
+        && !cli.remove_rex
         && !request.prints
         && app.is_some()
         && preference == Some(None)
@@ -292,6 +304,8 @@ mod tests {
     fn routes_shared_and_exclusive_options_and_preserves_values() {
         let route = |words: &[&str], saved| choose(&request(&args(words)), saved, true);
         assert_eq!(route(&[], None).unwrap(), App);
+        assert_eq!(route(&["setup", "rex"], Some(Terminal)).unwrap(), App);
+        assert_eq!(route(&["--setup-rex", "codiff"], Some(App)).unwrap(), Terminal);
         assert_eq!(
             route(&["--agent", "opencode", "--opencode-session", "mr"], Some(Terminal)).unwrap(),
             Terminal

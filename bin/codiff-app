@@ -2,6 +2,9 @@
 set -eu
 
 source_path="$0"
+if [ "${1:-}" = setup ] && [ -z "${CODIFF_LAUNCHER:-}" ]; then
+  export CODIFF_LAUNCHER="$0"
+fi
 
 while [ -L "$source_path" ]; do
   source_dir="$(CDPATH= cd -P "$(dirname "$source_path")" >/dev/null 2>&1 && pwd)"
@@ -254,6 +257,8 @@ show_help() {
   printf '  %-32s%s%s%s\n' "codiff -w a1b2c3d" "$gray" "Walkthrough a specific commit." "$reset"
   printf '  %-32s%s%s%s\n' "codiff --share" "$gray" "Share local changes, or HEAD when clean." "$reset"
   printf '  %-32s%s%s%s\n' "codiff --share HEAD" "$gray" "Share a walkthrough for a commit." "$reset"
+  printf '  %-32s%s%s%s\n' "codiff setup rex" "$gray" "Open terminal reviews in Rex with shift+cmd+r." "$reset"
+  printf '  %-32s%s%s%s\n' "codiff setup skill" "$gray" "Install the Codiff skill for your agents." "$reset"
 }
 
 # Windows and Linux packages put the `codiff` executable next to resources/,
@@ -306,6 +311,18 @@ resolve_runtime() {
 if [ "$#" -eq 1 ] && [ "$1" = "update" ]; then
   resolve_runtime update
   CODIFF_DESKTOP_CLI=1 ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$script_dir/codiff.js" update
+fi
+
+# `codiff setup` runs with the bundled runtime. Rex's actions run the path this
+# launcher was run by, such as the terminal helper's link, which outlives updates.
+if [ "${1:-}" = 'setup' ]; then
+  resolve_runtime setup
+  launcher="${CODIFF_LAUNCHER:-$0}"
+  case "$launcher" in
+    */*) launcher="$(CDPATH= cd "$(dirname "$launcher")" >/dev/null 2>&1 && pwd)/$(basename "$launcher")" ;;
+    *) launcher="$(command -v "$launcher")" ;;
+  esac
+  CODIFF_DESKTOP_CLI=1 CODIFF_LAUNCHER="$launcher" ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$script_dir/codiff.js" "$@"
 fi
 
 # Flags the Node entry owns: it does the work and prints the result, so this

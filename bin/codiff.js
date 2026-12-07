@@ -124,6 +124,13 @@ const run = async () => {
   const rawArguments = process.argv.slice(2);
   const desktop = process.env.CODIFF_DESKTOP_CLI === '1';
   delete process.env.CODIFF_DESKTOP_CLI;
+  if (rawArguments[0] === 'setup') {
+    // The packaged launcher names the path it was run by, which Rex's actions then run.
+    const launcher = process.env.CODIFF_LAUNCHER || resolve(process.argv[1]);
+    const { runSetup } = await import('./setup-command.js');
+    process.exitCode = await runSetup(rawArguments.slice(1), launcher);
+    return;
+  }
   if (!desktop) {
     const executable = process.platform === 'win32' ? 'codiff.exe' : 'codiff';
     const bundled = join(root, 'bin', executable);

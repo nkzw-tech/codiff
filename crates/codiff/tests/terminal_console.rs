@@ -3,7 +3,7 @@
 mod support;
 
 use std::io::{Read, Write};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
@@ -46,19 +46,38 @@ fn open(repo: &Repo, home: &std::path::Path, args: &[&str], answer: Option<&[u8]
     command.env("CODIFF_APP_PATH", "unused-desktop-for-this-review");
     command.cwd(repo.path());
     command.env("CODIFF_CONFIG_DIR", home);
-    let mut child = pair.slave.spawn_command(command).unwrap();
-    drop(pair.slave);
-    let mut writer = pair.master.take_writer().unwrap();
+    let writer = Arc::new(Mutex::new(pair.master.take_writer().unwrap()));
+    let response = Arc::clone(&writer);
     let mut reader = pair.master.try_clone_reader().unwrap();
     let (send, recv) = mpsc::channel();
     std::thread::spawn(move || {
+        // ConPTY inherits the terminal cursor and can wait for its position
+        // during spawn. Service that request even if it spans two pipe reads.
+        let mut cursor_request = 0;
         let mut buffer = [0; 4096];
         while let Ok(n) = reader.read(&mut buffer) {
-            if n == 0 || send.send(buffer[..n].to_vec()).is_err() {
+            if n == 0 {
                 break;
             }
+            for &byte in &buffer[..n] {
+                if byte == b"\x1b[6n"[cursor_request] {
+                    cursor_request += 1;
+                    if cursor_request == 4 {
+                        let mut input = response.lock().unwrap();
+                        input.write_all(b"\x1b[1;1R").unwrap();
+                        input.flush().unwrap();
+                        cursor_request = 0;
+                    }
+                } else {
+                    cursor_request = usize::from(byte == 0x1b);
+                }
+            }
+            // Keep draining until EOF so closing ConPTY can flush its output.
+            let _ = send.send(buffer[..n].to_vec());
         }
     });
+    let mut child = pair.slave.spawn_command(command).unwrap();
+    drop(pair.slave);
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut output = Vec::new();
     let mut prompted = false;
@@ -66,14 +85,18 @@ fn open(repo: &Repo, home: &std::path::Path, args: &[&str], answer: Option<&[u8]
         output.extend(bytes);
         let text = String::from_utf8_lossy(&output);
         if !prompted && text.contains("When typing codiff next time without flags, do you want to open the [A]pp or [t]ui? (default: app)") {
+            let mut writer = writer.lock().unwrap();
             writer.write_all(answer.expect("unexpected interface prompt")).unwrap();
             writer.flush().unwrap();
             prompted = true;
         }
         if text.contains("console-review.txt") {
             assert_eq!(prompted, answer.is_some());
-            writer.write_all(b"q").unwrap();
-            writer.flush().unwrap();
+            {
+                let mut writer = writer.lock().unwrap();
+                writer.write_all(b"q").unwrap();
+                writer.flush().unwrap();
+            }
             while Instant::now() < deadline {
                 if let Some(status) = child.try_wait().unwrap() {
                     assert!(status.success(), "{status}");

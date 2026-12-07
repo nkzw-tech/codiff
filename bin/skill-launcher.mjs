@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, sep } from 'node:path';
 import process from 'node:process';
+import reviewSource from '../electron/review-source.cjs';
 
 const codiffRoot = resolve(import.meta.dirname, '..');
 const getCodiffCommand = () => {
@@ -44,6 +45,38 @@ const runCommand = ({ args, command }, forwarded, cwd) => {
     process.stderr.write(`open-codiff: command terminated by ${result.signal}.\n`);
   }
   process.exit(result.status ?? 1);
+};
+
+// As crates/codiff/src/rex.rs finds `rex`.
+const getRexCommand = () => {
+  if (process.env.CODIFF_REX_PATH) {
+    return process.env.CODIFF_REX_PATH;
+  }
+  const bundled = process.env.REX_BIN_DIR ? join(process.env.REX_BIN_DIR, 'rex') : '';
+  return bundled && statSync(bundled, { throwIfNoEntry: false })?.isFile() ? bundled : 'rex';
+};
+
+// Rex's action reads the target with a shell's rules.
+const shellQuote = (word) =>
+  /^[\w\-./:=@%+,#]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+
+const openInRex = (args, cwd) => {
+  if (!process.env.REX_BLOCK) {
+    return false;
+  }
+  const result = spawnSync(
+    getRexCommand(),
+    [
+      'do',
+      'codiff_open',
+      '--timeout',
+      '10s',
+      `target=${args.map(shellQuote).join(' ')}`,
+      `cwd=${cwd}`,
+    ],
+    { stdio: 'ignore' },
+  );
+  return result.status === 0;
 };
 
 export const openCodiff = async ({
@@ -170,9 +203,7 @@ export const openCodiff = async ({
   const needsRepository =
     inferRepository &&
     !forwardedArgs.some((arg) => !arg.startsWith('-') && existsSync(resolve(sessionCwd, arg)));
-  runCommand(getCodiffCommand(), [
-    ...(process.stdin.isTTY && process.stdout.isTTY ? [] : ['--app']),
-    '-w',
+  const reviewArgs = [
     '--agent',
     agent,
     '--walkthrough-file',
@@ -180,5 +211,22 @@ export const openCodiff = async ({
     ...sessionArgs,
     ...forwardedArgs,
     ...(needsRepository ? [sessionCwd] : []),
+  ];
+  // The terminal review doesn't take GitLab merge requests yet.
+  const terminalCanReview = !forwardedArgs.some(
+    (arg) =>
+      arg === '--app' ||
+      arg === '-a' ||
+      /^(mr|merge-request)$/i.test(arg) ||
+      reviewSource.parseReviewUrl(arg)?.provider === 'gitlab',
+  );
+  if (terminalCanReview && openInRex(reviewArgs, sessionCwd)) {
+    process.stdout.write('Opened the walkthrough in Rex.\n');
+    process.exit(0);
+  }
+  runCommand(getCodiffCommand(), [
+    ...(process.env.REX_BLOCK || !process.stdin.isTTY || !process.stdout.isTTY ? ['--app'] : []),
+    '-w',
+    ...reviewArgs,
   ]);
 };
