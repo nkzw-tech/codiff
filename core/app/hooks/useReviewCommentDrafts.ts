@@ -87,7 +87,10 @@ export function useReviewCommentDrafts({
 
       const commentKey = getCommentKey(comment);
       const emptyExistingComment = reviewCommentsRef.current.find(
-        (candidate) => candidate.body.length === 0 && getCommentKey(candidate) === commentKey,
+        (candidate) =>
+          candidate.body.length === 0 &&
+          candidate.reviewedHead === comment.reviewedHead &&
+          getCommentKey(candidate) === commentKey,
       );
       if (emptyExistingComment) {
         focusComment(emptyExistingComment.id);

@@ -118,6 +118,7 @@ export type ReviewComment = {
     error?: string;
     status: 'error' | 'submitting';
   };
+  reviewedHead?: string;
   sectionId: string;
   side?: 'additions' | 'deletions';
   startLineNumber?: number;

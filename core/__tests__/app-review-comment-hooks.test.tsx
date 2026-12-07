@@ -206,3 +206,33 @@ test('app review comments submit and clear pending review drafts', async () => {
   expect(getState().reviewComments).toEqual([]);
   expect(getState().pullRequestReviewSubmitting).toBeNull();
 });
+
+test('a refresh keeps drafts pinned for immediate and batched GitHub submission', async () => {
+  const source = { ...pullRequestState.source, headSha: 'before' };
+  const submitPullRequestComment = vi.fn();
+  const submitPullRequestReview = vi.fn();
+  window.codiff = {
+    submitPullRequestComment,
+    submitPullRequestReview,
+  } as unknown as Window['codiff'];
+  using _alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  await using view = await renderAppReviewComments({ ...pullRequestState, source });
+  await act(async () => {
+    view.getState().createComment(comment);
+  });
+  const draft = view.getState().reviewComments[0]!;
+  expect(draft.reviewedHead).toBe('before');
+  await act(async () => {
+    view.getState().updateComment(draft.id, 'Keep this');
+  });
+  source.headSha = 'after';
+  await act(async () => {
+    view.getState().submitPullRequestComment(draft.id);
+  });
+  expect(view.getState().reviewComments[0]?.remoteSubmit?.status).toBe('error');
+  await expect(view.getState().submitPullRequestReview('COMMENT')).rejects.toThrow(
+    'earlier revision',
+  );
+  expect(submitPullRequestComment).not.toHaveBeenCalled();
+  expect(submitPullRequestReview).not.toHaveBeenCalled();
+});

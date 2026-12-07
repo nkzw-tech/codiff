@@ -14,6 +14,9 @@ import type {
 } from '../../types.ts';
 import { useReviewCommentDrafts } from './useReviewCommentDrafts.ts';
 
+const staleDraftMessage =
+  'This draft belongs to an earlier revision. Copy it to the reviewed line in the current diff before submitting.';
+
 type UseAppReviewCommentsOptions = {
   agentId: CodiffAgentBackend;
   isReviewActionDisabled: (
@@ -42,9 +45,22 @@ export function useAppReviewComments({
     activeReviewCommentDraftRef,
     activeReviewCommentDraftState,
     clearCommentFocus,
+    createComment: addComment,
     reviewCommentsRef,
     updateActiveReviewCommentDraft,
   } = commentDrafts;
+
+  const createComment = useCallback(
+    (comment: Omit<ReviewComment, 'body' | 'id'>) => {
+      const source = stateRef.current?.source;
+      addComment(
+        source?.type === 'pull-request' && source.headSha
+          ? { ...comment, reviewedHead: source.headSha }
+          : comment,
+      );
+    },
+    [addComment, stateRef],
+  );
 
   const updateCodexReply = useCallback(
     (commentId: string, filePath: string, codexReply: NonNullable<ReviewComment['codexReply']>) => {
@@ -152,6 +168,10 @@ export function useAppReviewComments({
         return;
       }
 
+      if (comment.reviewedHead && comment.reviewedHead !== currentState.source.headSha) {
+        updateRemoteSubmit(comment.id, { error: staleDraftMessage, status: 'error' });
+        return;
+      }
       updateRemoteSubmit(comment.id, { status: 'submitting' });
       updateActiveReviewCommentDraft(null);
       void window.codiff
@@ -220,6 +240,13 @@ export function useAppReviewComments({
       if (event === 'COMMENT' && pendingComments.length === 0 && !body?.trim()) {
         return;
       }
+      const head = currentState.source.headSha;
+      if (
+        pendingComments.some((comment) => comment.reviewedHead && comment.reviewedHead !== head)
+      ) {
+        window.alert(staleDraftMessage);
+        return Promise.reject(new Error(staleDraftMessage));
+      }
       const pendingCommentIds = new Set(pendingComments.map((comment) => comment.id));
       setPullRequestReviewSubmitting(event);
       return window.codiff
@@ -259,6 +286,7 @@ export function useAppReviewComments({
   return {
     ...commentDrafts,
     askCodex,
+    createComment,
     hasPendingReviewComments,
     pullRequestReviewSubmitting,
     reviewComments,

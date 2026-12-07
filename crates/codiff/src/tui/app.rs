@@ -1475,6 +1475,13 @@ impl App {
         let Some((draft, error)) = self.refused.pop_front() else {
             return;
         };
+        if self.state.pull_request.as_ref().map(|pr| &pr.head_sha) != draft.head_sha.as_ref() {
+            self.drafts.add(Draft { posting: false, ..draft });
+            self.rebuild_keeping_lines();
+            self.notice =
+                Some("The PR changed. Review the draft on the new diff before posting.".into());
+            return;
+        }
         let target = self.draft_target(&draft);
         // Its line comes into view, as it is written under it.
         self.go_to(&target);
