@@ -50,7 +50,7 @@ pub struct Cli {
     pub by_setting: bool,
 
     /// Open a pre-authored narrative walkthrough JSON file.
-    #[arg(long, value_name = "PATH", conflicts_with = "walkthrough")]
+    #[arg(long, value_name = "PATH")]
     pub walkthrough_file: Option<PathBuf>,
 
     /// Check that the walkthrough file fits the diff, and exit.
@@ -161,7 +161,8 @@ impl Cli {
         config: &Config,
         agent_available: impl FnOnce() -> bool,
     ) -> bool {
-        self.walkthrough || (self.setting_asks(config) && agent_available())
+        (self.walkthrough && self.walkthrough_file.is_none())
+            || (self.setting_asks(config) && agent_available())
     }
 }
 
@@ -223,8 +224,9 @@ mod tests {
     fn the_setting_writes_a_walkthrough_only_for_rexs_toggle_and_says_when_no_agent_can() {
         // The arguments, the config, whether an agent is installed, and whether a walkthrough
         // is written and whether the review says it can't be.
-        let cases: [(&[&str], &str, bool, bool, bool); 8] = [
+        let cases: [(&[&str], &str, bool, bool, bool); 9] = [
             (&[], "{}", true, false, false),
+            (&["-w", "--walkthrough-file", "w.json"], "{}", true, false, false),
             (&[], "{}", false, false, false),
             (&["-w"], r#"{"terminal": {"walkthrough": false}}"#, false, true, false),
             (&["--by-setting"], "{}", true, true, false),
@@ -242,8 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_conflicting_walkthrough_sources() {
-        assert!(parse(&["-w", "--walkthrough-file", "w.json"]).is_err());
+    fn accepts_the_opencode_agent() {
         assert_eq!(parse(&["--agent", "opencode"]).unwrap().agent, Some(Agent::Opencode));
     }
 }

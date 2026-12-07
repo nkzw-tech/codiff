@@ -171,6 +171,7 @@ export const openCodiff = async ({
     inferRepository &&
     !forwardedArgs.some((arg) => !arg.startsWith('-') && existsSync(resolve(sessionCwd, arg)));
   runCommand(getCodiffCommand(), [
+    ...(process.stdin.isTTY && process.stdout.isTTY ? [] : ['--app']),
     '-w',
     '--agent',
     agent,

@@ -1332,6 +1332,7 @@ test('Codex skill launcher uses the session cwd as the repository target', async
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'codex',
@@ -1496,6 +1497,7 @@ test('Codex skill launcher falls back to the source repo when run from the skill
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'codex',
@@ -1535,6 +1537,7 @@ test('Codex skill launcher does not override explicit repository targets', async
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'codex',
@@ -1614,6 +1617,7 @@ test('Claude skill launcher uses the session cwd and forwards --agent claude', a
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'claude',
@@ -1659,6 +1663,7 @@ test('Pi skill launcher resolves the current session and forwards --agent pi', a
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'pi',
@@ -1709,6 +1714,7 @@ printf '[{"id":"${sessionId}","directory":"%s"}]\\n' "$OPENCODE_SESSION_DIRECTOR
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'opencode',
@@ -1823,6 +1829,7 @@ test.each(['1e807545-aa93-4558-bb39-4014af89e368', 'not-a-uuid'])(
       },
     );
     expect(await logger.readArgs()).toEqual([
+      '--app',
       '-w',
       '--agent',
       'agy',

@@ -65,6 +65,7 @@ async fn run(cli: Cli) -> Result<()> {
         cli.writes_walkthrough(&config, || agent::Agent::any_available(agent::available));
     let settings = config.agent_settings(cli.agent, agent::available);
     if cli.walkthrough
+        && cli.walkthrough_file.is_none()
         && let Err(reason) = &settings
     {
         anyhow::bail!("{reason}");

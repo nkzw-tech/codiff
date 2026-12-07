@@ -396,7 +396,8 @@ fn a_walkthrough_file_opens_the_walkthrough_view() {
     }"#;
     std::fs::write(&file, walkthrough).unwrap();
 
-    let mut session = Session::start(&repo, &["--walkthrough-file", file.to_str().unwrap()], None);
+    let mut session =
+        Session::start(&repo, &["-w", "--walkthrough-file", file.to_str().unwrap()], None);
     let first = session.wait_for("Next: Name the bottom");
     assert!(first.contains("EDGES") && first.contains("1  Name the top"));
 
