@@ -56,7 +56,9 @@ const INCLUDED_WALKTHROUGH_FILES = 8;
 const INCLUDED_WALKTHROUGH_HUNKS = 12;
 const TIMEOUT_MS_PER_EXTRA_FILE = 1_000;
 const TIMEOUT_MS_PER_EXTRA_HUNK = 2_000;
-const LARGE_WALKTHROUGH_HUNK_THRESHOLD = 100;
+const {
+  largeWalkthroughHunks: LARGE_WALKTHROUGH_HUNK_THRESHOLD,
+} = require('../config/codex-models.json');
 const WALKTHROUGH_CACHE_KEY_VERSION = 1;
 
 /** @param {unknown} value @param {string} [fallback] */

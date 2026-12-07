@@ -257,9 +257,11 @@ impl Session {
         self.config = config;
     }
 
-    fn generator(&self) -> Option<Generator> {
+    fn generator(&self, state: &ReviewState) -> Option<Generator> {
+        let settings = self.settings.as_ref().ok()?.clone();
+        let hunks = state.files.iter().map(|file| viewed::hunk_ids(file).len()).sum();
         Some(Generator {
-            settings: self.settings.as_ref().ok()?.clone(),
+            settings: self.config.walkthrough_settings(settings, hunks),
             source: self.source.clone(),
             custom_prompt: self.config.walkthrough_prompt.clone(),
             cache: crate::generation::default_cache(),
@@ -306,7 +308,7 @@ impl Session {
             // An agent has nothing to write about an empty diff.
             Narrative::Agent if app.state.files.is_empty() => {}
             Narrative::Agent => {
-                let Some(generator) = self.generator() else {
+                let Some(generator) = self.generator(&app.state) else {
                     app.notice = self.settings.clone().err();
                     return;
                 };
@@ -496,7 +498,7 @@ impl Session {
         };
         // An agent that started meanwhile, for another `r`, writes on.
         let agent = match &self.narrative {
-            Narrative::Agent if regenerate && self.generation.is_none() => self.generator(),
+            Narrative::Agent if regenerate && self.generation.is_none() => self.generator(&state),
             _ => None,
         };
         self.watcher = watcher;

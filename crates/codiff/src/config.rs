@@ -113,11 +113,34 @@ impl Theme {
 }
 
 /// Codex's model unless told otherwise, as in Codiff.
-const CODEX_MODEL: &str = "gpt-6.1-terra";
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CodexModels {
+    default_model: String,
+    fallback_model: String,
+    large_walkthrough_hunks: usize,
+    reasoning_efforts: HashMap<String, String>,
+}
+static MODELS: std::sync::LazyLock<CodexModels> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../config/codex-models.json"))
+        .expect("bundled Codex models")
+});
 /// What Codiff writes for Pi's model to leave it to Pi.
 const PI_DEFAULT_MODEL: &str = "pi-default";
 
 impl Config {
+    pub fn walkthrough_settings(&self, mut settings: Settings, hunk_count: usize) -> Settings {
+        if settings.agent == Agent::Codex
+            && settings.model.as_ref() == Some(&MODELS.default_model)
+            && self.codex_effort.is_none()
+            && hunk_count >= MODELS.large_walkthrough_hunks
+        {
+            settings.model = Some(MODELS.fallback_model.clone());
+            settings.effort = MODELS.reasoning_efforts.get(&MODELS.fallback_model).cloned();
+        }
+        settings
+    }
+
     pub fn walkthrough(&self) -> bool {
         self.walkthrough.unwrap_or(true)
     }
@@ -140,12 +163,13 @@ impl Config {
         let agent = agent.or(self.agent).unwrap_or_else(|| Agent::first_available(available));
         let (model, effort) = match agent {
             Agent::Codex => {
-                let model = self.codex_model.clone().unwrap_or_else(|| CODEX_MODEL.to_owned());
-                // Codiff knows the default model's effort, and leaves the rest to Codex.
+                let model =
+                    self.codex_model.clone().unwrap_or_else(|| MODELS.default_model.clone());
+                // Unlisted models inherit the Codex CLI setting.
                 let effort = self
                     .codex_effort
                     .clone()
-                    .or_else(|| (model == CODEX_MODEL).then(|| "medium".to_owned()));
+                    .or_else(|| MODELS.reasoning_efforts.get(&model).cloned());
                 (Some(model), effort)
             }
             Agent::Claude => {
@@ -377,9 +401,12 @@ mod tests {
             (codex.agent, codex.model.as_deref(), codex.effort.as_deref()),
             (Agent::Codex, Some("gpt-6.1-terra"), Some("medium"))
         );
-        // Another model's effort is Codex's to choose, unless the settings name one.
+        // Known models inherit the shared reasoning policy.
         let other = settings(r#"{"settings": {"openAIModel": "gpt-5.5"}}"#);
-        assert_eq!((other.model.as_deref(), other.effort), (Some("gpt-5.5"), None));
+        assert_eq!(
+            (other.model.as_deref(), other.effort.as_deref()),
+            (Some("gpt-5.5"), Some("low"))
+        );
     }
 
     #[test]

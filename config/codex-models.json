@@ -1,0 +1,16 @@
+{
+  "defaultModel": "gpt-6.1-terra",
+  "fallbackModel": "gpt-6.1-sol",
+  "largeWalkthroughHunks": 100,
+  "reasoningEfforts": {
+    "gpt-6.1-terra": "medium",
+    "gpt-6.1-sol": "low",
+    "gpt-5.5": "low",
+    "gpt-5.6-terra": "low",
+    "gpt-5.6-sol": "medium",
+    "gpt-5.6-luna": "medium",
+    "gpt-6-astra": "low",
+    "gpt-6-sol": "low",
+    "gpt-6-luna": "low"
+  }
+}

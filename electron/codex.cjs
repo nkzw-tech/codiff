@@ -15,9 +15,11 @@ const {
 } = require('./agent-shared.cjs');
 
 const CODEX_TIMEOUT_MS = 90_000;
-const DEFAULT_OPENAI_MODEL = 'gpt-6.1-terra';
-const FALLBACK_OPENAI_MODEL = 'gpt-6.1-sol';
-const CODEX_REASONING_EFFORT = 'low';
+const {
+  defaultModel: DEFAULT_OPENAI_MODEL,
+  fallbackModel: FALLBACK_OPENAI_MODEL,
+  reasoningEfforts,
+} = require('../config/codex-models.json');
 const CODEX_MACOS_BLOCKED_MESSAGE =
   'macOS blocked the local Codex CLI. Update Codex CLI from the official OpenAI release, then run `codex --version` and try again.';
 const CODEX_NOT_FOUND_CODE = 'CODEX_NOT_FOUND';
@@ -70,17 +72,7 @@ const OPENAI_MODELS = Object.freeze([
     label: 'GPT-6 Astra',
   },
 ]);
-const OPENAI_MODEL_REASONING_EFFORTS = new Map([
-  [DEFAULT_OPENAI_MODEL, 'medium'],
-  [FALLBACK_OPENAI_MODEL, CODEX_REASONING_EFFORT],
-  ['gpt-5.5', CODEX_REASONING_EFFORT],
-  ['gpt-5.6-terra', CODEX_REASONING_EFFORT],
-  ['gpt-5.6-sol', 'medium'],
-  ['gpt-5.6-luna', 'medium'],
-  ['gpt-6-astra', CODEX_REASONING_EFFORT],
-  ['gpt-6-sol', CODEX_REASONING_EFFORT],
-  ['gpt-6-luna', CODEX_REASONING_EFFORT],
-]);
+const OPENAI_MODEL_REASONING_EFFORTS = new Map(Object.entries(reasoningEfforts));
 
 /** @param {string} [detail] */
 const createCodexNotFoundError = (detail) =>
