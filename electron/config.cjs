@@ -318,6 +318,11 @@ const mergeConfig = (raw) => {
           ? rawSettings.copyCommentsOnClose
           : defaults.settings.copyCommentsOnClose,
       diffStyle: normalizeDiffStyle(rawSettings.diffStyle),
+      ...(rawSettings.interface === 'tui' || rawSettings.interface === 'terminal'
+        ? { interface: 'tui' }
+        : rawSettings.interface === 'app'
+          ? { interface: 'app' }
+          : {}),
       editorCommand:
         typeof rawSettings.editorCommand === 'string'
           ? rawSettings.editorCommand
@@ -392,9 +397,16 @@ const readConfig = (configDir) => {
 
 /** @type {Map<string, unknown>} */
 const terminalSettingsByPath = new Map();
+/** @type {Map<string, unknown>} */
+const interfaceByPath = new Map();
 
 /** @param {string} path @param {any} raw */
 const rememberTerminalSettings = (path, raw) => {
+  if (raw?.settings && Object.hasOwn(raw.settings, 'interface')) {
+    interfaceByPath.set(path, raw.settings.interface);
+  } else {
+    interfaceByPath.delete(path);
+  }
   if (raw?.terminal && typeof raw.terminal === 'object') {
     terminalSettingsByPath.set(path, raw.terminal);
   } else {
@@ -411,6 +423,7 @@ const readTerminalSettings = () => {
   const path = getConfigPath();
   if (!existsSync(path)) {
     terminalSettingsByPath.delete(path);
+    interfaceByPath.delete(path);
     return undefined;
   }
   try {
@@ -435,7 +448,8 @@ const writeConfig = (config) => {
   const output = {
     $schema: SCHEMA_URL,
     keymap: config.keymap,
-    settings: config.settings,
+    // The launcher can save its choice while this window has older settings.
+    settings: { ...config.settings, interface: interfaceByPath.get(getConfigPath()) },
     ...(terminal === undefined ? {} : { terminal }),
   };
 

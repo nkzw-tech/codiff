@@ -65,42 +65,46 @@ pub async fn read(
 ) -> Result<(Vec<ChangedFile>, PullRequest)> {
     let base = format!("repos/{}/{}/pulls/{}", reference.owner, reference.repo, reference.number);
     let files_path = format!("{base}/files?per_page=100");
-    let metadata = async {
-        let metadata = read_metadata(root, reference).await?;
-        let head_sha = metadata["head"]["sha"].as_str().unwrap_or_default().to_owned();
-        let remote = check_remote(root, reference, &head_sha).await?;
-        if matches!(head_sha.len(), 40 | 64)
-            && head_sha.bytes().all(|c| c.is_ascii_hexdigit())
-            && !crate::git::git_ok(root, &["cat-file", "-e", &format!("{head_sha}^{{commit}}")])
-                .await
-        {
-            let number = reference.number;
-            let refspec =
-                format!("+refs/pull/{number}/head:refs/codiff/pull-requests/{number}/head");
-            // Keep the API diff usable when the clone cannot fetch over its Git transport.
-            let _ = tokio::time::timeout(
-                Duration::from_secs(10),
-                git(
-                    root,
-                    &["fetch", "--no-tags", "--no-write-fetch-head", "--", &remote, &refspec],
-                ),
-            )
-            .await;
-        }
-        Ok((metadata, head_sha))
-    };
-    // Viewing a pull request works even when GitHub can't say what was viewed.
-    let viewed = async { Ok(read_viewed(root, reference).await.ok()) };
     let files_args = ["--paginate", "--slurp", files_path.as_str()];
     let diff_args = ["-H", "Accept: application/vnd.github.v3.diff", base.as_str()];
-    // The first failure stops the other readings, as Promise.all lets go of them in Codiff.
-    let ((metadata, head_sha), pages, diff, viewed, comments) = tokio::try_join!(
-        metadata,
-        gh(root, &files_args, None),
-        gh(root, &diff_args, None),
-        viewed,
-        read_comments(root, reference),
-    )?;
+    let mut before = read_metadata(root, reference).await?;
+    let mut retried = false;
+    let (metadata, pages, diff, viewed, comments) = loop {
+        let (pages, diff, viewed, comments) = tokio::try_join!(
+            gh(root, &files_args, None),
+            gh(root, &diff_args, None),
+            async { Ok(read_viewed(root, reference).await.ok()) },
+            read_comments(root, reference),
+        )?;
+        let after = read_metadata(root, reference).await?;
+        if after["head"]["sha"].as_str().is_some_and(|head| !head.is_empty())
+            && before["head"]["sha"] == after["head"]["sha"]
+            && before["base"]["sha"] == after["base"]["sha"]
+        {
+            break (after, pages, diff, viewed, comments);
+        }
+        if retried {
+            bail!("The pull request changed while loading. Refresh to review the latest diff.");
+        }
+        before = after;
+        retried = true;
+    };
+    let head_sha =
+        metadata["head"]["sha"].as_str().context("Missing pull request head")?.to_owned();
+    let remote = check_remote(root, reference, &head_sha).await?;
+    if matches!(head_sha.len(), 40 | 64)
+        && head_sha.bytes().all(|c| c.is_ascii_hexdigit())
+        && !crate::git::git_ok(root, &["cat-file", "-e", &format!("{head_sha}^{{commit}}")]).await
+    {
+        let number = reference.number;
+        let refspec = format!("+refs/pull/{number}/head:refs/codiff/pull-requests/{number}/head");
+        // Keep the API diff usable when the clone cannot fetch over its Git transport.
+        let _ = tokio::time::timeout(
+            Duration::from_secs(10),
+            git(root, &["fetch", "--no-tags", "--no-write-fetch-head", "--", &remote, &refspec]),
+        )
+        .await;
+    }
     let pages: Value = serde_json::from_slice(&pages)
         .context("gh returned pull request files that aren't JSON")?;
     let diff = String::from_utf8_lossy(&diff);
@@ -726,7 +730,7 @@ async fn run_gh(
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let (mut child, group) = process::spawn(&mut command).map_err(|error| match error.kind() {
+    let mut child = process::spawn(command).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => anyhow!(
                 "GitHub support requires gh. Install gh, authenticate it, and check that `gh --version` works, or set CODIFF_GH_PATH to its path."
             ),
@@ -745,14 +749,14 @@ async fn run_gh(
         }
         (out, err)
     };
-    let wait = group.wait(&mut child);
+    let wait = child.wait();
     let ran = tokio::time::timeout(timeout, async {
         let (status, (), output) = tokio::join!(wait, write, read);
         (status, output)
     })
     .await;
     let Ok((status, (stdout, stderr))) = ran else {
-        group.stop();
+        child.stop();
         // Reaped, so nothing of it is left.
         let _ = child.wait().await;
         bail!(
@@ -771,6 +775,7 @@ async fn run_gh(
 #[cfg(test)]
 mod tests {
     use std::process::Command;
+    #[cfg(unix)]
     use std::time::Instant;
 
     use super::*;
@@ -778,6 +783,7 @@ mod tests {
     /// Runs the fake gh at `program` in its directory. On Linux a script just written
     /// can't run while another test's fork still holds it open for writing, so it is tried
     /// again for a moment.
+    #[cfg(unix)]
     async fn run_fake_gh(
         program: &Path,
         args: &[&str],
@@ -999,6 +1005,7 @@ mod tests {
         assert_eq!(github_repository("git@gitlab.com:o/r.git"), None);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_gh_that_doesnt_answer_is_stopped() {
         let directory = tempfile::tempdir().unwrap();
@@ -1024,6 +1031,7 @@ mod tests {
         assert!(!alive.success());
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_wrapper_around_gh_that_doesnt_answer_is_stopped_with_what_it_started() {
         let directory = tempfile::tempdir().unwrap();
@@ -1075,6 +1083,7 @@ mod tests {
         assert!(changed.sections[0].binary, "{:?}", changed.sections[0]);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_gh_that_leaves_something_running_is_done_once_it_answers() {
         let directory = tempfile::tempdir().unwrap();
@@ -1091,6 +1100,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_reading_dropped_midway_stops_what_gh_started() {
         let directory = tempfile::tempdir().unwrap();

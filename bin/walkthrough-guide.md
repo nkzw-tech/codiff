@@ -7,7 +7,8 @@ resolves hunk ids on load, and renders the real current diff.
 
 Write the JSON document to a **temporary file outside the repository** and pass it to
 Codiff with `--walkthrough-file`. The terminal also accepts `--check` to verify the file
-against the selected target without opening a review.
+against the selected target without opening a review. The bundled skill launcher opens a review pane when configured in Rex. Otherwise, it opens the app
+when its input or output is redirected. In an interactive terminal it uses the configured interface.
 
 Default to the **staged** diff (`git diff --staged`). If the user named a target, use that:
 a commit, branch, pull request, ref range, or repository path. If nothing is staged, fall back

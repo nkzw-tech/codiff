@@ -32,8 +32,7 @@ use ratatui::DefaultTerminal;
 use ratatui::buffer::Cell;
 use ratatui::crossterm::event::{
     DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
-    EnableFocusChange, EnableMouseCapture, Event, KeyEventKind, KeyboardEnhancementFlags,
-    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    EnableFocusChange, EnableMouseCapture, Event, KeyEventKind,
 };
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
@@ -935,23 +934,28 @@ pub async fn read_walkthrough_file(path: &Path, state: &ReviewState) -> Result<W
 /// and for keys told apart where it can, so shift+enter isn't enter, all of which
 /// ratatui's restoring leaves on.
 fn capture_input() -> std::io::Result<()> {
-    execute!(
-        stdout(),
-        EnableMouseCapture,
-        EnableFocusChange,
-        EnableBracketedPaste,
-        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
-    )
+    execute!(stdout(), EnableMouseCapture, EnableFocusChange)?;
+    // Win32 delivers pasted input as key events in consoles without VT support.
+    #[cfg(windows)]
+    if !crossterm::ansi_support::supports_ansi() {
+        return Ok(());
+    }
+    execute!(stdout(), EnableBracketedPaste)?;
+    #[cfg(unix)]
+    {
+        use crossterm::event::{KeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
+        execute!(
+            stdout(),
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        )?;
+    }
+    Ok(())
 }
 
 fn release_input() -> std::io::Result<()> {
-    execute!(
-        stdout(),
-        PopKeyboardEnhancementFlags,
-        DisableFocusChange,
-        DisableMouseCapture,
-        DisableBracketedPaste
-    )
+    #[cfg(unix)]
+    execute!(stdout(), crossterm::event::PopKeyboardEnhancementFlags)?;
+    execute!(stdout(), DisableFocusChange, DisableMouseCapture, DisableBracketedPaste)
 }
 
 /// Starts an agent on the review, handing it `previous` to update.

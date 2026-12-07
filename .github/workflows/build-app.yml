@@ -88,7 +88,7 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt update
-          sudo apt install -y fakeroot rpm libx11-dev libxkbfile-dev
+          sudo apt install -y cpio fakeroot rpm rpm2cpio libx11-dev libxkbfile-dev
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -120,6 +120,27 @@ jobs:
 
           pnpm exec electron-forge make --platform=linux --arch=x64
           test -d ./out
+
+      - name: Verify the shell and desktop launchers in both Linux packages
+        run: |
+          deb_root="$RUNNER_TEMP/codiff-deb"
+          rpm_root="$RUNNER_TEMP/codiff-rpm"
+          mkdir -p "$deb_root" "$rpm_root"
+          dpkg-deb -x out/make/deb/x64/*.deb "$deb_root"
+          rpm2cpio out/make/rpm/x64/*.rpm | (cd "$rpm_root" && cpio --quiet -id)
+          export CODIFF_CONFIG_DIR="$RUNNER_TEMP/cli-smoke"
+          mkdir -p "$CODIFF_CONFIG_DIR"
+          echo '{"settings":{"interface":"tui"}}' > "$CODIFF_CONFIG_DIR/codiff.jsonc"
+          for root in "$deb_root" "$rpm_root"; do
+            cli="$root/usr/bin/codiff"
+            test "$(realpath "$cli")" = "$root/usr/lib/codiff/resources/app/bin/codiff"
+            help=$("$cli" --help)
+            [[ "$help" == *--check* ]]
+            help=$("$cli" --app --help)
+            [[ "$help" == *--share* ]]
+            grep -Fx 'Exec=/usr/lib/codiff/codiff %U' "$root/usr/share/applications/codiff.desktop"
+            test -x "$root/usr/lib/codiff/codiff"
+          done
 
       - name: Attach Linux App to Release
         env:
@@ -189,6 +210,16 @@ jobs:
 
           pnpm exec electron-forge make --platform=win32 --arch=x64
           test -d ./out
+
+      - name: Verify Windows CLI in the packaged app
+        shell: pwsh
+        run: |
+          $cli = Resolve-Path './out/Codiff-win32-x64/resources/app/bin/codiff.exe'
+          $env:CODIFF_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'cli-smoke'
+          $help = & $cli --app --help
+          if ($LASTEXITCODE -ne 0 -or ($help -join "\n") -notmatch '--share') { throw 'Desktop CLI failed' }
+          $help = & $cli --tui --help
+          if ($LASTEXITCODE -ne 0 -or ($help -join "\n") -notmatch '--check') { throw 'Terminal CLI failed' }
 
       - name: Attach Windows App to Release
         shell: bash

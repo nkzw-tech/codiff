@@ -10,11 +10,20 @@ publish.workspace = true
 [dependencies]
 tempfile.workspace = true
 anyhow.workspace = true
-libc.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "process", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "11", default-features = false, features = [
+  "tokio1",
+  "job-object",
+  "kill-on-drop",
+] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt"] }

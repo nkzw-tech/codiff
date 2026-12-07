@@ -36,7 +36,7 @@ The signing certificate must already be present in the local keychain. If `APPLE
 
 ## GitHub Actions
 
-`.github/workflows/build-app.yml` builds Linux and Windows artifacts on Ubuntu with Wine. macOS builds are intentionally local-only for now because they require the Developer ID certificate in the local keychain.
+The release workflows build each app on its native platform. Electron Forge builds the Rust CLI for the app's OS and architecture and copies it to `resources/app/bin/codiff.exe` on Windows, `resources/app/bin/codiff` on Linux, or `Contents/Resources/app/bin/codiff` on macOS. The Linux packages link `/usr/bin/codiff` to the CLI and launch Electron directly from the desktop menu. The Linux and Windows packaging jobs exercise both launch modes before uploading the assets.
 
 ## App-Specific Setup
 
@@ -118,7 +118,7 @@ cask "codiff" do
   depends_on :macos
 
   app "Codiff.app"
-  binary "#{appdir}/Codiff.app/Contents/Resources/app/bin/codiff-app",
+  binary "#{appdir}/Codiff.app/Contents/Resources/app/bin/codiff",
          target: "codiff"
 
   zap trash: [
@@ -158,3 +158,7 @@ URL without opening an Electron window.
 Users who install the `.app` directly can run `Codiff > Install Terminal Helper`
 from the app menu. Codiff installs the helper into the first writable location
 from `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`.
+
+Existing macOS and Linux links to `bin/codiff-app` continue to work after an upgrade.
+On Windows, **File > Install Terminal Helper** adds the packaged CLI directory to the
+current user's PATH. New terminal sessions can then invoke `codiff.exe` directly.

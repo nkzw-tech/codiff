@@ -876,7 +876,7 @@ const createPackagedInstall = async (executableName: string, executableScript: s
 
 test('the packaged TUI receives the original arguments and working directory', async () => {
   await using install = await createPackagedInstall('codiff', fakePackagedExecutable);
-  const binary = join(install.binPath, 'codiff-tui');
+  const binary = join(install.binPath, 'codiff');
   await writeFile(binary, '#!/bin/sh\npwd -P\nprintf "%s\\n" "$@"\n');
   await chmod(binary, 0o755);
   const args = ['--walkthrough-file', 'a b.json', '--commit', 'HEAD'];
@@ -884,7 +884,11 @@ test('the packaged TUI receives the original arguments and working directory', a
     cwd: install.directory,
     env: install.env,
   });
-  expect(stdout.trimEnd().split('\n')).toEqual([await realpath(install.directory), ...args]);
+  expect(stdout.trimEnd().split('\n')).toEqual([
+    await realpath(install.directory),
+    '--tui',
+    ...args,
+  ]);
 });
 
 for (const executableName of ['codiff.exe', 'codiff']) {
@@ -1328,6 +1332,7 @@ test('Codex skill launcher uses the session cwd as the repository target', async
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'codex',
@@ -1492,6 +1497,7 @@ test('Codex skill launcher falls back to the source repo when run from the skill
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'codex',
@@ -1531,6 +1537,7 @@ test('Codex skill launcher does not override explicit repository targets', async
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'codex',
@@ -1610,6 +1617,7 @@ test('Claude skill launcher uses the session cwd and forwards --agent claude', a
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'claude',
@@ -1679,6 +1687,7 @@ test('skill launchers open the walkthrough in Rex when Codiff is set up there', 
   // Without Codiff's action in Rex, the app opens it.
   await open(['HEAD'], { FAKE_REX_STATUS: '1' });
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'claude',
@@ -1693,6 +1702,13 @@ test('skill launchers open the walkthrough in Rex when Codiff is set up there', 
   await open(['mr', '12']);
   await expect(readFile(rexArgs)).rejects.toThrow();
   expect((await logger.readArgs()).slice(-3)).toEqual(['mr', '12', cwd]);
+  for (const args of [
+    ['https://gitlab.example/team/repo/-/merge_requests/12'],
+    ['--app', 'HEAD'],
+  ]) {
+    await open(args);
+    await expect(readFile(rexArgs)).rejects.toThrow();
+  }
 });
 
 test('Pi skill launcher resolves the current session and forwards --agent pi', async () => {
@@ -1728,6 +1744,7 @@ test('Pi skill launcher resolves the current session and forwards --agent pi', a
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'pi',
@@ -1778,6 +1795,7 @@ printf '[{"id":"${sessionId}","directory":"%s"}]\\n' "$OPENCODE_SESSION_DIRECTOR
   );
 
   expect(await logger.readArgs()).toEqual([
+    '--app',
     '-w',
     '--agent',
     'opencode',
@@ -1892,6 +1910,7 @@ test.each(['1e807545-aa93-4558-bb39-4014af89e368', 'not-a-uuid'])(
       },
     );
     expect(await logger.readArgs()).toEqual([
+      '--app',
       '-w',
       '--agent',
       'agy',

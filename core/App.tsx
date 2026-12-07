@@ -14,6 +14,7 @@ import {
   AgentUnavailablePanel,
   CopyCommentsButton,
   DiffSearchPanel,
+  EarlierReviewDrafts,
   FirstRunPanel,
   isPullRequestReviewActionDisabled,
   PullRequestReviewButtons,
@@ -99,6 +100,7 @@ import {
 import { resolveReviewCommandTarget } from './lib/review-command-target.ts';
 import {
   buildReviewCommentsMarkdown,
+  getPendingPullRequestReviewComments,
   getRefreshedReviewComments,
   getReviewCommentsFromState,
   getVisibleReviewComments,
@@ -1885,6 +1887,7 @@ export default function App({
       ? selectedOrSearchPath
       : (visibleFiles[0]?.path ?? null);
   const isPullRequest = state.source.type === 'pull-request';
+  const reviewedHead = state.source.type === 'pull-request' ? state.source.headSha : undefined;
   const isSwitchingSource = pendingSource != null;
 
   const repositoryPathParts = splitRepositoryPath(state.root);
@@ -1968,7 +1971,7 @@ export default function App({
         hasPendingComments={hasPendingReviewComments}
         key={state.draftScope}
         onSubmitReview={submitPullRequestReview}
-        reviewedHead={state.source.type === 'pull-request' ? state.source.headSha : undefined}
+        reviewedHead={reviewedHead}
         reviewStatus={state.source.type === 'pull-request' ? state.source.reviewStatus : undefined}
         showCommentReview={
           state.source.type === 'pull-request' &&
@@ -2201,6 +2204,14 @@ export default function App({
       </aside>
       <div aria-hidden className="sidebar-resizer" onPointerDown={resizeSidebar} />
       <main className="review">
+        {!isSwitchingSource && reviewedHead && (
+          <EarlierReviewDrafts
+            comments={getPendingPullRequestReviewComments(reviewComments).filter(
+              (comment) => comment.reviewedHead && comment.reviewedHead !== reviewedHead,
+            )}
+            onDiscard={deleteComment}
+          />
+        )}
         {isSwitchingSource ? (
           <ReviewSourceLoading />
         ) : browserReviewError && sidebarMode === 'pull-requests' ? (

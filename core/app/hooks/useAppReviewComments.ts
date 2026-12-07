@@ -18,7 +18,7 @@ import type {
 import { useReviewCommentDrafts } from './useReviewCommentDrafts.ts';
 
 const staleDraftMessage =
-  'This draft belongs to an earlier revision. Copy it to the reviewed line in the current diff before submitting.';
+  'This draft belongs to an earlier revision. Open “Drafts from an earlier revision” to copy or discard it before submitting.';
 
 type UseAppReviewCommentsOptions = {
   agentId: CodiffAgentBackend;

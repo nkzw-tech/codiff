@@ -16,6 +16,7 @@ futures-util.workspace = true
 regex.workspace = true
 codiff-core.workspace = true
 json-strip-comments.workspace = true
+jsonc-parser = { version = "0.34.2", features = ["cst"] }
 pulldown-cmark.workspace = true
 ratatui.workspace = true
 serde.workspace = true

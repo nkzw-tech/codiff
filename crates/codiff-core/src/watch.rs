@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -51,6 +52,18 @@ pub async fn signature(root: &Path) -> Result<u64> {
         path.hash(&mut hasher);
         let full = root.join(String::from_utf8_lossy(&path).as_ref());
         match std::fs::symlink_metadata(full) {
+            #[cfg(windows)]
+            Ok(metadata) => {
+                use std::os::windows::fs::MetadataExt;
+                (
+                    metadata.file_attributes(),
+                    metadata.len(),
+                    metadata.creation_time(),
+                    metadata.last_write_time(),
+                )
+                    .hash(&mut hasher);
+            }
+            #[cfg(unix)]
             Ok(metadata) => (
                 metadata.mode(),
                 metadata.len(),

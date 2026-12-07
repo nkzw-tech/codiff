@@ -173,7 +173,7 @@ pub async fn run(
         }
     };
     command.current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let (mut child, group) = process::spawn(&mut command).map_err(|error| match error.kind() {
+    let mut child = process::spawn(command).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound if bridge => anyhow!("The desktop agent adapter needs the Codiff app runtime or Node.js on PATH."),
             std::io::ErrorKind::NotFound => anyhow!(
                 "{label} CLI was not found. Install it and check that `{} --version` works, or set {} to its path.",
@@ -239,7 +239,7 @@ pub async fn run(
         }
         (output, claude, codex)
     };
-    let wait = group.wait(&mut child);
+    let wait = child.wait();
     let ran =
         tokio::time::timeout(timeout, async { tokio::join!(wait, write, lines, errors) }).await;
     let Ok((status, (), (output, claude, codex), stderr)) = ran else {
@@ -277,9 +277,12 @@ fn desktop_command() -> Result<Command> {
         script.is_file(),
         "The desktop agent adapter is missing. Use codiff --tui from the app or source checkout."
     );
-    let runtime = [bin.join("../../../MacOS/codiff"), bin.join("../../../codiff")]
-        .into_iter()
-        .find(|path| path.is_file());
+    let runtime = [
+        bin.join("../../../MacOS/codiff"),
+        bin.join(format!("../../../codiff{}", std::env::consts::EXE_SUFFIX)),
+    ]
+    .into_iter()
+    .find(|path| path.is_file());
     let mut command = if let Some(runtime) = runtime {
         let mut command = Command::new(runtime);
         command.env("ELECTRON_RUN_AS_NODE", "1");
@@ -309,11 +312,19 @@ fn locate(agent: Agent) -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(path_variable(agent)).filter(|path| !path.is_empty()) {
         return Some(PathBuf::from(path));
     }
-    let on_path = std::env::var_os("PATH").is_some_and(|paths| {
-        std::env::split_paths(&paths).any(|directory| directory.join(agent.name()).is_file())
-    });
-    if on_path {
-        return Some(PathBuf::from(agent.name()));
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            #[cfg(windows)]
+            let extensions = [".exe", ".cmd", ".bat"];
+            #[cfg(unix)]
+            let extensions = [""];
+            for extension in extensions {
+                let executable = dir.join(format!("{}{extension}", agent.name()));
+                if executable.is_file() {
+                    return Some(executable);
+                }
+            }
+        }
     }
     match agent {
         Agent::Codex => bundled_codex(),

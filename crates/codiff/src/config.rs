@@ -226,7 +226,7 @@ pub fn home() -> Option<PathBuf> {
     directory(
         std::env::var_os("CODIFF_CONFIG_DIR"),
         std::env::var_os("XDG_CONFIG_HOME"),
-        std::env::var_os("HOME"),
+        std::env::home_dir().map(PathBuf::into_os_string),
     )
 }
 
@@ -253,7 +253,7 @@ pub fn load(path: &Path) -> Result<Config> {
     parse(&text).with_context(|| format!("invalid {}", path.display()))
 }
 
-pub fn parse(text: &str) -> Result<Config> {
+pub fn json(text: &str) -> Result<Vec<u8>> {
     let mut json = text.as_bytes().to_vec();
     json_strip_comments::strip_slice(&mut json).context("a / that doesn't start a comment")?;
     // It blanks a block comment's line breaks too, which would move errors up.
@@ -263,8 +263,13 @@ pub fn parse(text: &str) -> Result<Config> {
         }
     }
     if json.iter().all(u8::is_ascii_whitespace) {
-        return Ok(Config::default());
+        return Ok(b"{}".to_vec());
     }
+    Ok(json)
+}
+
+pub fn parse(text: &str) -> Result<Config> {
+    let json = json(text)?;
     let File { settings, terminal } = serde_json::from_slice(&json)?;
     // The app trims what it reads, and writes empty text for a setting left to its default.
     let named = |text: Option<String>| {
@@ -304,7 +309,8 @@ mod tests {
             directory(codiff.map(Into::into), xdg.map(Into::into), home.map(Into::into))
         };
         assert_eq!(directory(Some("/c"), Some("/xdg"), Some("/h")), Some("/c".into()));
-        assert_eq!(directory(Some(""), Some("/xdg"), Some("/h")), Some("/xdg/codiff".into()));
+        let xdg = std::env::temp_dir().join("xdg");
+        assert_eq!(directory(Some(""), xdg.to_str(), Some("/h")), Some(xdg.join("codiff")));
         assert_eq!(directory(None, Some("relative"), Some("/h")), Some("/h/.codiff".into()));
         assert_eq!(directory(None, None, None), None);
     }

@@ -2,6 +2,9 @@
 set -eu
 
 source_path="$0"
+if [ "${1:-}" = setup ] && [ -z "${CODIFF_LAUNCHER:-}" ]; then
+  export CODIFF_LAUNCHER="$0"
+fi
 
 while [ -L "$source_path" ]; do
   source_dir="$(CDPATH= cd -P "$(dirname "$source_path")" >/dev/null 2>&1 && pwd)"
@@ -14,22 +17,17 @@ while [ -L "$source_path" ]; do
 done
 
 script_dir="$(CDPATH= cd -P "$(dirname "$source_path")" >/dev/null 2>&1 && pwd)"
-if [ "${1:-}" = '--tui' ]; then
-  shift
-  if [ -x "$script_dir/codiff-tui" ]; then
-    exec "$script_dir/codiff-tui" "$@"
+# Existing Homebrew and manually installed links still point to this path.
+if [ "${CODIFF_DESKTOP_CLI:-}" != 1 ]; then
+  if [ -x "$script_dir/codiff" ]; then
+    exec "$script_dir/codiff" "$@"
+  elif [ -x "$script_dir/codiff.exe" ]; then
+    exec "$script_dir/codiff.exe" "$@"
+  elif [ -f "$script_dir/../crates/codiff/Cargo.toml" ]; then
+    CODIFF_APP_PATH="${CODIFF_APP_PATH-$script_dir/codiff-app}" exec node "$script_dir/codiff.js" "$@"
   fi
-  if [ -f "$script_dir/../crates/codiff/Cargo.toml" ]; then
-    # Select Codiff's pinned toolchain and keep the reviewer's working directory for the UI.
-    (cd "$script_dir/.." && cargo build --quiet --locked -p codiff --target-dir target)
-    exec "$script_dir/../target/debug/codiff" "$@"
-  fi
-  if command -v codiff-tui >/dev/null 2>&1; then
-    exec codiff-tui "$@"
-  fi
-  printf '%s\n' 'Terminal mode requires the macOS or Linux Codiff app, or codiff-tui on PATH.' >&2
-  exit 1
 fi
+unset CODIFF_DESKTOP_CLI
 
 app_path="$(CDPATH= cd -P "$script_dir/../../../.." >/dev/null 2>&1 && pwd)"
 
@@ -223,6 +221,8 @@ show_help() {
   printf '  %-38s%s%s%s\n' "update" "$gray" "Update Codiff to the latest release." "$reset"
   printf '\n'
   printf '%s\n' "${blue_bold}Options:${reset}"
+  printf '  %-38s%s%s%s\n' "--app, -a" "$gray" "Open the desktop app for this review." "$reset"
+  printf '  %-38s%s%s%s\n' "--tui, -t" "$gray" "Open the terminal for this review (--terminal also works)." "$reset"
   printf '  %-38s%s%s%s\n' "--agent <codex|claude|opencode|pi|agy>" "$gray" "Override the agent backend for this session." "$reset"
   printf '  %-38s%s%s%s\n' "--agy-session <id>" "$gray" "Attach Antigravity session metadata to a walkthrough." "$reset"
   printf '  %-38s%s%s%s\n' "--branch <ref>" "$gray" "Review the current branch against a target branch." "$reset"
@@ -244,7 +244,7 @@ show_help() {
   printf '%s\n' "${blue_bold}Examples:${reset}"
   printf '  %-32s%s%s%s\n' "codiff" "$gray" "Review staged and unstaged changes." "$reset"
   printf '  %-32s%s%s%s\n' "codiff /path/to/repo" "$gray" "Review changes in a specific repository." "$reset"
-  printf '  %-32s%s%s%s\n' "codiff --tui [target]" "$gray" "Open a terminal review on macOS or Linux." "$reset"
+  printf '  %-32s%s%s%s\n' "codiff --tui [target]" "$gray" "Open a terminal review." "$reset"
   printf '  %-32s%s%s%s\n' "codiff main" "$gray" "Review the current branch against main." "$reset"
   printf '  %-32s%s%s%s\n' "codiff a1b2c3d" "$gray" "Review a specific commit." "$reset"
   printf '  %-32s%s%s%s\n' "codiff '#75'" "$gray" "Review pull request #75." "$reset"
@@ -310,18 +310,19 @@ resolve_runtime() {
 # `codiff update` checks GitHub Releases and updates this install in place.
 if [ "$#" -eq 1 ] && [ "$1" = "update" ]; then
   resolve_runtime update
-  ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$script_dir/codiff.js" update
+  CODIFF_DESKTOP_CLI=1 ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$script_dir/codiff.js" update
 fi
 
 # `codiff setup` runs with the bundled runtime. Rex's actions run the path this
 # launcher was run by, such as the terminal helper's link, which outlives updates.
 if [ "${1:-}" = 'setup' ]; then
   resolve_runtime setup
-  case "$0" in
-    */*) launcher="$(CDPATH= cd "$(dirname "$0")" >/dev/null 2>&1 && pwd)/$(basename "$0")" ;;
-    *) launcher="$(command -v "$0")" ;;
+  launcher="${CODIFF_LAUNCHER:-$0}"
+  case "$launcher" in
+    */*) launcher="$(CDPATH= cd "$(dirname "$launcher")" >/dev/null 2>&1 && pwd)/$(basename "$launcher")" ;;
+    *) launcher="$(command -v "$launcher")" ;;
   esac
-  CODIFF_LAUNCHER="$launcher" ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$script_dir/codiff.js" "$@"
+  CODIFF_DESKTOP_CLI=1 CODIFF_LAUNCHER="$launcher" ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$script_dir/codiff.js" "$@"
 fi
 
 # Flags the Node entry owns: it does the work and prints the result, so this
@@ -330,7 +331,7 @@ for arg in "$@"; do
   case "$arg" in
     --share|--public|--completions|--completions=*)
       resolve_runtime "$arg"
-      ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$script_dir/codiff.js" "$@"
+      CODIFF_DESKTOP_CLI=1 ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$script_dir/codiff.js" "$@"
       ;;
   esac
 done

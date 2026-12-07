@@ -3,6 +3,7 @@ import { existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, sep } from 'node:path';
 import process from 'node:process';
+import reviewSource from '../electron/review-source.cjs';
 
 const codiffRoot = resolve(import.meta.dirname, '..');
 const getCodiffCommand = () => {
@@ -212,10 +213,20 @@ export const openCodiff = async ({
     ...(needsRepository ? [sessionCwd] : []),
   ];
   // The terminal review doesn't take GitLab merge requests yet.
-  const terminalCanReview = forwardedArgs.find((arg) => !arg.startsWith('-')) !== 'mr';
+  const terminalCanReview = !forwardedArgs.some(
+    (arg) =>
+      arg === '--app' ||
+      arg === '-a' ||
+      /^(mr|merge-request)$/i.test(arg) ||
+      reviewSource.parseReviewUrl(arg)?.provider === 'gitlab',
+  );
   if (terminalCanReview && openInRex(reviewArgs, sessionCwd)) {
     process.stdout.write('Opened the walkthrough in Rex.\n');
     process.exit(0);
   }
-  runCommand(getCodiffCommand(), ['-w', ...reviewArgs]);
+  runCommand(getCodiffCommand(), [
+    ...(process.env.REX_BLOCK || !process.stdin.isTTY || !process.stdout.isTTY ? ['--app'] : []),
+    '-w',
+    ...reviewArgs,
+  ]);
 };

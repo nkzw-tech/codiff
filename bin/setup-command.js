@@ -90,7 +90,7 @@ const setupSkill = async ({ agent, ask }) => {
 /** @param {{launcher: string; remove: boolean; ask: ((question: string) => Promise<boolean>) | null}} options */
 const setupRex = async ({ launcher, remove, ask }) => {
   if (process.platform !== 'darwin' && process.platform !== 'linux') {
-    console.error('codiff: Rex runs the terminal review, which is available on macOS and Linux.');
+    console.error('codiff: Rex setup is available on macOS and Linux.');
     return 1;
   }
   const [command, ...args] = process.env.CODIFF_TUI_COMMAND

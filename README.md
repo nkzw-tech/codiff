@@ -30,7 +30,7 @@ brew install --cask nkzw-tech/tap/codiff
 
 Download the latest Codiff app from [GitHub Releases](https://github.com/nkzw-tech/codiff/releases).
 
-After installing the app, run `Codiff > Install Terminal Helper` to make the `codiff` command available in your shell.
+Homebrew and the Linux Debian and RPM packages install the `codiff` shell command automatically. If you install the macOS app directly, choose **Codiff > Install Terminal Helper**.
 
 ## Command Line
 
@@ -46,7 +46,11 @@ codiff /path/to/repository
 
 ### Terminal review
 
-On macOS and Linux, put `--tui` first to open the review in your terminal. Both launchers accept the same local Git targets and GitHub pull requests.
+The macOS, Linux, and Windows apps each include one `codiff` command. It opens the desktop app by default. Use `--tui` (`-t` or `--terminal`) to review in the terminal, or `--app` (`-a`) to open the desktop app. Both interfaces accept the same local Git targets and GitHub pull requests.
+
+On your first interactive `codiff --tui` review, the CLI asks where plain `codiff` should open in the future. That review opens in the terminal either way. You can also set `settings.interface` to `"app"` or `"tui"` in `codiff.jsonc`. Commands specific to an interface go there automatically, so `codiff --plan plan.md` opens the app even with a terminal default.
+
+On Windows, extract the release zip, open Codiff, and choose **File > Install Terminal Helper**. Open a new terminal to use `codiff`.
 
 ```bash
 codiff --tui

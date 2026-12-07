@@ -1,6 +1,9 @@
 //! End-to-end tests that run the codiff binary in a pseudo-terminal and read its screen
 //! through a terminal emulator.
 
+// These fixtures launch Unix shell scripts and inspect process groups.
+#![cfg(unix)]
+
 #[path = "../../codiff-core/tests/support/mod.rs"]
 mod support;
 
@@ -393,7 +396,8 @@ fn a_walkthrough_file_opens_the_walkthrough_view() {
     }"#;
     std::fs::write(&file, walkthrough).unwrap();
 
-    let mut session = Session::start(&repo, &["--walkthrough-file", file.to_str().unwrap()], None);
+    let mut session =
+        Session::start(&repo, &["-w", "--walkthrough-file", file.to_str().unwrap()], None);
     let first = session.wait_for("Next: Name the bottom");
     assert!(first.contains("EDGES") && first.contains("1  Name the top"));
 
@@ -979,7 +983,12 @@ case "$*" in
     while [ -e "$d/stall" ]; do sleep 0.05; done
     if [ -e "$d/comments.json" ]; then cat "$d/comments.json"; else echo '[[]]'; fi ;;
   *v3.diff*) cat "$d/diff" ;;
-  */files*) cat "$d/files.json" ;;
+  */files*)
+    cat "$d/files.json"
+    if [ -f "$d/next-pull.json" ]; then
+      mv "$d/next-files.json" "$d/files.json"
+      mv "$d/next-pull.json" "$d/pull.json"
+    fi ;;
   *) cat "$d/pull.json" ;;
 esac
 "#,
@@ -1025,6 +1034,30 @@ fn a_pull_request_opens_with_codiffs_hunk_ids() {
         ) && calls.lines().all(|call| call.starts_with("api --hostname github.com ")),
         "{calls}"
     );
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
+fn a_push_during_loading_reloads_the_file_list() {
+    let repo = review();
+    repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
+    let gh = fake_gh();
+    std::fs::write(
+        gh.path().join("next-pull.json"),
+        r#"{"title":"New revision","head":{"sha":"def456"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        gh.path().join("next-files.json"),
+        r#"[[{"filename":"new.rs","status":"added","patch":"@@ -0,0 +1 @@\n+new"}]]"#,
+    )
+    .unwrap();
+    let program = gh.path().join("gh");
+    let mut session =
+        Session::start_env(&repo, &["#7"], None, &[("CODIFF_GH_PATH", program.to_str().unwrap())]);
+    let screen = session.wait_for("new.rs");
+    assert!(screen.contains("New revision"), "{screen}");
     session.send(b"q");
     assert!(session.wait_exit().success());
 }

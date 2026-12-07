@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! `codiff setup rex`, which the launcher runs as `codiff --setup-rex LAUNCHER`, and its
 //! `--remove`, against a Rex configuration in a temporary directory, with a stand-in for
 //! `rex` that logs how it was called.

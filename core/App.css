@@ -1904,6 +1904,36 @@ html[data-codiff-platform='darwin'] .sidebar {
   position: relative;
 }
 
+.review:has(> .earlier-review-drafts) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.earlier-review-drafts {
+  border-bottom: 1px solid var(--file-border);
+  font: 13px/1.5 var(--font-sans);
+  max-height: 35vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 8px 16px;
+}
+
+.earlier-review-drafts summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.earlier-review-drafts > div {
+  margin-block: 12px;
+}
+
+.earlier-review-drafts p {
+  margin-block: 4px;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
 .app-shell > .review {
   container: desktop-review / inline-size;
 }

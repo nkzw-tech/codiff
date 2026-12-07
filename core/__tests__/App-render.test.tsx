@@ -1468,6 +1468,60 @@ test('tree sidebar subtly mutes files currently marked viewed', async () => {
   });
 });
 
+test('recovers a draft from a removed PR file before approving the new revision', async () => {
+  const source = {
+    headSha: 'after',
+    provider: 'github',
+    title: 'Review',
+    type: 'pull-request',
+    url: 'https://github.com/example/repo/pull/1',
+  } as const;
+  const draft = {
+    body: 'Check the removed file',
+    filePath: 'removed.ts',
+    id: 'orphan',
+    lineNumber: 1,
+    reviewedHead: 'before',
+    sectionId: 'removed.ts:pr:1',
+    side: 'additions',
+  } as const;
+  const submit = vi.fn(async () => {});
+  const changeReviewDraft = vi.fn();
+  window.codiff = createCodiffMock({
+    changeReviewDraft,
+    getRepositoryState: vi.fn(async () => ({
+      ...repositoryState,
+      draftScope: 'pr',
+      files: [createChangedFile('current.ts')],
+      savedDrafts: [draft],
+      source,
+    })),
+    submitPullRequestReview: submit,
+  });
+  using alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  await using app = await renderReact(<App />);
+  const approve = () =>
+    app.container.querySelector<HTMLButtonElement>('[aria-label="Approve review"]')!;
+  await waitFor(() => expect(approve()).toBeTruthy());
+  await act(async () => approve().click());
+  expect(alert).toHaveBeenCalledWith(expect.stringContaining('earlier revision'));
+  expect(submit).not.toHaveBeenCalled();
+  const panel = app.container.querySelector('details.earlier-review-drafts')!;
+  panel.querySelector('summary')!.click();
+  expect(panel.textContent).toContain('removed.ts:1');
+  expect(panel.textContent).toContain(draft.body);
+  const discard = [...panel.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Discard',
+  )!;
+  await act(async () => discard.click());
+  expect(changeReviewDraft).toHaveBeenCalledWith('pr', draft.id, draft.body, null);
+  expect(app.container.querySelector('.earlier-review-drafts')).toBeNull();
+  await act(async () => approve().click());
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({ comments: [], event: 'APPROVE', source }),
+  );
+});
+
 test('GitHub Viewed state loads, saves checkbox changes, and reconciles on refresh', async () => {
   const file = createChangedFile('src/app.ts');
   const source = {

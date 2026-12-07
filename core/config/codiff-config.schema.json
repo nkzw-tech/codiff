@@ -86,6 +86,11 @@
           "default": false,
           "description": "Show full files in diffs instead of collapsing unchanged lines between hunks."
         },
+        "interface": {
+          "type": "string",
+          "enum": ["app", "tui"],
+          "description": "Where the codiff command opens reviews. Defaults to the app. The first interactive --tui launch offers to save a preference."
+        },
         "lastRepositoryPath": {
           "type": "string",
           "default": "",
