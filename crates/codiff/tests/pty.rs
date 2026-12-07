@@ -1144,6 +1144,52 @@ fn open_pull_request(
 }
 
 #[test]
+fn a_half_written_draft_crosses_clients_and_is_cleared_after_publication() {
+    let repo = review();
+    repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
+    let gh = fake_gh();
+    let home = TempDir::new().unwrap();
+    let mut first = open_pull_request(&repo, &gh, &home, &[]);
+    first.wait_for("fn pr() {}");
+    first.send(b"jcCarry this draft");
+    first.wait_for("Carry this draft");
+    first.child.kill().unwrap();
+    first.wait_exit();
+    let desktop = |script: &str| {
+        let prelude = r#"const assert = require('node:assert/strict');
+            const {draftScope,readDrafts,changeDraft} = require('./electron/review-state.cjs');
+            const scope = draftScope({source:{type:'pull-request',url:'https://github.com/owner/repo/pull/7'}});
+            const drafts = readDrafts(scope);"#;
+        let result = std::process::Command::new("node")
+            .args(["-e", &format!("{prelude}\n{script}")])
+            .env("CODIFF_CONFIG_DIR", home.path())
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    };
+    desktop(
+        r#"assert.equal(drafts.length,1);
+        const [draft] = drafts;
+        assert.equal(draft.body, 'Carry this draft');
+        assert.equal(draft.reviewedHead,'abc123');
+        assert.equal(draft.sectionId,'src/app.rs:pull-request:7');
+        changeDraft(scope,draft.id,draft.body,{...draft,body:'Edited on desktop'});"#,
+    );
+    let mut second = open_pull_request(&repo, &gh, &home, &[]);
+    second.wait_for("Edited on desktop");
+    assert!(!gh.path().join("posts").exists());
+    second.send(b"Sc\r");
+    second.wait_for("Review submitted.");
+    second.send(b"q");
+    assert!(second.wait_exit().success());
+    desktop("assert.equal(drafts.length,0)");
+    let posts = std::fs::read_to_string(gh.path().join("posts")).unwrap();
+    assert_eq!(posts.lines().count(), 1);
+    assert!(posts.contains("Edited on desktop") && posts.contains("abc123"));
+}
+
+#[test]
 fn a_review_goes_to_github_with_its_summary() {
     let repo = review();
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);

@@ -2,6 +2,7 @@
 
 mod app;
 pub mod comments;
+mod drafts;
 pub mod highlight;
 pub mod keys;
 mod markdown;
@@ -124,7 +125,17 @@ pub async fn run(
             app.author = author(&app.state.root).await;
             app.in_rex = crate::rex::own_block().map(|own| app::InRex { own, from: from_block });
             app.agent = settings.as_ref().map(Settings::label).unwrap_or_default();
+            let mut drafts = crate::config::home().map(|home| {
+                drafts::Store::new(home.join("review-state.sqlite"), &app.state, source.as_ref())
+            });
+            if let Some(store) = &mut drafts
+                && let Err(error) = store.restore(&mut app, source.as_ref())
+            {
+                app.notice = Some(format!("Could not load drafts: {error}"));
+            }
             let mut session = Session {
+                drafts,
+                reservation: None,
                 watcher,
                 source,
                 options: Options { show_whitespace: config.show_whitespace },
@@ -164,6 +175,8 @@ pub async fn run(
 /// What the event loop keeps besides the app: how to read the review again, and the
 /// work going on in the background.
 struct Session {
+    drafts: Option<drafts::Store>,
+    reservation: Option<i64>,
     handoff: crate::cli::Handoff,
     /// The links the last frame made the terminal open.
     linked: Vec<view::ShownLink>,
@@ -420,9 +433,17 @@ impl Session {
         let result = result.unwrap_or_else(|| Err("Sending stopped.".to_owned()));
         let (send, draft, _) = self.sending.take().expect("sending");
         app.sending = false;
+        let finish_error = self.reservation.take().and_then(|until| {
+            self.drafts.as_mut()?.finish(send.drafts(draft.as_ref()), until, result.is_ok()).err()
+        });
         match result {
             Ok(()) => {
                 app.sent(send, draft.as_ref());
+                if let Some(error) = finish_error {
+                    let reason = format!("Published, but could not clear saved drafts: {error}");
+                    app.notice = Some(reason.clone());
+                    return Some(reason);
+                }
                 None
             }
             Err(error) => {
@@ -448,6 +469,25 @@ impl Session {
             app::Send::Comment(id) => app.drafts.get(*id).cloned(),
             app::Send::Review { .. } => None,
         };
+        let publishing = send.drafts(draft.as_ref());
+        if !publishing.is_empty()
+            && let Some(store) = &mut self.drafts
+        {
+            match store.sync(app).and_then(|()| store.reserve(publishing)) {
+                Ok(until) => self.reservation = Some(until),
+                Err(error) => {
+                    if let Some(draft) = &draft
+                        && let Some(local) =
+                            app.drafts.drafts.iter_mut().find(|local| local.id == draft.id)
+                    {
+                        local.posting = false;
+                    }
+                    app.send_error = Some(error.to_string());
+                    app.notice = Some(error.to_string());
+                    return false;
+                }
+            }
+        }
         let root = app.state.root.clone();
         let draft_head = draft.as_ref().and_then(|draft| draft.head_sha.clone());
         let (job, comment) = (send.clone(), draft.as_ref().map(Draft::comment));
@@ -588,6 +628,11 @@ async fn event_loop(
             break;
         }
     }
+    if let Some(store) = &mut session.drafts
+        && let Err(error) = store.sync(&app)
+    {
+        failed.push(format!("Could not save drafts: {error}"));
+    }
     failed.extend(app.unsent());
     // A review's own comments are gone once codiff quits, so the reviewer learns whether
     // those on their way got to the agent.
@@ -612,6 +657,11 @@ async fn review(
 ) -> Result<()> {
     let mut keys = EventStream::new();
     while !app.quit {
+        if let Some(store) = &mut session.drafts
+            && let Err(error) = store.sync(app)
+        {
+            app.notice = Some(format!("Could not save drafts: {error}"));
+        }
         while let Some(update) = session.generation.as_mut().and_then(Generation::poll) {
             if matches!(update, Update::Done(_)) {
                 session.generation = None;
@@ -676,8 +726,17 @@ async fn review(
             session.apply_settings(app);
         }
         // A reading that is in goes first, so a refresh asked for meanwhile can start now.
-        if !typing {
+        if !typing && session.sending.is_none() && app.send.is_empty() {
+            let refreshing = session.refreshing.is_some();
             session.take_refreshed(app).await;
+            if refreshing
+                && session.refreshing.is_none()
+                && app.refresh_error.is_none()
+                && let Some(store) = &mut session.drafts
+                && let Err(error) = store.restore(app, session.source.as_ref())
+            {
+                app.notice = Some(format!("Could not reload drafts: {error}"));
+            }
         }
         // GitHub must have the marks the reviewer made before it is asked for them again,
         // and one reading at a time is enough.

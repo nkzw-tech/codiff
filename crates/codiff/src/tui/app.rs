@@ -62,6 +62,7 @@ pub enum Status {
 
 /// A question being written, and the line it is about.
 pub struct Composer {
+    pub draft: Option<Draft>,
     pub purpose: Purpose,
     pub title: String,
     pub text: String,
@@ -148,6 +149,15 @@ pub enum Send {
         drafts: Vec<Draft>,
         head_sha: String,
     },
+}
+
+impl Send {
+    pub fn drafts<'a>(&'a self, single: Option<&'a Draft>) -> &'a [Draft] {
+        match self {
+            Self::Comment(_) => single.map_or(&[], std::slice::from_ref),
+            Self::Review { drafts, .. } => drafts,
+        }
+    }
 }
 
 /// A question asked this session, and its answer once it comes, which a card under its
@@ -265,7 +275,7 @@ pub struct App {
     pub send: VecDeque<Send>,
     /// Comments GitHub refused, with why, waiting for the text being written to finish
     /// before they are written again.
-    refused: VecDeque<(Draft, String)>,
+    pub(super) refused: VecDeque<(Draft, String)>,
     pub sending: bool,
     pub send_error: Option<String>,
     /// The summary of a review GitHub refused, to start the next try with.
@@ -745,7 +755,33 @@ impl App {
 
     pub fn open_composer(&mut self, purpose: Purpose, title: String, text: String) {
         let inline = purpose.inline();
-        self.composer = Some(Composer { purpose, title, text });
+        let draft = match &purpose {
+            Purpose::NewDraft(target) | Purpose::PostComment(target) => {
+                let section = self
+                    .state
+                    .files
+                    .iter()
+                    .find(|file| file.path == target.path)
+                    .and_then(|file| file.sections.get(target.section));
+                Some(Draft {
+                    id: 0,
+                    shared_id: uuid::Uuid::new_v4().to_string(),
+                    section_id: section.map(|section| section.id.clone()).unwrap_or_default(),
+                    posting: matches!(purpose, Purpose::PostComment(_)),
+                    head_sha: self.state.pull_request.as_ref().map(|pr| pr.head_sha.clone()),
+                    path: target.path.clone(),
+                    line: target.line,
+                    old_side: target.old_side,
+                    text: target.text.clone(),
+                    body: text.clone(),
+                    start: None,
+                    section: self.state.pull_request.is_none().then(|| self.section_of(target)),
+                })
+            }
+            Purpose::EditDraft(_, id) => self.drafts.get(*id).cloned(),
+            _ => None,
+        };
+        self.composer = Some(Composer { purpose, title, text, draft });
         self.rebuild_if_inline(inline);
     }
 
@@ -796,8 +832,9 @@ impl App {
             }
             // A review's summary may be empty.
             KeyCode::Enter if !composer.text.trim().is_empty() || !inline => {
-                let Composer { purpose, text, .. } = self.composer.take().expect("composing");
-                self.finish_input(purpose, text);
+                let Composer { purpose, text, draft, .. } =
+                    self.composer.take().expect("composing");
+                self.finish_input(purpose, text, draft);
             }
             KeyCode::Backspace => {
                 if composer.text.pop().is_none() {
@@ -1486,7 +1523,10 @@ impl App {
         // Its line comes into view, as it is written under it.
         self.go_to(&target);
         let title = format!("Comment on {}", target.label());
-        self.open_composer(Purpose::PostComment(target), title, draft.body);
+        self.open_composer(Purpose::PostComment(target), title, draft.body.clone());
+        if let Some(composer) = &mut self.composer {
+            composer.draft = Some(draft);
+        }
         // The text being written hides the bottom line's error, so it shows beside it.
         self.notice = Some(format!("Not sent: {error}"));
     }
@@ -1592,7 +1632,7 @@ impl App {
     }
 
     /// Takes the text asked for.
-    pub fn finish_input(&mut self, purpose: Purpose, text: String) {
+    fn finish_input(&mut self, purpose: Purpose, text: String, draft: Option<Draft>) {
         let text = text.trim().to_owned();
         if let Purpose::ReviewBody(event) = purpose {
             let Some(pr) = &self.state.pull_request else { return };
@@ -1625,19 +1665,11 @@ impl App {
                 }
                 self.rebuild_keeping_lines();
             }
-            Purpose::NewDraft(target) | Purpose::PostComment(target) => {
-                let section = self.state.pull_request.is_none().then(|| self.section_of(&target));
-                let id = self.drafts.add(Draft {
-                    id: 0,
-                    posting,
-                    head_sha: self.state.pull_request.as_ref().map(|pr| pr.head_sha.clone()),
-                    path: target.path,
-                    line: target.line,
-                    old_side: target.old_side,
-                    text: target.text,
-                    body: text,
-                    section,
-                });
+            Purpose::NewDraft(_) | Purpose::PostComment(_) => {
+                let Some(draft) = draft else {
+                    return;
+                };
+                let id = self.drafts.add(Draft { body: text, posting, ..draft });
                 if posting {
                     self.send.push_back(Send::Comment(id));
                 }
@@ -1851,7 +1883,7 @@ impl App {
 
     /// Rebuilds the rows after only the rows that wrap changed, as when the width changes
     /// or an answer comes in, keeping the cursor and the view on their lines.
-    fn rebuild_keeping_lines(&mut self) {
+    pub(super) fn rebuild_keeping_lines(&mut self) {
         let (cursor, scroll) = (place(&self.rows, self.cursor), place(&self.rows, self.scroll));
         self.rebuild();
         self.cursor = row_at(&self.rows, cursor);

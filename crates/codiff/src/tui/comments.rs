@@ -20,6 +20,9 @@ pub const CARD_BAR: &str = "  ┃ ";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Draft {
     pub id: u64,
+    pub shared_id: String,
+    pub section_id: String,
+    pub start: Option<(u32, bool)>,
     pub posting: bool,
     pub head_sha: Option<String>,
     pub path: String,
@@ -41,7 +44,7 @@ impl Draft {
             path: self.path.clone(),
             line: self.line,
             old_side: self.old_side,
-            start: None,
+            start: self.start,
             body: self.body.clone(),
         }
     }
@@ -240,9 +243,10 @@ fn draft_hunks<'a>(
         .flatten()
         .enumerate()
         .filter(move |(index, _)| {
-            draft
-                .section
-                .is_none_or(|kind| sections.get(*index).is_some_and(|section| section.kind == kind))
+            sections.get(*index).is_some_and(|section| section.id == draft.section_id)
+                && draft.section.is_none_or(|kind| {
+                    sections.get(*index).is_some_and(|section| section.kind == kind)
+                })
         })
         .flat_map(|(_, hunks)| hunks)
 }
@@ -325,6 +329,13 @@ pub fn review_comments(
 
 fn location(draft: &Draft) -> String {
     let side = if draft.old_side { "Old" } else { "New" };
+    if let Some((start, old)) = draft.start {
+        if old == draft.old_side {
+            return format!("{side} lines {start}-{}", draft.line);
+        }
+        let first = if old { "Old" } else { "New" };
+        return format!("{first} line {start} to {side} line {}", draft.line);
+    }
     format!("{side} line {}", draft.line)
 }
 

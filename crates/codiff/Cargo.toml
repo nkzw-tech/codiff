@@ -36,6 +36,7 @@ two-face.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10.9"
 
 [dev-dependencies]
