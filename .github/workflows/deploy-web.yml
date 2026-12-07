@@ -26,6 +26,8 @@ env:
 
 jobs:
   deploy:
+    # Forks have no deployment secrets, so the deploy would only fail there.
+    if: github.repository == 'nkzw-tech/codiff'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
