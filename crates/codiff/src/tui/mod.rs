@@ -55,7 +55,7 @@ pub enum Narrative {
     /// A walkthrough file, read again for each diff so the author can update it.
     File(PathBuf),
     /// An agent, which writes a walkthrough for each diff.
-    Agent(Generator),
+    Agent,
 }
 
 /// What is under review, as read from where.
@@ -79,7 +79,7 @@ pub struct Setup {
     pub config_path: Option<PathBuf>,
     /// The agent the command line picks over the settings'.
     pub agent: Option<Agent>,
-    pub settings: Settings,
+    pub settings: Result<Settings, String>,
     /// What the first screen says, such as why it has no walkthrough.
     pub notice: Option<String>,
 }
@@ -114,11 +114,11 @@ pub async fn run(
         Ok(()) => {
             let mut app = App::new(state, label, style, keymap, mode, None, viewed);
             app.notice = app.keymap.left_off().or(notice);
-            app.can_regenerate = matches!(narrative, Narrative::Agent(_));
+            app.can_regenerate = matches!(narrative, Narrative::Agent);
             app.comments_prefix = config.review_comments_prefix.clone();
             app.author = author(&app.state.root).await;
             app.in_rex = crate::rex::own_block().map(|own| app::InRex { own, from: from_block });
-            app.agent = settings.label();
+            app.agent = settings.as_ref().map(Settings::label).unwrap_or_default();
             let mut session = Session {
                 watcher,
                 source,
@@ -166,7 +166,7 @@ struct Session {
     generation: Option<Generation>,
     watcher: Option<Watcher>,
     /// The agent that answers questions.
-    settings: Settings,
+    settings: Result<Settings, String>,
     asking: Vec<Asking>,
     viewed_sync: ViewedSync,
     /// What is on its way to GitHub.
@@ -236,11 +236,7 @@ impl Session {
         }
         app.keymap = keymap;
         app.comments_prefix = config.review_comments_prefix.clone();
-        app.agent = settings.label();
-        if let Narrative::Agent(generator) = &mut self.narrative {
-            generator.settings = settings.clone();
-            generator.custom_prompt = config.walkthrough_prompt.clone();
-        }
+        app.agent = settings.as_ref().map(Settings::label).unwrap_or_default();
         self.settings = settings;
         if config.diff_style != self.config.diff_style {
             app.set_style(config.diff_style);
@@ -259,6 +255,15 @@ impl Session {
             None => "Settings applied.".to_owned(),
         });
         self.config = config;
+    }
+
+    fn generator(&self) -> Option<Generator> {
+        Some(Generator {
+            settings: self.settings.as_ref().ok()?.clone(),
+            source: self.source.clone(),
+            custom_prompt: self.config.walkthrough_prompt.clone(),
+            cache: crate::generation::default_cache(),
+        })
     }
 
     /// Pastes the comments in the background, as Rex takes a moment.
@@ -299,11 +304,17 @@ impl Session {
                 Err(error) => app.status = Some(app::Status::Failed(format!("{error:#}"))),
             },
             // An agent has nothing to write about an empty diff.
-            Narrative::Agent(_) if app.state.files.is_empty() => {}
-            Narrative::Agent(generator) => match generator.cached(&app.state).filter(|_| cached) {
-                Some(walkthrough) => app.open_walkthrough(walkthrough),
-                None => self.generation = Some(generate(app, generator, previous.as_ref())),
-            },
+            Narrative::Agent if app.state.files.is_empty() => {}
+            Narrative::Agent => {
+                let Some(generator) = self.generator() else {
+                    app.notice = self.settings.clone().err();
+                    return;
+                };
+                match generator.cached(&app.state).filter(|_| cached) {
+                    Some(walkthrough) => app.open_walkthrough(walkthrough),
+                    None => self.generation = Some(generate(app, &generator, previous.as_ref())),
+                }
+            }
         }
     }
 
@@ -485,9 +496,7 @@ impl Session {
         };
         // An agent that started meanwhile, for another `r`, writes on.
         let agent = match &self.narrative {
-            Narrative::Agent(generator) if regenerate && self.generation.is_none() => {
-                Some(generator)
-            }
+            Narrative::Agent if regenerate && self.generation.is_none() => self.generator(),
             _ => None,
         };
         self.watcher = watcher;
@@ -499,7 +508,7 @@ impl Session {
             self.reread_file(app).await;
             if let Some(generator) = agent {
                 let previous = app.walkthrough.clone();
-                self.generation = Some(generate(app, generator, previous.as_ref()));
+                self.generation = Some(generate(app, &generator, previous.as_ref()));
             }
             return;
         }
@@ -511,7 +520,7 @@ impl Session {
             self.reread_file(app).await;
             if let Some(generator) = agent {
                 let previous = app.walkthrough.clone();
-                self.generation = Some(generate(app, generator, previous.as_ref()));
+                self.generation = Some(generate(app, &generator, previous.as_ref()));
             }
             return;
         }
@@ -592,8 +601,15 @@ async fn review(
         session.asking.retain(|asking| app.waiting(asking.id()));
         for id in std::mem::take(&mut app.to_ask) {
             if let Some(asked) = app.answers.iter().find(|asked| asked.id == id) {
+                let settings = match &session.settings {
+                    Ok(settings) => settings,
+                    Err(reason) => {
+                        app.answer(id, Err(reason.clone()));
+                        continue;
+                    }
+                };
                 session.asking.push(Asking::start(
-                    &session.settings,
+                    settings,
                     &app.state,
                     session.source.as_ref(),
                     &asked.target,

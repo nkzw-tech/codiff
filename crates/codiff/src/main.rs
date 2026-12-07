@@ -58,15 +58,17 @@ async fn run(cli: Cli) -> Result<()> {
     let options = Options { show_whitespace: config.show_whitespace };
     let walkthrough =
         cli.writes_walkthrough(&config, || agent::Agent::any_available(agent::available));
-    let notice = (cli.setting_asks(&config) && !walkthrough)
-        .then(|| {
+    let settings = config.agent_settings(cli.agent, agent::available);
+    if cli.walkthrough
+        && let Err(reason) = &settings
+    {
+        anyhow::bail!("{reason}");
+    }
+    let notice = settings.as_ref().err().cloned().or_else(|| {
+        (cli.setting_asks(&config) && !walkthrough).then(|| {
             "No walkthrough, since codiff finds none of Codex, Claude Code, and pi.".to_owned()
         })
-        .or_else(|| {
-            // An agent picked on the command line is the one that runs.
-            let agent = config.unsupported_agent.as_ref().filter(|_| cli.agent.is_none())?;
-            Some(format!("The terminal doesn't run {agent} yet, so another agent writes."))
-        });
+    });
     let (state, source) = if walkthrough {
         read_walkthrough_state(&target.repo, target.source.as_ref(), options).await?
     } else {
@@ -90,24 +92,15 @@ async fn run(cli: Cli) -> Result<()> {
         true => Some(watcher::Watcher::start(state.root.clone()).await),
         false => None,
     };
-    // The agent writes walkthroughs with -w or Rex's key and answers questions either way.
-    let settings = config.agent_settings(cli.agent, agent::available);
-    let generator = walkthrough.then(|| generation::Generator {
-        source: source.clone(),
-        settings: settings.clone(),
-        custom_prompt: config.walkthrough_prompt.clone(),
-        cache: generation::default_cache(),
-    });
-
     // A walkthrough file must fit the diff it opens with, which the review then checks
     // again after each refresh.
-    let narrative = match (&cli.walkthrough_file, generator) {
+    let narrative = match (&cli.walkthrough_file, walkthrough) {
         (Some(path), _) => {
             tui::read_walkthrough_file(path, &state).await?;
             tui::Narrative::File(path.clone())
         }
-        (None, Some(generator)) => tui::Narrative::Agent(generator),
-        (None, None) => tui::Narrative::None,
+        (None, true) => tui::Narrative::Agent,
+        (None, false) => tui::Narrative::None,
     };
     let viewed = tui::viewed::Viewed::load(
         config::state().map(|state| state.join("viewed.json")),

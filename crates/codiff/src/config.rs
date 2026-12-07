@@ -129,7 +129,14 @@ impl Config {
         &self,
         agent: Option<Agent>,
         available: impl Fn(Agent) -> bool,
-    ) -> Settings {
+    ) -> Result<Settings, String> {
+        if agent.is_none()
+            && let Some(name) = &self.unsupported_agent
+        {
+            return Err(format!(
+                "The terminal doesn't run {name} yet. Select a supported --agent to use AI."
+            ));
+        }
         let agent = agent.or(self.agent).unwrap_or_else(|| Agent::first_available(available));
         let (model, effort) = match agent {
             Agent::Codex => {
@@ -146,7 +153,7 @@ impl Config {
             }
             Agent::Pi => (self.pi_model.clone(), None),
         };
-        Settings { agent, model, effort }
+        Ok(Settings { agent, model, effort })
     }
 }
 
@@ -334,7 +341,7 @@ mod tests {
                 "openAIModel": "gpt-5.5", "openAIReasoningEffort": "high"}}"#,
         )
         .unwrap();
-        let settings = |agent| config.agent_settings(agent, |_| true);
+        let settings = |agent| config.agent_settings(agent, |_| true).unwrap();
         let pi = settings(None);
         assert_eq!((pi.agent, pi.model.as_deref(), pi.effort), (Agent::Pi, Some("gpt"), None));
         let claude = settings(Some(Agent::Claude));
@@ -350,21 +357,21 @@ mod tests {
     fn without_an_agent_the_first_installed_one_writes() {
         let config = parse("").unwrap();
         let only = |installed: &'static [Agent]| move |agent| installed.contains(&agent);
-        let claude = config.agent_settings(None, only(&[Agent::Claude, Agent::Pi]));
+        let claude = config.agent_settings(None, only(&[Agent::Claude, Agent::Pi])).unwrap();
         assert_eq!((claude.agent, claude.model.as_deref()), (Agent::Claude, Some("sonnet")));
         assert_eq!(
-            config.agent_settings(None, only(&[Agent::Pi, Agent::Codex])).agent,
+            config.agent_settings(None, only(&[Agent::Pi, Agent::Codex])).unwrap().agent,
             Agent::Codex
         );
-        // An agent the terminal can't run yet is left for the first installed one.
+        // Selecting a different provider requires a command-line override.
         let opencode = parse(r#"{"settings": {"agentBackend": "opencode"}}"#).unwrap();
         assert_eq!(opencode.unsupported_agent.as_deref(), Some("opencode"));
-        assert_eq!(opencode.agent_settings(None, only(&[Agent::Pi])).agent, Agent::Pi);
+        assert!(opencode.agent_settings(None, only(&[Agent::Pi])).is_err());
     }
 
     #[test]
     fn codex_is_the_default_agent_with_codiffs_model() {
-        let settings = |text: &str| parse(text).unwrap().agent_settings(None, |_| false);
+        let settings = |text: &str| parse(text).unwrap().agent_settings(None, |_| false).unwrap();
         let codex = settings("");
         assert_eq!(
             (codex.agent, codex.model.as_deref(), codex.effort.as_deref()),
