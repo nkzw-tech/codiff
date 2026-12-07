@@ -224,7 +224,7 @@ const draftQueries = Object.fromEntries(
 );
 /** @typedef {import('../core/types.ts').StoredReviewDraft | import('../core/types.ts').ReviewSummaryDraft} SavedDraft */
 /** @param {string} scope @returns {Array<SavedDraft>} */
-const readDrafts = (scope) => {
+const readStoredDrafts = (scope) => {
   if (!existsSync(databasePath())) return [];
   const db = open();
   try {
@@ -238,7 +238,7 @@ const readDrafts = (scope) => {
 };
 
 /** @param {string} scope @param {string} id @param {string | null} previousBody @param {SavedDraft | null} draft */
-const changeDraft = (scope, id, previousBody, draft) => {
+const writeStoredDraft = (scope, id, previousBody, draft) => {
   const db = open();
   try {
     const next = draft?.body.trim() ? JSON.stringify(draft) : null;
@@ -248,11 +248,88 @@ const changeDraft = (scope, id, previousBody, draft) => {
       : previousBody == null
         ? db.prepare(draftQueries['add-draft']).run(scope, id, next)
         : db.prepare(draftQueries['edit-draft']).run(next, scope, id, previousBody);
-    if (result.changes !== 1)
-      throw new Error('This draft changed in another review. Refresh to read the saved version.');
+    if (result.changes !== 1) throw new DraftConflict();
   } finally {
     db.close();
   }
+};
+
+class DraftConflict extends Error {
+  constructor(
+    message = 'This draft changed in another review. Copy your edit and refresh to read the saved version.',
+  ) {
+    super(message);
+  }
+}
+
+// Keep the latest readable snapshot and any unflushed edits available to desktop windows
+// during a storage outage. A retry compares with the last durable body, even after several edits.
+/** @type {Map<string, Map<string, SavedDraft>>} */
+const snapshots = new Map();
+/** @type {Map<string, Map<string, {previousBody: string | null, draft: SavedDraft | null}>>} */
+const pending = new Map();
+/** @param {string} scope */
+const draftCacheKey = (scope) => JSON.stringify([databasePath(), scope]);
+
+/** @param {string} scope @param {string} id @param {string | null} previousBody @param {SavedDraft | null} draft */
+const changeDraft = (scope, id, previousBody, draft) => {
+  const key = draftCacheKey(scope);
+  const edits = pending.get(key) ?? new Map();
+  const previous = edits.get(id);
+  if (previous && (previous.draft?.body ?? null) !== previousBody) throw new DraftConflict();
+  const durableBody = previous ? previous.previousBody : previousBody;
+  try {
+    writeStoredDraft(scope, id, durableBody, draft);
+  } catch (error) {
+    if (error instanceof DraftConflict) {
+      if (!previous) throw error;
+      if (draft)
+        throw new DraftConflict(
+          'This draft changed in another review. Copy your in-memory edit, then discard it and refresh to read the stored version.',
+        );
+      // Discard only the unsaved edit if another client has since changed the stored draft.
+      edits.delete(id);
+      if (!edits.size) pending.delete(key);
+      return true;
+    }
+    edits.set(id, { previousBody: durableBody, draft });
+    pending.set(key, edits);
+    return false;
+  }
+  edits.delete(id);
+  if (!edits.size) pending.delete(key);
+  const snapshot = snapshots.get(key) ?? new Map();
+  if (draft) snapshot.set(id, draft);
+  else snapshot.delete(id);
+  if (snapshot.size) snapshots.set(key, snapshot);
+  else snapshots.delete(key);
+  return true;
+};
+
+/** @param {string} scope @returns {Array<SavedDraft>} */
+const readDrafts = (scope) => {
+  const key = draftCacheKey(scope);
+  try {
+    const documents = new Map(readStoredDrafts(scope).map((draft) => [draft.id, draft]));
+    if (documents.size) snapshots.set(key, documents);
+    else snapshots.delete(key);
+    for (const [id, edit] of pending.get(key) ?? []) {
+      try {
+        changeDraft(scope, id, edit.draft?.body ?? null, edit.draft);
+      } catch (error) {
+        // A competing write leaves the local edit available for copying or discarding.
+        if (!(error instanceof DraftConflict)) throw error;
+      }
+    }
+  } catch {
+    // A read failure leaves the last known snapshot available in this process.
+  }
+  const visible = new Map(snapshots.get(key));
+  for (const [id, { draft }] of pending.get(key) ?? []) {
+    if (draft) visible.set(id, draft);
+    else visible.delete(id);
+  }
+  return [...visible.values()];
 };
 
 // Reserve the displayed versions as one transaction before contacting GitHub.
@@ -260,6 +337,16 @@ const changeDraft = (scope, id, previousBody, draft) => {
 /** @template T @param {string | undefined} scope @param {ReadonlyArray<Pick<SavedDraft,'id' | 'body'>> | undefined} drafts @param {()=>T} publish */
 const publishDrafts = async (scope, drafts, publish) => {
   if (!scope || !drafts?.length) return publish();
+  const key = draftCacheKey(scope);
+  for (const { id, body } of drafts) {
+    const edit = pending.get(key)?.get(id);
+    if (!edit) continue;
+    if (!edit.draft || edit.draft.body !== body) throw new DraftConflict();
+    if (!changeDraft(scope, id, body, edit.draft))
+      throw new Error(
+        'Draft storage is unavailable. Your draft is still in memory. Retry submission when storage is available.',
+      );
+  }
   const db = open();
   const until = Math.floor(Date.now() / 1000) + 600;
   try {
@@ -286,6 +373,7 @@ const publishDrafts = async (scope, drafts, publish) => {
       );
       for (const { id } of drafts) finish.run(scope, id, until);
       db.exec('COMMIT');
+      if (sent) for (const { id } of drafts) snapshots.get(key)?.delete(id);
     }
   } finally {
     db.close();

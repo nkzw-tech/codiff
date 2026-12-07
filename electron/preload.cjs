@@ -49,6 +49,8 @@ const readReviewDrafts = (scope) => {
   return result.drafts;
 };
 
+const draftStorageWarnings = new Set();
+
 /** @type {Window['codiff']} */
 const codiff = {
   applyUpdate: () => ipcRenderer.invoke('codiff:applyUpdate'),
@@ -85,8 +87,14 @@ const codiff = {
   readReviewSummary: (scope, id) =>
     readReviewDrafts(scope)?.find((draft) => draft.id === id) ?? null,
   changeReviewDraft: (scope, id, previousBody, draft) => {
-    const error = ipcRenderer.sendSync('codiff:changeReviewDraft', scope, id, previousBody, draft);
-    if (error) throw new Error(error);
+    const result = ipcRenderer.sendSync('codiff:changeReviewDraft', scope, id, previousBody, draft);
+    if (typeof result === 'string') throw new Error(result);
+    if (result?.inMemory && !draftStorageWarnings.has(scope)) {
+      draftStorageWarnings.add(scope);
+      window.alert(
+        'Codiff could not save this draft to disk. Your edits are in memory. Copy them before quitting or retry once storage is available.',
+      );
+    }
   },
   saveReviewProgress: (change) => ipcRenderer.invoke('codiff:saveReviewProgress', change),
   getRepositoryState: (source) => {

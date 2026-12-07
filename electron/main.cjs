@@ -1889,8 +1889,7 @@ ipcMain.on('codiff:changeReviewDraft', (event, scope, id, previousBody, draft) =
   try {
     if (!scope || windowDraftScopes.get(event.sender.id) !== scope)
       throw new Error('The review source changed. Reopen it to edit this draft.');
-    changeDraft(scope, id, previousBody, draft);
-    event.returnValue = null;
+    event.returnValue = changeDraft(scope, id, previousBody, draft) ? null : { inMemory: true };
   } catch (error) {
     event.returnValue = error instanceof Error ? error.message : String(error);
   }
