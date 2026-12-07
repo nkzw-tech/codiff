@@ -2,7 +2,13 @@
 -- and paste into it.
 
 local TERM = "com.superlogical.terminal"
-local AGENTS = { codex = "Codex", claude = "Claude Code", pi = "Pi" }
+local AGENTS = {
+  codex = "Codex",
+  claude = "Claude Code",
+  opencode = "OpenCode",
+  pi = "Pi",
+  agy = "Antigravity",
+}
 
 -- A failed Rex call returns nil and an error message.
 local function must(res, err)

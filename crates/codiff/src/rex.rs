@@ -118,6 +118,14 @@ mod tests {
     use super::pasteable;
 
     #[test]
+    fn comments_go_to_every_agent_the_terminal_runs() {
+        for agent in crate::agent::Agent::PREFERRED {
+            let entry = format!("{} = \"{}\"", agent.name(), agent.label());
+            assert!(super::ACTIONS.contains(&entry), "actions.lua should list {entry}");
+        }
+    }
+
+    #[test]
     fn a_paste_keeps_no_terminal_controls_to_end_it_early() {
         let code = "let end = \"\x1b[201~\";\r\n\techo \u{9b}201~done\x07";
         assert_eq!(pasteable(code), "let end = \"[201~\";\n\techo 201~done");
