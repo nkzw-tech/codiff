@@ -54,9 +54,17 @@ const osxNotarize =
 module.exports = {
   hooks: {
     packageAfterCopy: async (_forgeConfig, buildPath, _electronVersion, platform, arch) => {
-      if ((platform === 'darwin' || platform === 'linux') && (arch === 'arm64' || arch === 'x64')) {
+      if (
+        (platform === 'darwin' || platform === 'linux' || platform === 'win32') &&
+        (arch === 'arm64' || arch === 'x64')
+      ) {
         const cpu = arch === 'arm64' ? 'aarch64' : 'x86_64';
-        const target = cpu + (platform === 'darwin' ? '-apple-darwin' : '-unknown-linux-gnu');
+        const target =
+          cpu +
+          { darwin: '-apple-darwin', linux: '-unknown-linux-gnu', win32: '-pc-windows-msvc' }[
+            platform
+          ];
+        const executable = platform === 'win32' ? 'codiff.exe' : 'codiff';
         const targetDir = join(__dirname, 'target');
         await promisify(execFile)(
           'cargo',
@@ -74,8 +82,8 @@ module.exports = {
           { cwd: __dirname },
         );
         await copyFile(
-          join(targetDir, target, 'release/codiff'),
-          join(buildPath, 'bin/codiff-tui'),
+          join(targetDir, target, 'release', executable),
+          join(buildPath, 'bin', executable),
         );
       }
 
@@ -159,6 +167,7 @@ module.exports = {
       /^\/\.rustfmt\.toml$/,
       /^\/Cargo\.(?:toml|lock)$/,
       /^\/README\.md$/,
+      /^\/bin\/codiff\.cmd$/,
       /^\/coverage(?:$|\/)/,
       /^\/docs(?:$|\/)/,
       /^\/examples(?:$|\/)/,

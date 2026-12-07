@@ -8,6 +8,18 @@ const { parseReviewUrl, resolveReviewUrl } = reviewSource;
 
 export const flagDefinitions = [
   {
+    name: 'app',
+    short: 'a',
+    type: 'boolean',
+    description: 'Open the desktop app for this review.',
+  },
+  {
+    name: 'tui',
+    short: 't',
+    type: 'boolean',
+    description: 'Open the terminal for this review (--terminal also works).',
+  },
+  {
     argument: '<codex|claude|opencode|pi|agy>',
     description: 'Override the agent backend for this session.',
     name: 'agent',
@@ -117,7 +129,7 @@ export const flagDefinitions = [
 const usageExamples = [
   { command: 'codiff', description: 'Review staged and unstaged changes.' },
   { command: 'codiff /path/to/repo', description: 'Review changes in a specific repository.' },
-  { command: 'codiff --tui [target]', description: 'Open a terminal review on macOS or Linux.' },
+  { command: 'codiff --tui [target]', description: 'Open a terminal review.' },
   { command: 'codiff main', description: 'Review the current branch against main.' },
   { command: 'codiff a1b2c3d', description: 'Review a specific commit.' },
   { command: "codiff '#75'", description: 'Review pull request #75.' },

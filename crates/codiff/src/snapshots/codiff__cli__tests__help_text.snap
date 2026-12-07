@@ -10,6 +10,10 @@ Arguments:
   [TARGET]...  What to review: a repository path, a commit, a branch, a `base..head` range, or a pull request as `pr 75`, `#75`, or a URL. Defaults to local changes
 
 Options:
+  -t, --tui
+          Open the terminal for this review [alias: --terminal]
+  -a, --app
+          Open the desktop app for this review
   -v, --version
           Show the version number and exit
       --commit <REF>

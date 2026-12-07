@@ -876,7 +876,7 @@ const createPackagedInstall = async (executableName: string, executableScript: s
 
 test('the packaged TUI receives the original arguments and working directory', async () => {
   await using install = await createPackagedInstall('codiff', fakePackagedExecutable);
-  const binary = join(install.binPath, 'codiff-tui');
+  const binary = join(install.binPath, 'codiff');
   await writeFile(binary, '#!/bin/sh\npwd -P\nprintf "%s\\n" "$@"\n');
   await chmod(binary, 0o755);
   const args = ['--walkthrough-file', 'a b.json', '--commit', 'HEAD'];
@@ -884,7 +884,11 @@ test('the packaged TUI receives the original arguments and working directory', a
     cwd: install.directory,
     env: install.env,
   });
-  expect(stdout.trimEnd().split('\n')).toEqual([await realpath(install.directory), ...args]);
+  expect(stdout.trimEnd().split('\n')).toEqual([
+    await realpath(install.directory),
+    '--tui',
+    ...args,
+  ]);
 });
 
 for (const executableName of ['codiff.exe', 'codiff']) {

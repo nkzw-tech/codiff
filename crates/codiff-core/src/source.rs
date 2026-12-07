@@ -307,7 +307,12 @@ pub fn github_repository(url: &str) -> Option<(String, String)> {
 }
 
 fn is_explicit_path(arg: &str) -> bool {
-    arg.starts_with('/') || arg.starts_with("./") || arg.starts_with("../")
+    let path = Path::new(arg);
+    path.is_absolute()
+        || matches!(
+            path.components().next(),
+            Some(std::path::Component::CurDir | std::path::Component::ParentDir)
+        )
 }
 
 fn parse_range(arg: &str) -> Option<(String, String, bool)> {

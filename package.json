@@ -30,7 +30,7 @@
   "type": "module",
   "main": "./electron/main.cjs",
   "scripts": {
-    "build": "vp run --filter '@nkzw/codiff-core' build && vp run --filter '@nkzw/codiff-service' build && vp run --filter '@nkzw/codiff-web' build && vp build",
+    "build": "cargo build --locked -p codiff --target-dir target && vp run --filter '@nkzw/codiff-core' build && vp run --filter '@nkzw/codiff-service' build && vp run --filter '@nkzw/codiff-web' build && vp build",
     "codiff": "node ./bin/codiff.js",
     "dev": "vp dev --host 127.0.0.1",
     "dev:app": "ELECTRON_RENDERER_URL=http://127.0.0.1:5173 node ./bin/codiff.js",

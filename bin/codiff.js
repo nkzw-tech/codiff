@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -122,11 +122,40 @@ const runCodiffUpdate = () => {
 
 const run = async () => {
   const rawArguments = process.argv.slice(2);
-  if (rawArguments[0] === '--tui') {
-    if (process.platform !== 'darwin' && process.platform !== 'linux') {
-      throw new Error('Terminal mode is available on macOS and Linux.');
+  const desktop = process.env.CODIFF_DESKTOP_CLI === '1';
+  delete process.env.CODIFF_DESKTOP_CLI;
+  if (!desktop) {
+    const executable = process.platform === 'win32' ? 'codiff.exe' : 'codiff';
+    const bundled = join(root, 'bin', executable);
+    const checkout = existsSync(join(root, 'crates/codiff/Cargo.toml'));
+    if (existsSync(bundled) || checkout) {
+      let launcher = bundled;
+      const env = { ...process.env };
+      if (!existsSync(bundled)) {
+        launcher = join(root, 'target/debug', executable);
+        if (!existsSync(launcher)) {
+          const build = spawnSync(
+            'cargo',
+            ['build', '--quiet', '--locked', '-p', 'codiff', '--target-dir', 'target'],
+            { cwd: root, stdio: 'inherit' },
+          );
+          if (build.error) throw build.error;
+          if (build.status !== 0) {
+            process.exitCode = build.status ?? 1;
+            return;
+          }
+        }
+        env.CODIFF_APP_PATH ??= join(root, 'bin/codiff.js');
+        env.CODIFF_CLI_NODE = process.execPath;
+      }
+      if (process.platform !== 'win32') {
+        process.execve(launcher, [launcher, ...rawArguments], env);
+      }
+      const result = spawnSync(launcher, rawArguments, { env, stdio: 'inherit' });
+      if (result.error) throw result.error;
+      process.exitCode = result.status ?? 1;
+      return;
     }
-    process.execve('/bin/sh', ['sh', join(root, 'bin/codiff-app'), ...rawArguments], process.env);
   }
   if (rawArguments.length === 1 && rawArguments[0] === 'update') {
     process.exitCode = await runCodiffUpdate();

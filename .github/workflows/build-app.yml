@@ -190,6 +190,16 @@ jobs:
           pnpm exec electron-forge make --platform=win32 --arch=x64
           test -d ./out
 
+      - name: Verify Windows CLI in the packaged app
+        shell: pwsh
+        run: |
+          $cli = Resolve-Path './out/Codiff-win32-x64/resources/app/bin/codiff.exe'
+          $env:CODIFF_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'cli-smoke'
+          $help = & $cli --app --help
+          if ($LASTEXITCODE -ne 0 -or ($help -join "\n") -notmatch '--share') { throw 'Desktop CLI failed' }
+          $help = & $cli --tui --help
+          if ($LASTEXITCODE -ne 0 -or ($help -join "\n") -notmatch '--check') { throw 'Terminal CLI failed' }
+
       - name: Attach Windows App to Release
         shell: bash
         env:
