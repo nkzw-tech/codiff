@@ -18,5 +18,5 @@ Options:
       --agent <AGENT>            Override the agent backend for this session [possible values: codex, claude, pi]
   -t, --terminal                 Open in the terminal this time, whatever `settings.interface` says
   -a, --app                      Open in the Codiff app this time, whatever `settings.interface` says
-  -v, --version                  Print version [alias: -V]
+  -v, --version                  Print version
   -h, --help                     Print help

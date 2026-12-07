@@ -71,7 +71,7 @@ pub struct Cli {
     pub app: bool,
 
     /// Print version.
-    #[arg(short = 'v', long, visible_short_alias = 'V', action = clap::ArgAction::Version)]
+    #[arg(short = 'v', long, action = clap::ArgAction::Version)]
     version: (),
 }
 
@@ -155,5 +155,8 @@ mod tests {
     fn rejects_conflicting_walkthrough_sources() {
         assert!(parse(&["-w", "--walkthrough-file", "w.json"]).is_err());
         assert!(parse(&["--agent", "opencode"]).is_err());
+        let kind = |args: &[&str]| parse(args).unwrap_err().kind();
+        assert_eq!(kind(&["-v"]), clap::error::ErrorKind::DisplayVersion);
+        assert_eq!(kind(&["-V"]), clap::error::ErrorKind::UnknownArgument, "the app has -v alone");
     }
 }

@@ -105,7 +105,7 @@ fn request(args: &[OsString]) -> Request {
                     _ => kept.push(flag),
                 }
             }
-            request.prints |= kept.contains(['h', 'v', 'V']);
+            request.prints |= kept.contains(['h', 'v']);
             if !kept.is_empty() {
                 request.app_args.push(format!("-{kept}").into());
             }
@@ -349,10 +349,12 @@ mod tests {
             assert!(error.contains(expected), "{error}");
         };
         // What prints and exits doesn't wait for an answer first.
-        for words in ["-v", "-h", "--version", "--help", "-wV", "--walkthrough-guide"] {
+        for words in ["-v", "-h", "--version", "--help", "-wv", "--walkthrough-guide"] {
             assert_eq!(error(choose(words, None, true, true)), open(App), "{words}");
             assert_eq!(error(choose(words, None, false, true)), open(Terminal), "{words}");
         }
+        // The app doesn't take -V, so it is no version flag here either.
+        assert_eq!(error(choose("-V", None, true, true)), Ok(Choice::Ask));
 
         fails(choose("-a", None, false, true), "can't find the Codiff app");
         fails(choose("--plan p.md", None, false, true), "needs the Codiff app");
