@@ -52,7 +52,7 @@ fn setup_keeps_the_settings_and_remove_takes_everything_out() {
 
     let output = setup(config.path(), &rex);
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(read(&init), "rex.bind(\"cmd+d\", \"pane.split\")\nrequire(\"codiff\")\n");
+    assert_eq!(read(&init), "require(\"codiff\")\nrex.bind(\"cmd+d\", \"pane.split\")");
     let action = read(&config.path().join("codiff_open.lua"));
     assert!(action.contains(&format!("local BIN = \"{LAUNCHER}\"\n")), "{action}");
     assert!(action.contains("codiff_toggle") && action.contains("\"--tui\""), "{action}");
@@ -75,10 +75,27 @@ fn setup_keeps_the_settings_and_remove_takes_everything_out() {
 
     let output = remove(config.path(), &rex);
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(read(&init), "rex.bind(\"cmd+d\", \"pane.split\")\n");
+    assert_eq!(read(&init), "rex.bind(\"cmd+d\", \"pane.split\")");
     assert!(!settings.exists());
     assert!(!config.path().join("codiff_open.lua").exists());
     assert_eq!(read(&bin.path().join("calls")).matches("config reload").count(), 3);
+}
+
+#[test]
+fn setup_preserves_a_returning_config_and_its_preamble() {
+    let config = TempDir::new().unwrap();
+    let bin = TempDir::new().unwrap();
+    let rex = fake_rex(bin.path());
+    let init = config.path().join("init.lua");
+    let original = "\u{feff}#!/usr/bin/lua\r\nlocal settings = {}\r\nreturn settings";
+    std::fs::write(&init, original).unwrap();
+    assert!(setup(config.path(), &rex).status.success());
+    assert_eq!(
+        read(&init),
+        original.replace("local settings", "require(\"codiff\")\r\nlocal settings")
+    );
+    assert!(remove(config.path(), &rex).status.success());
+    assert_eq!(read(&init), original);
 }
 
 #[test]
@@ -124,6 +141,21 @@ fn setup_and_remove_leave_files_that_arent_codiffs() {
 }
 
 #[test]
+fn a_rejected_reload_restores_the_original_files() {
+    let config = TempDir::new().unwrap();
+    let init = config.path().join("init.lua");
+    let action = config.path().join("codiff_open.lua");
+    std::fs::write(&init, "return {}").unwrap();
+    std::fs::write(&action, "-- codiff writes this file. Previous version").unwrap();
+    let result = setup(config.path(), Path::new("/usr/bin/false"));
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("rex config reload failed"));
+    assert_eq!(read(&init), "return {}");
+    assert_eq!(read(&action), "-- codiff writes this file. Previous version");
+    assert!(!config.path().join("codiff.lua").exists());
+}
+
+#[test]
 fn setup_says_how_to_reload_when_rex_cannot() {
     let config = TempDir::new().unwrap();
     let output = setup(config.path(), Path::new("/nonexistent/rex"));
@@ -164,7 +196,7 @@ fn setup_and_remove_write_through_a_linked_configuration() {
     let output = setup(config.path(), &rex);
     assert!(output.status.success(), "{output:?}");
     assert!(init.is_symlink(), "the link stays");
-    assert_eq!(read(&source), "keep()\nrequire(\"codiff\")\n");
+    assert_eq!(read(&source), "require(\"codiff\")\nkeep()\n");
 
     let output = remove(config.path(), &rex);
     assert!(output.status.success(), "{output:?}");

@@ -35,10 +35,11 @@ fn beside(init: &Path, name: &str) -> PathBuf {
     init.parent().unwrap_or(Path::new(".")).join(name)
 }
 
-fn read(path: &Path) -> Result<String> {
+fn read(path: &Path) -> Result<Option<String>> {
     match std::fs::read_to_string(path) {
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(String::new()),
-        read => read.with_context(|| format!("Could not read {}", path.display())),
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("Could not read {}", path.display())),
     }
 }
 
@@ -86,6 +87,17 @@ fn quote(text: &str) -> String {
     quoted
 }
 
+/// Lua accepts a BOM and a first-line interpreter directive before any statements.
+fn split_preamble(text: &str) -> (&str, &str) {
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let body = if body.starts_with('#') {
+        body.split_once('\n').map_or("", |(_, rest)| rest)
+    } else {
+        body
+    };
+    text.split_at(text.len() - body.len())
+}
+
 fn is_require(line: &str) -> bool {
     let line = line.trim();
     line == REQUIRE || line.starts_with(&format!("{REQUIRE} --"))
@@ -114,9 +126,10 @@ pub fn setup(launcher: &Path) -> Result<()> {
             );
         }
     }
-    let mut text = read(&init)?;
-    let has_settings = !read(&settings)?.is_empty();
-    if !ours(&read(&action)?, ACTION_MARK) {
+    let init_before = read(&init)?;
+    let settings_before = read(&settings)?;
+    let action_before = read(&action)?;
+    if !ours(action_before.as_deref().unwrap_or_default(), ACTION_MARK) {
         bail!(
             "{} isn't codiff's, so codiff setup rex leaves it and stops. Move it, then run codiff setup rex again.",
             action.display()
@@ -127,31 +140,51 @@ pub fn setup(launcher: &Path) -> Result<()> {
         .with_context(|| format!("Could not create {}", directory.display()))?;
 
     let bin = format!("local BIN = {}", quote(&launcher.to_string_lossy()));
-    write(
+    let mut edits = vec![(
         &action,
-        &format!(
+        action_before,
+        format!(
             "{ACTION_MARK} Do not edit it. Your settings are in {SETTINGS}.\n{bin}\n{ACTION_LUA}"
         ),
-    )?;
-    println!("wrote {}", action.display());
-
-    if has_settings {
-        println!("kept your settings in {}", settings.display());
-    } else {
-        write(&settings, SETTINGS_LUA)?;
-        println!("wrote {} with your settings", settings.display());
+    )];
+    if settings_before.as_deref().unwrap_or_default().is_empty() {
+        edits.push((&settings, settings_before, SETTINGS_LUA.to_owned()));
+    }
+    let (preamble, body) = split_preamble(init_before.as_deref().unwrap_or_default());
+    if !body.lines().any(is_require) {
+        // A top-level return must be the final statement in its block.
+        let newline = if body.contains("\r\n") { "\r\n" } else { "\n" };
+        let separator =
+            if preamble.contains('#') && !preamble.ends_with('\n') { newline } else { "" };
+        let installed = format!("{preamble}{separator}{REQUIRE}{newline}{body}");
+        edits.push((&init, init_before, installed));
     }
 
-    if !text.lines().any(is_require) {
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
+    let mut written = 0;
+    let result = edits
+        .iter()
+        .try_for_each(|(path, _, contents)| {
+            write(path, contents)?;
+            written += 1;
+            Ok(())
+        })
+        .and_then(|()| reload());
+    if let Err(error) = result {
+        for (path, before, after) in edits[..written].iter().rev() {
+            // A concurrent edit belongs to the user.
+            if read(path)?.as_ref() == Some(after) {
+                if let Some(text) = before {
+                    write(path, text)?;
+                } else {
+                    std::fs::remove_file(path)?;
+                }
+            }
         }
-        text.push_str(REQUIRE);
-        text.push('\n');
-        write(&init, &text)?;
-        println!("added {REQUIRE} to {}", init.display());
+        return Err(error);
     }
-    reload();
+    for (path, _, _) in edits {
+        println!("wrote {}", path.display());
+    }
     println!(
         "Press shift+cmd+r, or run \"Toggle Codiff\" from the command palette, to open Codiff."
     );
@@ -163,14 +196,15 @@ pub fn setup(launcher: &Path) -> Result<()> {
 /// codiff's stays, and is named.
 pub fn remove() -> Result<()> {
     let init = init_path()?;
-    let text = read(&init)?;
-    if text.lines().any(is_require) {
-        let kept: Vec<&str> = text.split('\n').filter(|line| !is_require(line)).collect();
-        write(&init, &kept.join("\n"))?;
+    let text = read(&init)?.unwrap_or_default();
+    let (preamble, body) = split_preamble(&text);
+    if body.lines().any(is_require) {
+        let kept: String = body.split_inclusive('\n').filter(|line| !is_require(line)).collect();
+        write(&init, &format!("{preamble}{kept}"))?;
     }
     for (name, mark) in [(SETTINGS, SETTINGS_MARK), (ACTION, ACTION_MARK)] {
         let path = beside(&init, name);
-        if !ours(&read(&path)?, mark) {
+        if !ours(read(&path)?.as_deref().unwrap_or_default(), mark) {
             println!("left {}, which isn't codiff's", path.display());
             continue;
         }
@@ -182,22 +216,23 @@ pub fn remove() -> Result<()> {
         }
     }
     println!("removed the Codiff actions, the key, and the settings from Rex");
-    reload();
-    Ok(())
+    reload()
 }
 
-fn reload() {
+fn reload() -> Result<()> {
     let reloaded = Command::new(crate::rex::program()).args(["config", "reload"]).output();
     match reloaded {
         Ok(output) if output.status.success() => println!("reloaded Rex's configuration"),
-        Ok(output) => eprintln!(
-            "Reload Rex's configuration yourself: rex config reload ({})",
+        Ok(output) => bail!(
+            "rex config reload failed ({}): {}",
+            output.status,
             crate::tui::text::printable(String::from_utf8_lossy(&output.stderr).trim())
         ),
         Err(error) => {
             eprintln!("Reload Rex's configuration yourself: rex config reload ({error})")
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
