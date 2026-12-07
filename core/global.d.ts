@@ -125,6 +125,9 @@ declare global {
       openFile: (path: string, lineNumber?: number) => Promise<void>;
       openReleasePage: () => Promise<void>;
       openRepositoryFolder: () => Promise<void>;
+      readReviewDrafts?: (
+        scope: string,
+      ) => ReadonlyArray<import('./types.ts').StoredReviewDraft> | null;
       readReviewSummary?: (
         scope: string,
         id: string,

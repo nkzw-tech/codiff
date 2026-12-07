@@ -236,3 +236,27 @@ test('a refresh keeps drafts pinned for immediate and batched GitHub submission'
   expect(submitPullRequestComment).not.toHaveBeenCalled();
   expect(submitPullRequestReview).not.toHaveBeenCalled();
 });
+
+test('returning to the desktop picks up terminal edits and deletions without publishing', async () => {
+  const readReviewDrafts = vi.fn(() => [] as Array<ReviewComment>);
+  const changeReviewDraft = vi.fn();
+  window.codiff = { ...originalCodiff, changeReviewDraft, readReviewDrafts };
+  await using view = await renderAppReviewComments({ ...workingTreeState, draftScope: 'local' });
+  readReviewDrafts.mockReturnValue([comment]);
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(view.getState().reviewComments).toEqual([comment]);
+  const updated = { ...comment, body: 'From terminal' };
+  readReviewDrafts.mockReturnValue([updated]);
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(view.getState().reviewComments).toEqual([updated]);
+  readReviewDrafts.mockReturnValue([]);
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(view.getState().reviewComments).toEqual([]);
+  expect(changeReviewDraft).not.toHaveBeenCalled();
+});

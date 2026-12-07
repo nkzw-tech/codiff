@@ -1,10 +1,11 @@
-import { useCallback, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { CodiffAgentBackend } from '../../config/types.ts';
 import type { ReviewComment } from '../../lib/app-types.ts';
 import {
   getPendingPullRequestReviewComments,
   getReviewDraftLineText,
   getReviewCommentRangeProps,
+  mergeSavedReviewDrafts,
   toPullRequestReviewComment,
 } from '../../lib/review-comments.ts';
 import type {
@@ -73,6 +74,56 @@ export function useAppReviewComments({
   // The editor owns its text until blur. Persist each change while keeping that
   // fast path and compare against the last body this editor actually saved.
   const editing = useRef<{ body: string; id: string; scope: string } | null>(null);
+  useEffect(() => {
+    const reload = () => {
+      const scope = stateRef.current?.draftScope;
+      if (
+        !scope ||
+        !window.codiff.readReviewDrafts ||
+        pullRequestReviewSubmitting ||
+        activeReviewCommentDraftRef.current
+      ) {
+        return;
+      }
+      let saved;
+      try {
+        saved = window.codiff.readReviewDrafts(scope);
+      } catch (error) {
+        window.alert(String(error));
+        return;
+      }
+      if (!saved) {
+        return;
+      }
+      const before = reviewCommentsRef.current;
+      const after = mergeSavedReviewDrafts(saved, before);
+      const prior = new Set(before);
+      const next = new Set(after);
+      const paths = new Set(
+        [...before.filter((c) => !next.has(c)), ...after.filter((c) => !prior.has(c))].map(
+          (c) => c.filePath,
+        ),
+      );
+      if (!paths.size) {
+        return;
+      }
+      editing.current = null;
+      reviewCommentsRef.current = after;
+      setReviewComments(after);
+      for (const path of paths) {
+        onCommentFileChange(path);
+      }
+    };
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, [
+    stateRef,
+    activeReviewCommentDraftRef,
+    reviewCommentsRef,
+    onCommentFileChange,
+    pullRequestReviewSubmitting,
+  ]);
+
   const persist = useCallback(
     (id: string, body: string) => {
       const scope = stateRef.current?.draftScope;

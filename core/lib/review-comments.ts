@@ -490,20 +490,35 @@ export const getReviewCommentsFromState = (
   }),
 ];
 
-// Refreshing the repository state to pick up Markdown edits must not discard
-// locally created review comments, which only live in React state. Comments
-// from the refreshed state win over local ones that share an id.
+// Retain empty editors, thread replies, and in-flight UI state when reloading durable drafts.
+export const mergeSavedReviewDrafts = (
+  saved: ReadonlyArray<ReviewComment>,
+  current: ReadonlyArray<ReviewComment>,
+) => {
+  const previous = new Map(current.map((comment) => [comment.id, comment]));
+  const drafts = saved.map((draft) => {
+    const local = previous.get(draft.id);
+    previous.delete(draft.id);
+    return local?.body === draft.body && local.reviewedHead === draft.reviewedHead ? local : draft;
+  });
+  return [...previous.values()]
+    .filter((comment) => comment.isReadOnly || comment.threadId || !comment.body.trim())
+    .concat(drafts);
+};
+
 export const getRefreshedReviewComments = (
   state: RepositoryState,
   currentComments: ReadonlyArray<ReviewComment>,
 ): ReadonlyArray<ReviewComment> =>
-  mergeReviewComments(
-    getReviewCommentsFromState(state),
-    currentComments.filter(
-      (comment) =>
-        !comment.isReadOnly && (!state.savedDrafts || !comment.body.trim() || !!comment.threadId),
-    ),
-  );
+  state.savedDrafts
+    ? mergeSavedReviewDrafts(state.savedDrafts, [
+        ...getReviewCommentsFromState({ ...state, savedDrafts: undefined }),
+        ...currentComments.filter((comment) => !comment.isReadOnly),
+      ])
+    : mergeReviewComments(
+        getReviewCommentsFromState(state),
+        currentComments.filter((comment) => !comment.isReadOnly),
+      );
 
 export const getVisibleReviewComments = (
   comments: ReadonlyArray<ReviewComment>,

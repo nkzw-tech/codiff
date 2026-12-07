@@ -1883,12 +1883,12 @@ ipcMain.handle('codiff:getRepositoryState', async (event, source) => {
     : reviewed;
 });
 
-ipcMain.on('codiff:readReviewSummary', (event, scope, id) => {
+ipcMain.on('codiff:readReviewDrafts', (event, scope) => {
   try {
     event.returnValue =
       scope && scope === windowDraftScopes.get(event.sender.id)
-        ? { draft: readDrafts(scope).find((draft) => draft.id === id) ?? null }
-        : { draft: null };
+        ? { drafts: readDrafts(scope) }
+        : { drafts: null };
   } catch (error) {
     event.returnValue = { error: String(error) };
   }

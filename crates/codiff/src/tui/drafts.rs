@@ -203,17 +203,20 @@ impl Store {
         Self { path, scope: scope(state, source), saved: Documents::new() }
     }
 
-    pub fn restore(&mut self, app: &mut App, source: Option<&Source>) -> Result<()> {
-        let next_scope = scope(&app.state, source);
+    pub fn refresh(&mut self, app: &mut App, source: Option<&Source>) -> Result<()> {
+        self.scope = scope(&app.state, source);
+        self.restore(app)
+    }
+
+    pub fn restore(&mut self, app: &mut App) -> Result<()> {
         let mut docs = Vec::new();
         if self.path.exists() {
             let db = open(&self.path)?;
             let mut read = db.prepare(sql!("read-drafts"))?;
-            for row in read.query_map([&next_scope], |row| row.get::<_, String>(0))? {
+            for row in read.query_map([&self.scope], |row| row.get::<_, String>(0))? {
                 docs.push(serde_json::from_str::<Record>(&row?)?);
             }
         }
-        self.scope = next_scope;
         // Keep local numeric ids stable for the cursor and agent replies.
         let old = std::mem::take(&mut app.drafts.drafts);
         let mut next = old.iter().map(|draft| draft.id).max().unwrap_or_default();

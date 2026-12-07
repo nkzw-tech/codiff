@@ -31,9 +31,9 @@ use futures_util::StreamExt;
 use ratatui::DefaultTerminal;
 use ratatui::buffer::Cell;
 use ratatui::crossterm::event::{
-    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
-    KeyEventKind, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
-    PushKeyboardEnhancementFlags,
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture, Event, KeyEventKind, KeyboardEnhancementFlags,
+    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
@@ -129,7 +129,7 @@ pub async fn run(
                 drafts::Store::new(home.join("review-state.sqlite"), &app.state, source.as_ref())
             });
             if let Some(store) = &mut drafts
-                && let Err(error) = store.restore(&mut app, source.as_ref())
+                && let Err(error) = store.restore(&mut app)
             {
                 app.notice = Some(format!("Could not load drafts: {error}"));
             }
@@ -767,7 +767,7 @@ async fn review(
                 && session.refreshing.is_none()
                 && app.refresh_error.is_none()
                 && let Some(store) = &mut session.drafts
-                && let Err(error) = store.restore(app, session.source.as_ref())
+                && let Err(error) = store.refresh(app, session.source.as_ref())
             {
                 app.notice = Some(format!("Could not reload drafts: {error}"));
             }
@@ -813,6 +813,11 @@ async fn review(
             key = keys.next() => match key {
                 Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => app.handle_key(key),
                 Some(Ok(Event::Mouse(mouse))) => app.handle_mouse(mouse),
+                Some(Ok(Event::FocusGained)) if !typing && session.sending.is_none() && app.send.is_empty() && app.refused.is_empty() => {
+                    if let Some(store) = &mut session.drafts && let Err(error) = store.restore(app) {
+                        app.notice = Some(format!("Could not reload drafts: {error}"));
+                    }
+                }
                 Some(Ok(Event::Paste(text))) => app.paste(&text),
                 Some(Ok(_)) => {}
                 Some(Err(error)) => return Err(error.into()),
@@ -935,13 +940,20 @@ fn capture_input() -> std::io::Result<()> {
     execute!(
         stdout(),
         EnableMouseCapture,
+        EnableFocusChange,
         EnableBracketedPaste,
         PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
     )
 }
 
 fn release_input() -> std::io::Result<()> {
-    execute!(stdout(), PopKeyboardEnhancementFlags, DisableMouseCapture, DisableBracketedPaste)
+    execute!(
+        stdout(),
+        PopKeyboardEnhancementFlags,
+        DisableFocusChange,
+        DisableMouseCapture,
+        DisableBracketedPaste
+    )
 }
 
 /// Starts an agent on the review, handing it `previous` to update.

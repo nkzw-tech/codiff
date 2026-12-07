@@ -1211,6 +1211,12 @@ fn a_half_written_draft_crosses_clients_and_is_cleared_after_publication() {
     let mut second = open_pull_request(&repo, &gh, &home, &[]);
     second.wait_for("Edited on desktop");
     assert!(!gh.path().join("posts").exists());
+    desktop(
+        r#"const [draft] = drafts;
+        changeDraft(scope,draft.id,draft.body,{...draft,body:'Changed while TUI open'});"#,
+    );
+    second.send(b"\x1b[I");
+    second.wait_for("Changed while TUI open");
     second.send(b"ScMy summary");
     second.wait_for("My summary");
     second.child.kill().unwrap();
@@ -1221,7 +1227,7 @@ fn a_half_written_draft_crosses_clients_and_is_cleared_after_publication() {
         changeDraft(scope,summary.id,summary.body,{...summary,body:'Ready from desktop'});"#,
     );
     let mut second = open_pull_request(&repo, &gh, &home, &[]);
-    second.wait_for("Edited on desktop");
+    second.wait_for("Changed while TUI open");
     second.send(b"Sc");
     second.wait_for("Ready from desktop");
     second.send(b"\r");
@@ -1232,7 +1238,7 @@ fn a_half_written_draft_crosses_clients_and_is_cleared_after_publication() {
     let posts = std::fs::read_to_string(gh.path().join("posts")).unwrap();
     assert_eq!(posts.lines().count(), 1);
     assert!(
-        posts.contains("Edited on desktop")
+        posts.contains("Changed while TUI open")
             && posts.contains("Ready from desktop")
             && posts.contains("abc123")
     );

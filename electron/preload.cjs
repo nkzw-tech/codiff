@@ -39,6 +39,16 @@ if (document.documentElement) {
   window.addEventListener('DOMContentLoaded', applyPlatformAttribute, { once: true });
 }
 
+/**
+ * @param {string} scope
+ * @returns {Array<import('./review-state.cjs').SavedDraft> | null}
+ */
+const readReviewDrafts = (scope) => {
+  const result = ipcRenderer.sendSync('codiff:readReviewDrafts', scope);
+  if (result.error) throw new Error(result.error);
+  return result.drafts;
+};
+
 /** @type {Window['codiff']} */
 const codiff = {
   applyUpdate: () => ipcRenderer.invoke('codiff:applyUpdate'),
@@ -70,11 +80,10 @@ const codiff = {
     ipcRenderer.invoke('codiff:getRepositoryHistory', limit, source),
   getReviewProjects: () => ipcRenderer.invoke('codiff:getReviewProjects'),
   listReviewRequests: (query) => ipcRenderer.invoke('codiff:listReviewRequests', query),
-  readReviewSummary: (scope, id) => {
-    const result = ipcRenderer.sendSync('codiff:readReviewSummary', scope, id);
-    if (result.error) throw new Error(result.error);
-    return result.draft;
-  },
+  readReviewDrafts: (scope) =>
+    readReviewDrafts(scope)?.filter((draft) => 'filePath' in draft) ?? null,
+  readReviewSummary: (scope, id) =>
+    readReviewDrafts(scope)?.find((draft) => draft.id === id) ?? null,
   changeReviewDraft: (scope, id, previousBody, draft) => {
     const error = ipcRenderer.sendSync('codiff:changeReviewDraft', scope, id, previousBody, draft);
     if (error) throw new Error(error);
