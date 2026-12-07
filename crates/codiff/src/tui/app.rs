@@ -1545,6 +1545,15 @@ impl App {
         self.chooser = Some(Choice { title, options });
     }
 
+    pub fn review_comments(&self) -> Option<(usize, String)> {
+        comments::review_comments(
+            &self.state.files,
+            &self.code,
+            &self.drafts,
+            self.comments_prefix.as_deref(),
+        )
+    }
+
     pub fn sent_comments(&mut self, outgoing: &Outgoing, agent: &str) {
         self.notice =
             Some(format!("Pasted {} into {agent}, to send from there.", outgoing.amount()));
@@ -2045,22 +2054,19 @@ impl App {
                     self.notice = Some("Comments on a pull request go to GitHub.".to_owned());
                     return;
                 }
-                if self.in_rex.is_none() {
-                    self.notice = Some("Comments go to an agent in Rex.".to_owned());
-                    return;
-                }
                 if self.to_send.is_some() || self.delivering {
                     self.notice = Some("Still sending the comments.".to_owned());
                     return;
                 }
-                let prefix = self.comments_prefix.as_deref();
-                let written =
-                    comments::review_comments(&self.state.files, &self.code, &self.drafts, prefix);
-                let Some((count, text)) = written else {
+                let Some((count, text)) = self.review_comments() else {
                     self.notice = Some("No comments to send.".to_owned());
                     return;
                 };
-                self.to_send = Some(Outgoing { count, text, to: None });
+                if self.in_rex.is_none() {
+                    self.quit = true;
+                } else {
+                    self.to_send = Some(Outgoing { count, text, to: None });
+                }
             }
             Action::DeleteComment => match self.comment_at_cursor() {
                 Some(CommentRef::Draft(_)) if self.on_its_way() => {}

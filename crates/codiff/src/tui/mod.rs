@@ -110,7 +110,7 @@ pub async fn run(
         let _ = release_input();
         hook(info);
     }));
-    let (result, failed) = match capture_input() {
+    let (result, failed, comments) = match capture_input() {
         Ok(()) => {
             let mut app = App::new(state, label, style, keymap, mode, None, viewed);
             app.notice = app.keymap.left_off().or(notice);
@@ -141,10 +141,13 @@ pub async fn run(
             session.narrate(&mut app, None, true).await;
             event_loop(&mut terminal, app, session).await
         }
-        Err(error) => (Err(error.into()), Vec::new()),
+        Err(error) => (Err(error.into()), Vec::new(), None),
     };
     let _ = release_input();
     ratatui::restore();
+    if let Some(comments) = comments {
+        println!("{}", text::printable(&comments));
+    }
     // What didn't reach GitHub or the agent shows even when the terminal failed.
     for failure in failed {
         eprintln!("codiff: {}", text::printable(&failure));
@@ -552,7 +555,7 @@ async fn event_loop(
     terminal: &mut DefaultTerminal,
     mut app: App,
     mut session: Session,
-) -> (Result<()>, Vec<String>) {
+) -> (Result<()>, Vec<String>, Option<String>) {
     // What is on its way to GitHub is settled even when the review stops on an error.
     let reviewed = review(terminal, &mut app, &mut session).await;
     // A mark GitHub refuses after the reviewer quit is still undone, so it isn't saved.
@@ -576,7 +579,12 @@ async fn event_loop(
     if session.generation.is_some() {
         report("idle", "Walkthrough stopped");
     }
-    (reviewed, failed)
+    let comments = if app.state.pull_request.is_none() && app.in_rex.is_none() {
+        app.review_comments().map(|(_, text)| text)
+    } else {
+        None
+    };
+    (reviewed, failed, comments)
 }
 
 /// Shows the review and takes its keys until the reviewer quits.

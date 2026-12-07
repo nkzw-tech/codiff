@@ -2238,7 +2238,7 @@ fn sending_without_comments_says_so() {
 }
 
 #[test]
-fn comments_go_nowhere_outside_rex() {
+fn local_comments_are_exported_outside_rex() {
     let mut app = app(DiffStyle::Unified);
     render(&mut app, 110, 40);
     move_on(&mut app, SectionKind::Staged, "pub mod b;");
@@ -2247,7 +2247,8 @@ fn comments_go_nowhere_outside_rex() {
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Char('m'));
     assert!(app.to_send.is_none());
-    assert_eq!(app.notice.as_deref(), Some("Comments go to an agent in Rex."));
+    assert!(app.quit);
+    assert!(app.review_comments().unwrap().1.contains("src/lib.rs"));
 }
 
 #[test]
