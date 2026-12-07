@@ -8,6 +8,16 @@ import type {
 import type { CodeViewInstance, ReviewComment } from './app-types.ts';
 import { parseSectionDiffWithOptions } from './diff.ts';
 
+export const isDraftFromEarlierRevision = (
+  draft: Pick<ReviewComment, 'reviewedHead' | 'reviewedBase'>,
+  head?: string,
+  base?: string,
+) =>
+  Boolean(
+    (draft.reviewedHead && draft.reviewedHead !== head) ||
+    (draft.reviewedBase && draft.reviewedBase !== base),
+  );
+
 export const isInteractiveReviewEvent = (event: PointerEvent) =>
   event.composedPath().some(
     (target) =>
@@ -499,7 +509,11 @@ export const mergeSavedReviewDrafts = (
   const drafts = saved.map((draft) => {
     const local = previous.get(draft.id);
     previous.delete(draft.id);
-    return local?.body === draft.body && local.reviewedHead === draft.reviewedHead ? local : draft;
+    return local?.body === draft.body &&
+      local.reviewedHead === draft.reviewedHead &&
+      local.reviewedBase === draft.reviewedBase
+      ? local
+      : draft;
   });
   return [...previous.values()]
     .filter((comment) => comment.isReadOnly || comment.threadId || !comment.body.trim())

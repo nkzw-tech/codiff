@@ -102,6 +102,7 @@ import {
   buildReviewCommentsMarkdown,
   getPendingPullRequestReviewComments,
   getRefreshedReviewComments,
+  isDraftFromEarlierRevision,
   getReviewCommentsFromState,
   getVisibleReviewComments,
 } from './lib/review-comments.ts';
@@ -1887,6 +1888,7 @@ export default function App({
       ? selectedOrSearchPath
       : (visibleFiles[0]?.path ?? null);
   const isPullRequest = state.source.type === 'pull-request';
+  const reviewedBase = state.source.type === 'pull-request' ? state.source.baseSha : undefined;
   const reviewedHead = state.source.type === 'pull-request' ? state.source.headSha : undefined;
   const isSwitchingSource = pendingSource != null;
 
@@ -1971,6 +1973,7 @@ export default function App({
         hasPendingComments={hasPendingReviewComments}
         key={state.draftScope}
         onSubmitReview={submitPullRequestReview}
+        reviewedBase={reviewedBase}
         reviewedHead={reviewedHead}
         reviewStatus={state.source.type === 'pull-request' ? state.source.reviewStatus : undefined}
         showCommentReview={
@@ -2206,8 +2209,8 @@ export default function App({
       <main className="review">
         {!isSwitchingSource && reviewedHead && (
           <EarlierReviewDrafts
-            comments={getPendingPullRequestReviewComments(reviewComments).filter(
-              (comment) => comment.reviewedHead && comment.reviewedHead !== reviewedHead,
+            comments={getPendingPullRequestReviewComments(reviewComments).filter((comment) =>
+              isDraftFromEarlierRevision(comment, reviewedHead, reviewedBase),
             )}
             onDiscard={deleteComment}
           />

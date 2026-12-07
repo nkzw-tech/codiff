@@ -168,6 +168,7 @@ export type ReviewSource =
     }
   | {
       author?: ReviewAuthor;
+      baseSha?: string;
       canEditDescription?: boolean;
       canEditReviewers?: boolean;
       canEditTitle?: boolean;
@@ -283,7 +284,12 @@ export type RepositoryHistory = {
   root: string;
 };
 
-export type ReviewSummaryDraft = { body: string; id: string; reviewedHead?: string };
+export type ReviewSummaryDraft = {
+  body: string;
+  id: string;
+  reviewedBase?: string;
+  reviewedHead?: string;
+};
 
 export type StoredReviewDraft = Pick<
   import('./lib/app-types.ts').ReviewComment,
@@ -295,6 +301,7 @@ export type StoredReviewDraft = Pick<
   | 'lineNumber'
   | 'startLineNumber'
   | 'startSide'
+  | 'reviewedBase'
   | 'reviewedHead'
   | 'lineText'
 >;

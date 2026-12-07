@@ -33,6 +33,8 @@ struct Document {
     #[serde(skip_serializing_if = "Option::is_none")]
     reviewed_head: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    reviewed_base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     start_line_number: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     start_side: Option<String>,
@@ -53,6 +55,7 @@ impl Document {
             side: side(draft.old_side),
             line_text: Some(draft.text.clone()),
             reviewed_head: draft.head_sha.clone(),
+            reviewed_base: draft.base_sha.clone(),
             start_line_number: draft.start.map(|(line, _)| line),
             start_side: draft
                 .start
@@ -81,6 +84,7 @@ impl Document {
             path: self.file_path,
             section_id: self.section_id,
             head_sha: self.reviewed_head,
+            base_sha: self.reviewed_base,
             section: if app.state.pull_request.is_some() { None } else { kind },
             posting: false,
             line: self.line_number,
@@ -142,6 +146,8 @@ pub(super) struct Summary {
     pub id: String,
     pub body: String,
     pub reviewed_head: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewed_base: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

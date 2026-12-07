@@ -503,6 +503,7 @@ impl Session {
             }
         }
         let root = app.state.root.clone();
+        let draft_base = draft.as_ref().and_then(|draft| draft.base_sha.clone());
         let draft_head = draft.as_ref().and_then(|draft| draft.head_sha.clone());
         let (job, comment) = (send.clone(), draft.as_ref().map(Draft::comment));
         let (sender, result) = oneshot::channel();
@@ -512,11 +513,15 @@ impl Session {
                     if let Some(head) = draft_head {
                         pull_request.head_sha = head;
                     }
+                    if draft_base.is_some() {
+                        pull_request.base_sha = draft_base;
+                    }
                     send_comment(&root, &pull_request, comment).await
                 }
                 (app::Send::Comment(_), None) => Ok(()),
-                (app::Send::Review { event, body, drafts, head_sha }, _) => {
+                (app::Send::Review { event, body, drafts, head_sha, base_sha }, _) => {
                     pull_request.head_sha.clone_from(head_sha);
+                    pull_request.base_sha.clone_from(base_sha);
                     let comments = drafts.iter().map(Draft::comment).collect::<Vec<_>>();
                     submit_review(&root, &pull_request, *event, body, &comments).await
                 }

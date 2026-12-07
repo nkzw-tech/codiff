@@ -18,6 +18,7 @@ const { submitPullRequestReview } = require('../git-state/pull-request.cjs') as 
       comments: ReadonlyArray<Record<string, unknown>>;
       event: 'APPROVE' | 'COMMENT' | 'REQUEST_CHANGES';
       source: {
+        baseSha?: string;
         headSha?: string;
         provider: 'github';
         type: 'pull-request';
@@ -61,7 +62,7 @@ process.stdin.on('end', () => {
   );
   process.stdout.write(
     args.includes('repos/nkzw-tech/codiff/pulls/12')
-      ? '{"head":{"sha":"0123456789abcdef0123456789abcdef01234567"}}'
+      ? '{"base":{"sha":"current-base"},"head":{"sha":"0123456789abcdef0123456789abcdef01234567"}}'
       : '{}',
   );
 });
@@ -86,6 +87,18 @@ process.stdin.on('end', () => {
       comments: [],
       event: 'APPROVE',
       source: { ...source, headSha: 'previous-head' },
+    }),
+  ).rejects.toThrow('Refresh before submitting');
+
+  await expect(
+    submitPullRequestReview(repo, {
+      comments: [],
+      event: 'APPROVE',
+      source: {
+        ...source,
+        baseSha: 'previous-base',
+        headSha: '0123456789abcdef0123456789abcdef01234567',
+      },
     }),
   ).rejects.toThrow('Refresh before submitting');
 

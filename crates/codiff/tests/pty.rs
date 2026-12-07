@@ -1324,6 +1324,29 @@ fn a_half_written_draft_crosses_clients_and_is_cleared_after_publication() {
 }
 
 #[test]
+fn retargeting_an_open_review_blocks_approval_with_the_same_head() {
+    let repo = review();
+    repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
+    let gh = fake_gh();
+    let metadata = gh.path().join("pull.json");
+    let mut pr = read_json(&metadata);
+    pr["base"] = serde_json::json!({"sha": "first-base"});
+    std::fs::write(&metadata, pr.to_string()).unwrap();
+    let home = TempDir::new().unwrap();
+    let mut session = open_pull_request(&repo, &gh, &home, &[]);
+    session.wait_for("fn pr() {}");
+    session.send(b"Sa");
+    session.wait_for("Review summary");
+    pr["base"]["sha"] = "new-base".into();
+    std::fs::write(metadata, pr.to_string()).unwrap();
+    session.send(b"\r");
+    session.wait_for("The pull request has new changes");
+    assert!(!gh.path().join("posts").exists());
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
 fn a_review_goes_to_github_with_its_summary() {
     let repo = review();
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);

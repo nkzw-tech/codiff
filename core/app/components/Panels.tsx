@@ -22,7 +22,10 @@ import {
 import { matchesShortcut } from '../../config/keymap.ts';
 import type { CodiffKeymap } from '../../config/types.ts';
 import type { RepositoryLoadError, ReviewComment } from '../../lib/app-types.ts';
-import { buildReviewCommentsMarkdown } from '../../lib/review-comments.ts';
+import {
+  buildReviewCommentsMarkdown,
+  isDraftFromEarlierRevision,
+} from '../../lib/review-comments.ts';
 import type {
   ChangedFile,
   CodiffUpdateStatus,
@@ -508,6 +511,7 @@ function PullRequestReviewAction({
   icon,
   label,
   onSubmitReview,
+  reviewedBase,
   reviewedHead,
   title,
 }: {
@@ -522,6 +526,7 @@ function PullRequestReviewAction({
     body?: string,
     summary?: ReviewSummaryDraft,
   ) => Promise<void> | void;
+  reviewedBase?: string;
   reviewedHead?: string;
   title: string;
 }) {
@@ -534,7 +539,7 @@ function PullRequestReviewAction({
       return;
     }
     if (draftScope && window.codiff?.changeReviewDraft) {
-      const next = value.trim() ? { body: value, id, reviewedHead } : null;
+      const next = value.trim() ? { body: value, id, reviewedBase, reviewedHead } : null;
       try {
         window.codiff.changeReviewDraft(draftScope, id, saved.current?.body ?? null, next);
       } catch (error) {
@@ -621,7 +626,7 @@ function PullRequestReviewAction({
     if (disabled || !trimmedBody) {
       return;
     }
-    if (saved.current?.reviewedHead && reviewedHead !== saved.current.reviewedHead) {
+    if (saved.current && isDraftFromEarlierRevision(saved.current, reviewedHead, reviewedBase)) {
       window.alert(
         'This summary was written on an earlier PR revision. Review and edit it before submitting.',
       );
@@ -638,7 +643,7 @@ function PullRequestReviewAction({
         setOpen(false);
       })
       .catch(() => {});
-  }, [disabled, event, onSubmitReview, reviewedHead, trimmedBody]);
+  }, [disabled, event, onSubmitReview, reviewedHead, reviewedBase, trimmedBody]);
 
   const submitWithoutComment = useCallback(() => {
     if (primaryDisabled) {
@@ -754,6 +759,7 @@ export function PullRequestReviewButtons({
   onClosePullRequest,
   onMarkPullRequestReady,
   onSubmitReview,
+  reviewedBase,
   reviewedHead,
   reviewStatus,
   showCommentReview = false,
@@ -769,6 +775,7 @@ export function PullRequestReviewButtons({
     body?: string,
     summary?: ReviewSummaryDraft,
   ) => Promise<void> | void;
+  reviewedBase?: string;
   reviewedHead?: string;
   reviewStatus?: PullRequestReviewStatus;
   showCommentReview?: boolean;
@@ -810,6 +817,7 @@ export function PullRequestReviewButtons({
           }
           label="Comment"
           onSubmitReview={onSubmitReview}
+          reviewedBase={reviewedBase}
           reviewedHead={reviewedHead}
           title={getPullRequestReviewActionTitle(reviewStatus, 'COMMENT', 'Submit review comments')}
         />
@@ -824,6 +832,7 @@ export function PullRequestReviewButtons({
           }
           label="Approve"
           onSubmitReview={onSubmitReview}
+          reviewedBase={reviewedBase}
           reviewedHead={reviewedHead}
           title={getPullRequestReviewActionTitle(reviewStatus, 'APPROVE', 'Approve review')}
         />
@@ -843,6 +852,7 @@ export function PullRequestReviewButtons({
           }
           label="Request Changes"
           onSubmitReview={onSubmitReview}
+          reviewedBase={reviewedBase}
           reviewedHead={reviewedHead}
           title={getPullRequestReviewActionTitle(
             reviewStatus,

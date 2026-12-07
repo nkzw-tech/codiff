@@ -148,6 +148,7 @@ pub enum Send {
         body: String,
         drafts: Vec<Draft>,
         head_sha: String,
+        base_sha: Option<String>,
     },
 }
 
@@ -777,6 +778,7 @@ impl App {
                     section_id: section.map(|section| section.id.clone()).unwrap_or_default(),
                     posting: matches!(purpose, Purpose::PostComment(_)),
                     head_sha: self.state.pull_request.as_ref().map(|pr| pr.head_sha.clone()),
+                    base_sha: self.state.pull_request.as_ref().and_then(|pr| pr.base_sha.clone()),
                     path: target.path.clone(),
                     line: target.line,
                     old_side: target.old_side,
@@ -1455,12 +1457,17 @@ impl App {
     /// comment goes back to being written under its line, to send again with Enter.
     pub fn send_failed(&mut self, send: Send, draft: Option<&Draft>, error: String) {
         match (send, draft) {
-            (Send::Review { event, body, head_sha, .. }, _) => {
+            (Send::Review { event, body, head_sha, base_sha, .. }, _) => {
                 if !body.is_empty() {
                     let id = format!("summary:{}", event.name());
                     self.summaries.insert(
                         id.clone(),
-                        super::drafts::Summary { id, body, reviewed_head: head_sha },
+                        super::drafts::Summary {
+                            id,
+                            body,
+                            reviewed_head: head_sha,
+                            reviewed_base: base_sha,
+                        },
                     );
                 }
             }
@@ -1532,7 +1539,11 @@ impl App {
         let Some((draft, error)) = self.refused.pop_front() else {
             return;
         };
-        if self.state.pull_request.as_ref().map(|pr| &pr.head_sha) != draft.head_sha.as_ref() {
+        if self.state.pull_request.as_ref().map(|pr| &pr.head_sha) != draft.head_sha.as_ref()
+            || draft.base_sha.as_ref().is_some_and(|base| {
+                self.state.pull_request.as_ref().and_then(|pr| pr.base_sha.as_ref()) != Some(base)
+            })
+        {
             self.drafts.add(Draft { posting: false, ..draft });
             self.rebuild_keeping_lines();
             self.notice =
@@ -1661,7 +1672,13 @@ impl App {
         let previous = self.summaries.get(&id).filter(|s| s.body.trim() == body.trim());
         let reviewed_head =
             previous.map_or_else(|| pr.head_sha.clone(), |s| s.reviewed_head.clone());
-        Some(super::drafts::Summary { id, body: body.into(), reviewed_head })
+        Some(super::drafts::Summary {
+            id,
+            body: body.into(),
+            reviewed_head,
+            reviewed_base: previous
+                .map_or_else(|| pr.base_sha.clone(), |s| s.reviewed_base.clone()),
+        })
     }
 
     /// Takes the text asked for.
@@ -1677,8 +1694,13 @@ impl App {
             let Some(pr) = &self.state.pull_request else { return };
             let drafts: Vec<_> =
                 self.drafts.written().filter(|draft| !draft.posting).cloned().collect();
-            if (!text.is_empty() && summary.reviewed_head != pr.head_sha)
-                || drafts.iter().any(|draft| draft.head_sha.as_ref() != Some(&pr.head_sha))
+            if (!text.is_empty()
+                && (summary.reviewed_head != pr.head_sha
+                    || summary.reviewed_base.is_some() && summary.reviewed_base != pr.base_sha))
+                || drafts.iter().any(|draft| {
+                    draft.head_sha.as_ref() != Some(&pr.head_sha)
+                        || draft.base_sha.is_some() && draft.base_sha != pr.base_sha
+                })
             {
                 self.notice =
                     Some("The PR changed. Remove or edit older drafts before submitting.".into());
@@ -1689,6 +1711,7 @@ impl App {
                 body: text,
                 drafts,
                 head_sha: pr.head_sha.clone(),
+                base_sha: pr.base_sha.clone(),
             });
             return;
         }
@@ -1702,6 +1725,8 @@ impl App {
                 if let Some(draft) = self.drafts.drafts.iter_mut().find(|draft| draft.id == id) {
                     draft.body = text;
                     draft.head_sha = self.state.pull_request.as_ref().map(|pr| pr.head_sha.clone());
+                    draft.base_sha =
+                        self.state.pull_request.as_ref().and_then(|pr| pr.base_sha.clone());
                 }
                 self.rebuild_keeping_lines();
             }

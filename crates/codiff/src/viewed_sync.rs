@@ -14,6 +14,7 @@ struct Job {
     root: PathBuf,
     reference: PullRequestRef,
     head_sha: String,
+    base_sha: Option<String>,
     change: Change,
 }
 
@@ -77,6 +78,7 @@ impl ViewedSync {
                     &job.root,
                     &job.reference,
                     &job.head_sha,
+                    job.base_sha.as_deref(),
                     &change.path,
                     change.viewed,
                 );
@@ -96,6 +98,7 @@ impl ViewedSync {
             root,
             reference: pull_request.reference.clone(),
             head_sha: pull_request.head_sha.clone(),
+            base_sha: pull_request.base_sha.clone(),
             change,
         });
     }

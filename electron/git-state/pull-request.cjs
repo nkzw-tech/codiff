@@ -767,6 +767,7 @@ const createPullRequestSource = (pullRequest, metadata) => {
         }
       : {}),
     ...(description ? { description } : {}),
+    baseSha: metadata.base?.sha,
     headSha: metadata.head?.sha,
     host: 'github.com',
     number: pullRequest.number,
@@ -1119,12 +1120,17 @@ const hasPendingPullRequestReview = async (repoRoot, pullRequest) => {
   return Array.isArray(pages) && pages.flat().some((review) => review?.state === 'PENDING');
 };
 
-/** @param {string | undefined} reviewed @param {string | undefined} current */
-const reviewedCommit = (reviewed, current) => {
-  if (!current || (reviewed && reviewed !== current)) {
+/** @param {Extract<ReviewSource, {type: 'pull-request'}>} source @param {GitHubPullRequestMetadata} metadata */
+const reviewedCommit = (source, metadata) => {
+  const current = metadata.head?.sha;
+  if (
+    !current ||
+    (source.headSha && source.headSha !== current) ||
+    (source.baseSha && source.baseSha !== metadata.base?.sha)
+  ) {
     throw new Error('The pull request has new changes. Refresh before submitting your review.');
   }
-  return reviewed || current;
+  return current;
 };
 
 /** @param {string} launchPath @param {SubmitPullRequestCommentRequest} request */
@@ -1135,7 +1141,7 @@ const submitPullRequestComment = async (launchPath, request) => {
   await selectPullRequestRemote(repoRoot, pullRequest, metadata.head?.sha);
   const payload = {
     ...normalizePullRequestComment(request.comment),
-    commit_id: reviewedCommit(request.source.headSha, metadata.head?.sha),
+    commit_id: reviewedCommit(request.source, metadata),
   };
 
   const rawComment = await ghApi(
@@ -1184,7 +1190,7 @@ const submitPullRequestReview = async (launchPath, request) => {
     ],
     {
       ...createPullRequestReviewPayload(request),
-      commit_id: reviewedCommit(request.source.headSha, metadata.head?.sha),
+      commit_id: reviewedCommit(request.source, metadata),
     },
   );
 };
@@ -1202,7 +1208,11 @@ const setPullRequestFileViewed = async (launchPath, request) => {
   if (!metadata.node_id) {
     throw new Error('GitHub did not return the pull request ID.');
   }
-  if (request.viewed && request.source.headSha && request.source.headSha !== metadata.head?.sha) {
+  if (
+    request.viewed &&
+    ((request.source.headSha && request.source.headSha !== metadata.head?.sha) ||
+      (request.source.baseSha && request.source.baseSha !== metadata.base?.sha))
+  ) {
     throw new Error('The pull request has new changes. Refresh before marking files as Viewed.');
   }
   const mutation = request.viewed ? 'markFileAsViewed' : 'unmarkFileAsViewed';

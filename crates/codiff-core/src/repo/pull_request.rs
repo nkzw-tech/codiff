@@ -31,6 +31,7 @@ pub struct PullRequest {
     /// The author's description, which a walkthrough takes as intent, not proof.
     pub description: Option<String>,
     pub head_sha: String,
+    pub base_sha: Option<String>,
     pub author: Option<String>,
     /// GitHub's id for the pull request, which marking files as viewed takes.
     pub node_id: String,
@@ -128,6 +129,7 @@ pub async fn read(
         description,
         viewed: viewed.filter(|(head, _)| *head == head_sha).map(|(_, paths)| paths),
         head_sha,
+        base_sha: metadata["base"]["sha"].as_str().map(str::to_owned),
         author: metadata["user"]["login"].as_str().map(str::to_owned),
         node_id: metadata["node_id"].as_str().unwrap_or_default().to_owned(),
         comments,
@@ -361,9 +363,12 @@ fn review_payload(event: ReviewEvent, body: &str, comments: &[NewComment]) -> Re
 
 const PENDING_REVIEW_ERROR: &str = "You already have a pending GitHub review on this pull request. Submit or discard it on GitHub, then retry. Your comment draft is still here.";
 
-async fn check_reviewed_head(root: &Path, pr: &PullRequest) -> Result<()> {
+async fn check_reviewed_revision(root: &Path, pr: &PullRequest) -> Result<()> {
     let metadata = read_metadata(root, &pr.reference).await?;
-    if pr.head_sha.is_empty() || metadata["head"]["sha"].as_str() != Some(&pr.head_sha) {
+    if pr.head_sha.is_empty()
+        || metadata["head"]["sha"].as_str() != Some(&pr.head_sha)
+        || pr.base_sha.as_deref() != metadata["base"]["sha"].as_str()
+    {
         bail!("The pull request has new changes. Refresh before submitting your review.");
     }
     Ok(())
@@ -376,7 +381,7 @@ pub async fn send_comment(
     comment: &NewComment,
 ) -> Result<()> {
     let reference = &pull_request.reference;
-    check_reviewed_head(root, pull_request).await?;
+    check_reviewed_revision(root, pull_request).await?;
     let mut payload = comment_payload(comment);
     payload["commit_id"] = serde_json::json!(pull_request.head_sha);
     let path =
@@ -405,7 +410,7 @@ pub async fn submit_review(
     comments: &[NewComment],
 ) -> Result<()> {
     let mut payload = review_payload(event, body, comments)?;
-    check_reviewed_head(root, pull_request).await?;
+    check_reviewed_revision(root, pull_request).await?;
     payload["commit_id"] = serde_json::json!(pull_request.head_sha);
     let reference = &pull_request.reference;
     let path =
@@ -440,13 +445,17 @@ pub async fn set_viewed(
     root: &Path,
     reference: &PullRequestRef,
     head_sha: &str,
+    base_sha: Option<&str>,
     path: &str,
     viewed: bool,
 ) -> Result<()> {
     let metadata = read_metadata(root, reference).await?;
     let node_id =
         metadata["node_id"].as_str().context("GitHub did not return the pull request ID.")?;
-    if viewed && metadata["head"]["sha"].as_str() != Some(head_sha) {
+    if viewed
+        && (metadata["head"]["sha"].as_str() != Some(head_sha)
+            || metadata["base"]["sha"].as_str() != base_sha)
+    {
         bail!("The pull request has new changes. Refresh before marking files as Viewed.");
     }
     let (mutation, input) = match viewed {

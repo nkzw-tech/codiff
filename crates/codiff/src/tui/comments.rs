@@ -24,6 +24,7 @@ pub struct Draft {
     pub start: Option<(u32, bool)>,
     pub posting: bool,
     pub head_sha: Option<String>,
+    pub base_sha: Option<String>,
     pub path: String,
     pub line: u32,
     pub old_side: bool,

@@ -6,6 +6,7 @@ import {
   getReviewDraftLineText,
   getReviewCommentRangeProps,
   mergeSavedReviewDrafts,
+  isDraftFromEarlierRevision,
   toPullRequestReviewComment,
 } from '../../lib/review-comments.ts';
 import type {
@@ -64,7 +65,7 @@ export function useAppReviewComments({
       }
       addComment(
         source?.type === 'pull-request' && source.headSha
-          ? { ...comment, reviewedHead: source.headSha }
+          ? { ...comment, reviewedBase: source.baseSha, reviewedHead: source.headSha }
           : comment,
       );
     },
@@ -148,6 +149,7 @@ export function useAppReviewComments({
         filePath,
         lineNumber,
         lineText,
+        reviewedBase,
         reviewedHead,
         sectionId,
         side,
@@ -165,6 +167,7 @@ export function useAppReviewComments({
               id,
               lineNumber,
               lineText,
+              reviewedBase,
               reviewedHead,
               sectionId,
               side,
@@ -326,7 +329,13 @@ export function useAppReviewComments({
         return;
       }
 
-      if (comment.reviewedHead && comment.reviewedHead !== currentState.source.headSha) {
+      if (
+        isDraftFromEarlierRevision(
+          comment,
+          currentState.source.headSha,
+          currentState.source.baseSha,
+        )
+      ) {
         updateRemoteSubmit(comment.id, { error: staleDraftMessage, status: 'error' });
         return;
       }
@@ -401,10 +410,8 @@ export function useAppReviewComments({
       if (event === 'COMMENT' && pendingComments.length === 0 && !body?.trim()) {
         return;
       }
-      const head = currentState.source.headSha;
-      if (
-        pendingComments.some((comment) => comment.reviewedHead && comment.reviewedHead !== head)
-      ) {
+      const { baseSha: base, headSha: head } = currentState.source;
+      if (pendingComments.some((comment) => isDraftFromEarlierRevision(comment, head, base))) {
         window.alert(staleDraftMessage);
         return Promise.reject(new Error(staleDraftMessage));
       }

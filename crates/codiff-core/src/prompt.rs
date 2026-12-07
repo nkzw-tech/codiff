@@ -417,6 +417,7 @@ mod tests {
             title: "Name things".into(),
             description: Some("x".repeat(4_001)),
             head_sha: "abc".into(),
+            base_sha: None,
             author: Some("me".into()),
             node_id: "PR_1".into(),
             viewed: None,

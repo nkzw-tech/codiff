@@ -1220,6 +1220,7 @@ fn pull_request_walkthrough_app() -> App {
         title: "T".into(),
         description: None,
         head_sha: "abc".into(),
+        base_sha: None,
         author: None,
         node_id: "PR_7".into(),
         viewed: None,
@@ -1315,6 +1316,7 @@ fn pull_request_app(comments: Vec<codiff_core::repo::pull_request::ReviewComment
         title: "T".into(),
         description: None,
         head_sha: "abc".into(),
+        base_sha: None,
         author: None,
         node_id: "PR_7".into(),
         viewed: None,
@@ -1795,6 +1797,7 @@ fn a_review_is_chosen_and_sent_with_its_summary() {
         [super::app::Send::Review {
             drafts: vec![],
             head_sha: "abc".into(),
+            base_sha: None,
             event: ReviewEvent::RequestChanges,
             body: String::new()
         }]
@@ -1829,6 +1832,7 @@ fn a_refused_reviews_summary_outlasts_a_comment_sent_and_shows_on_quitting() {
     let review = super::app::Send::Review {
         drafts: vec![],
         head_sha: "abc".into(),
+        base_sha: None,
         event: ReviewEvent::Comment,
         body: "Looks off".into(),
     };
@@ -1845,6 +1849,7 @@ fn a_refused_reviews_summary_outlasts_a_comment_sent_and_shows_on_quitting() {
         super::app::Send::Review {
             drafts: vec![],
             head_sha: "abc".into(),
+            base_sha: None,
             event: ReviewEvent::Comment,
             body: "Looks off".into(),
         },
