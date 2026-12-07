@@ -168,7 +168,10 @@ fn remember(path: &Path, choice: Interface) -> Result<()> {
 
 fn ask(mut input: impl BufRead, mut output: impl Write) -> Result<Option<Interface>> {
     loop {
-        write!(output, "Where should plain codiff open next time? [A]pp / [t]ui (default: app) ")?;
+        write!(
+            output,
+            "When typing codiff next time without flags, do you want to open the [A]pp or [t]ui? (default: app) "
+        )?;
         output.flush()?;
         let mut line = String::new();
         if input.read_line(&mut line)? == 0 {

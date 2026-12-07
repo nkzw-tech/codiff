@@ -65,7 +65,7 @@ fn open(repo: &Repo, home: &std::path::Path, args: &[&str], answer: Option<&[u8]
     while let Ok(bytes) = recv.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         output.extend(bytes);
         let text = String::from_utf8_lossy(&output);
-        if !prompted && text.contains("next time?") {
+        if !prompted && text.contains("When typing codiff next time without flags, do you want to open the [A]pp or [t]ui? (default: app)") {
             writer.write_all(answer.expect("unexpected interface prompt")).unwrap();
             writer.flush().unwrap();
             prompted = true;
