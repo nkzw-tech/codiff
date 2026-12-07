@@ -9,21 +9,43 @@ use std::time::{Duration, Instant};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use support::Repo;
 
-#[test]
-fn opens_a_local_diff_and_quits_from_the_keyboard() {
+fn review() -> Repo {
     let repo = Repo::new();
     repo.write("console-review.txt", "before\n");
     repo.commit_all("Original");
     repo.write("console-review.txt", "after\n");
+    repo
+}
+
+#[test]
+fn opens_a_local_diff_and_quits_from_the_keyboard() {
+    let repo = review();
     let home = tempfile::tempdir().unwrap();
     std::fs::write(home.path().join("codiff.jsonc"), r#"{"settings":{"theme":"dark"}}"#).unwrap();
+    open(&repo, home.path(), &["--here"], None);
+}
+
+#[test]
+fn choosing_app_changes_future_launches_and_never_interrupts_the_requested_review() {
+    let repo = review();
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("codiff.jsonc");
+    std::fs::write(&path, r#"{"settings":{"theme":"dark"}}"#).unwrap();
+    open(&repo, home.path(), &["--tui", "--here"], Some(b"a\r"));
+    let config: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(config["settings"]["interface"], "app");
+    open(&repo, home.path(), &["--tui", "--here"], None);
+}
+
+fn open(repo: &Repo, home: &std::path::Path, args: &[&str], answer: Option<&[u8]>) {
     let pair = native_pty_system()
         .openpty(PtySize { rows: 30, cols: 100, pixel_width: 0, pixel_height: 0 })
         .unwrap();
     let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_codiff"));
-    command.arg("--here");
+    command.args(args);
+    command.env("CODIFF_APP_PATH", "unused-desktop-for-this-review");
     command.cwd(repo.path());
-    command.env("CODIFF_CONFIG_DIR", home.path());
+    command.env("CODIFF_CONFIG_DIR", home);
     let mut child = pair.slave.spawn_command(command).unwrap();
     drop(pair.slave);
     let mut writer = pair.master.take_writer().unwrap();
@@ -39,9 +61,17 @@ fn opens_a_local_diff_and_quits_from_the_keyboard() {
     });
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut output = Vec::new();
+    let mut prompted = false;
     while let Ok(bytes) = recv.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         output.extend(bytes);
-        if String::from_utf8_lossy(&output).contains("console-review.txt") {
+        let text = String::from_utf8_lossy(&output);
+        if !prompted && text.contains("next time?") {
+            writer.write_all(answer.expect("unexpected interface prompt")).unwrap();
+            writer.flush().unwrap();
+            prompted = true;
+        }
+        if text.contains("console-review.txt") {
+            assert_eq!(prompted, answer.is_some());
             writer.write_all(b"q").unwrap();
             writer.flush().unwrap();
             while Instant::now() < deadline {

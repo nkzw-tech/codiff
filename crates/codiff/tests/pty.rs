@@ -1,6 +1,9 @@
 //! End-to-end tests that run the codiff binary in a pseudo-terminal and read its screen
 //! through a terminal emulator.
 
+// These fixtures launch Unix shell scripts and inspect process groups.
+#![cfg(unix)]
+
 #[path = "../../codiff-core/tests/support/mod.rs"]
 mod support;
 

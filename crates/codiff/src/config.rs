@@ -309,7 +309,8 @@ mod tests {
             directory(codiff.map(Into::into), xdg.map(Into::into), home.map(Into::into))
         };
         assert_eq!(directory(Some("/c"), Some("/xdg"), Some("/h")), Some("/c".into()));
-        assert_eq!(directory(Some(""), Some("/xdg"), Some("/h")), Some("/xdg/codiff".into()));
+        let xdg = std::env::temp_dir().join("xdg");
+        assert_eq!(directory(Some(""), xdg.to_str(), Some("/h")), Some(xdg.join("codiff")));
         assert_eq!(directory(None, Some("relative"), Some("/h")), Some("/h/.codiff".into()));
         assert_eq!(directory(None, None, None), None);
     }

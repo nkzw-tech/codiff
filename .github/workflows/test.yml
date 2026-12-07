@@ -63,4 +63,7 @@ jobs:
       - if: runner.os != 'Windows'
         run: cargo test --locked
       - if: runner.os == 'Windows'
-        run: cargo test --locked -p codiff --test terminal_console
+        run: |
+          cargo test --workspace --locked --no-run
+          cargo test --locked -p codiff --bin codiff gateway::tests
+          cargo test --locked -p codiff --test terminal_console

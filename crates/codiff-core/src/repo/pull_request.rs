@@ -771,6 +771,7 @@ async fn run_gh(
 #[cfg(test)]
 mod tests {
     use std::process::Command;
+    #[cfg(unix)]
     use std::time::Instant;
 
     use super::*;
@@ -778,6 +779,7 @@ mod tests {
     /// Runs the fake gh at `program` in its directory. On Linux a script just written
     /// can't run while another test's fork still holds it open for writing, so it is tried
     /// again for a moment.
+    #[cfg(unix)]
     async fn run_fake_gh(
         program: &Path,
         args: &[&str],
@@ -999,6 +1001,7 @@ mod tests {
         assert_eq!(github_repository("git@gitlab.com:o/r.git"), None);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_gh_that_doesnt_answer_is_stopped() {
         let directory = tempfile::tempdir().unwrap();
@@ -1024,6 +1027,7 @@ mod tests {
         assert!(!alive.success());
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_wrapper_around_gh_that_doesnt_answer_is_stopped_with_what_it_started() {
         let directory = tempfile::tempdir().unwrap();
@@ -1075,6 +1079,7 @@ mod tests {
         assert!(changed.sections[0].binary, "{:?}", changed.sections[0]);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_gh_that_leaves_something_running_is_done_once_it_answers() {
         let directory = tempfile::tempdir().unwrap();
@@ -1091,6 +1096,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_reading_dropped_midway_stops_what_gh_started() {
         let directory = tempfile::tempdir().unwrap();

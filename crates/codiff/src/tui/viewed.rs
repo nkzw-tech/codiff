@@ -592,6 +592,7 @@ mod tests {
         assert!(!again.hunks(&file, &print, &ids[1..]));
     }
 
+    #[cfg(unix)]
     #[test]
     fn marks_that_failed_to_save_go_with_the_next_save() {
         use std::os::unix::fs::PermissionsExt;

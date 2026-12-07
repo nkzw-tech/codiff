@@ -4,15 +4,14 @@
 use std::ffi::OsString;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 use crate::cli::Cli;
 use anyhow::{Context, Result, bail};
 use clap::CommandFactory;
-use std::process::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Interface {
+enum Interface {
     App,
     Terminal,
 }
@@ -85,6 +84,7 @@ fn request(args: &[OsString]) -> Request {
                 match flag {
                     't' => request.explicit = Some(Interface::Terminal),
                     'a' => request.explicit = Some(Interface::App),
+                    'V' => kept.push('v'),
                     _ => kept.push(flag),
                 }
             }
@@ -238,8 +238,9 @@ pub fn run(args: Vec<OsString>) -> Result<ExitCode> {
     let request = request(&args);
     let app = desktop();
     let path = crate::config::location();
-    let saved = path.as_deref().map(preference).transpose();
-    let choice = choose(&request, saved.as_ref().ok().copied().flatten().flatten(), app.is_some())?;
+    // Only a successfully read, genuinely absent preference may trigger a write.
+    let preference = path.as_deref().and_then(|path| preference(path).ok());
+    let choice = choose(&request, preference.flatten(), app.is_some())?;
     if choice == Interface::App {
         let mut command = app.context("Missing desktop app")?;
         command.env("CODIFF_DESKTOP_CLI", "1").args(request.args);
@@ -255,7 +256,7 @@ pub fn run(args: Vec<OsString>) -> Result<ExitCode> {
     if request.explicit == Some(Interface::Terminal)
         && !request.prints
         && app.is_some()
-        && matches!(saved, Ok(Some(None)))
+        && preference == Some(None)
         && let Some(path) = path
         && std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
@@ -297,6 +298,28 @@ mod tests {
         let req = request(&args(&["--app", "-wt", "--commit", "mr", "--", "-a"]));
         assert_eq!(req.explicit, Some(Terminal));
         assert_eq!(req.args, args(&["-w", "--commit", "mr", "--", "-a"])[1..]);
+    }
+
+    #[test]
+    fn every_option_exclusive_to_one_interface_has_a_route() {
+        use std::collections::BTreeSet;
+        let definitions = include_str!("../../../bin/arguments.js")
+            .split("export const flagDefinitions = [")
+            .nth(1)
+            .unwrap()
+            .split("];")
+            .next()
+            .unwrap();
+        let app: BTreeSet<_> = definitions
+            .split("name: '")
+            .skip(1)
+            .map(|text| text.split_once("'").unwrap().0)
+            .collect();
+        let command = Cli::command();
+        let terminal: BTreeSet<_> =
+            command.get_arguments().filter_map(|arg| arg.get_long()).chain(["help"]).collect();
+        assert_eq!(app.difference(&terminal).copied().collect::<Vec<_>>(), APP_OPTIONS);
+        assert_eq!(terminal.difference(&app).copied().collect::<Vec<_>>(), TERMINAL_OPTIONS);
     }
 
     #[test]

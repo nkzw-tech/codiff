@@ -101,6 +101,18 @@ test('saving the settings keeps the terminal mode settings', () => {
   expect(JSON.parse(readFileSync(configPath, 'utf8')).terminal).toEqual(terminal);
 });
 
+test('desktop saves preserve a launcher preference set after the window opened', () => {
+  using directory = createTemporaryDirectorySync('codiff-interface.');
+  using _environment = createTemporaryEnvironment({ CODIFF_CONFIG_DIR: directory.path });
+  const config = readConfig();
+  writeConfig(config);
+  const path = join(directory.path, 'codiff.jsonc');
+  expect(JSON.parse(readFileSync(path, 'utf8')).settings).not.toHaveProperty('interface');
+  writeFileSync(path, '{"settings":{"interface":"tui"}}');
+  writeConfig(config);
+  expect(readConfig().settings.interface).toBe('tui');
+});
+
 test('schema defaults match config defaults', () => {
   const defaults = createDefaultConfig();
 
