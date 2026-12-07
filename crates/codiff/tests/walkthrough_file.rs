@@ -143,9 +143,9 @@ fn the_guide_ends_with_the_schema_of_the_files_codiff_reads() {
     let (ok, guide, _) = codiff(&repo, &["--walkthrough-guide"]);
     assert!(ok);
     assert!(guide.contains("--check"));
-    let schema = guide.split("```json\n").nth(1).unwrap().trim_end().trim_end_matches("```");
+    let schema = guide.rsplit("```json\n").next().unwrap().trim_end().trim_end_matches("```");
     let schema: serde_json::Value = serde_json::from_str(schema).unwrap();
-    assert!(schema["properties"].get("commit").is_none());
+    assert!(schema["properties"]["commit"]["properties"]["title"].is_object());
     // The limits and choices are the ones an agent asked by codiff gets.
     let answer = codiff_core::prompt::response_schema();
     let chapter = "/properties/chapters/items/properties";

@@ -1,0 +1,92 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "commit": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": ["string", "null"]
+        }
+      },
+      "type": ["object", "null"],
+      "required": ["body", "title"]
+    },
+    "chapters": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "blurb": {
+            "type": "string"
+          },
+          "icon": {
+            "enum": ["bug", "wrench", "path", "flask", "beaker", "doc", "gear"],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "hunkIds": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 14,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "importance": {
+                  "enum": ["critical", "normal", "context"],
+                  "type": "string"
+                },
+                "prose": {
+                  "type": "string"
+                },
+                "title": {
+                  "maxLength": 80,
+                  "type": "string"
+                }
+              },
+              "required": ["hunkIds", "id", "importance", "prose", "title"],
+              "type": "object"
+            },
+            "maxItems": 14,
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": ["blurb", "icon", "id", "stops", "title"],
+        "type": "object"
+      },
+      "maxItems": 6,
+      "type": "array"
+    },
+    "focus": {
+      "type": "string"
+    },
+    "kind": {
+      "const": "narrative",
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "version": {
+      "const": 4,
+      "type": "number"
+    }
+  },
+  "required": ["commit", "chapters", "focus", "kind", "title", "version"],
+  "type": "object"
+}

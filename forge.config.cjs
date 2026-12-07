@@ -53,11 +53,14 @@ const osxNotarize =
 module.exports = {
   hooks: {
     packageAfterCopy: async (_forgeConfig, buildPath) => {
-      const source = join(__dirname, walkthroughDiffRuntimePath);
-      const destination = join(buildPath, walkthroughDiffRuntimePath);
-
-      await mkdir(dirname(destination), { recursive: true });
-      await copyFile(source, destination);
+      for (const path of [
+        walkthroughDiffRuntimePath,
+        'core/walkthrough/narrative-walkthrough.schema.json',
+      ]) {
+        const destination = join(buildPath, path);
+        await mkdir(dirname(destination), { recursive: true });
+        await copyFile(join(__dirname, path), destination);
+      }
     },
     prePackage: async (forgeConfig, platform) => {
       if (platform !== 'darwin' || !macAssetCatalogPath) {

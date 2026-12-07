@@ -114,44 +114,8 @@ pub fn timeout(state: &ReviewState, request: &Request, minimum: Duration) -> Dur
 /// The JSON schema of the agent's answer. Every key is required and no other is allowed,
 /// as strict structured output asks.
 pub fn response_schema() -> Value {
-    let strict = |properties: Value| {
-        let required: Vec<&String> = properties.as_object().unwrap().keys().collect();
-        json!({
-            "additionalProperties": false,
-            "properties": properties,
-            "required": required,
-            "type": "object",
-        })
-    };
-    let stop = strict(json!({
-        "hunkIds": {
-            "items": { "type": "string" },
-            "maxItems": MAX_HUNKS_PER_GROUP,
-            "minItems": 1,
-            "type": "array",
-        },
-        "id": { "type": "string" },
-        "importance": { "enum": ["critical", "normal", "context"], "type": "string" },
-        "prose": { "type": "string" },
-        "title": { "maxLength": 80, "type": "string" },
-    }));
-    let chapter = strict(json!({
-        "blurb": { "type": "string" },
-        "icon": {
-            "enum": ["bug", "wrench", "path", "flask", "beaker", "doc", "gear"],
-            "type": "string",
-        },
-        "id": { "type": "string" },
-        "stops": { "items": stop, "maxItems": MAX_STOPS, "type": "array" },
-        "title": { "maxLength": 16, "type": "string" },
-    }));
-    strict(json!({
-        "chapters": { "items": chapter, "maxItems": MAX_CHAPTERS, "type": "array" },
-        "focus": { "type": "string" },
-        "kind": { "const": "narrative", "type": "string" },
-        "title": { "type": "string" },
-        "version": { "const": 4, "type": "number" },
-    }))
+    serde_json::from_str(include_str!("../../../config/walkthrough-response.schema.json"))
+        .expect("bundled walkthrough response schema")
 }
 
 /// The diff as JSON, with each hunk named by a short alias and patches cut to a budget
@@ -338,29 +302,13 @@ fn sizing_guidance(files: usize, hunks: usize) -> String {
         format!("Use 2-{MAX_CHAPTERS} story chapters")
     };
     format!(
-        "Coverage contract:
-- The digest has {files} files and {hunks} reviewable hunks. Put the highest-leverage review path in chapters[]; codiff preserves everything else as support.
-- Digest hunk ids are compact request-local aliases like h1 and h2. Return those aliases exactly; codiff maps them back to stable live-diff ids.
-- Every patch hunk contains its own bounded patch excerpt. Use that excerpt to associate each alias with its exact change; an excerpt ending in … is truncated.
-- Define chapters[] in display order. Inside each chapter, define stops[] in display order.
-- Use stable item ids like s1, s2, ... for main stops. Do not invent hunk ids.
-- Default to one review idea per stop. Include multiple hunkIds when the hunks implement the same idea, especially in small diffs.
-
-Grouping contract:
-- {stops}; this is a ceiling, not a target. Use fewer whenever they still preserve distinct state transitions, submission paths, or runtime contracts. Never exceed {MAX_STOPS}.
-- {chapters}. A chapter is a conceptual group, not a file. For one- or two-file diffs, prefer one chapter unless there are clearly separate review phases.
-- Chapter titles render in a compact top bar: keep each title to 1-2 short words and at most 16 characters, e.g. \"UI\", \"CLI\", \"Tests\", \"Docs\", \"Runtime\", \"Cleanup\".
-- Every stop must have a concise semantic title that names the review idea in roughly 2-6 words, e.g. \"Prevent duplicate payments\" or \"Preserve offline drafts\". Never use a filename or path as a stop title.
-- A stop may contain at most {MAX_HUNKS_PER_GROUP} hunkIds. Use multiple hunkIds when the prose needs those hunks read together to understand one invariant, behavior, or repeated pattern.
-- A Git hunk boundary is not a walkthrough boundary. Group hunks that only make sense together, and never create a stop whose explanation depends primarily on code assigned to another stop.
-- Generated-like files have \"generated\": true and one synthetic hunk per changed section. Never split them; main-path them only when they explain behavior, like snapshots proving output.
-- For 1-4 total hunks, usually write 1-2 stops. Similar same-file hunks should usually be one stop with multiple hunkIds, not separate chapters or stops.
-- Split distant same-file hunks into separate consecutive stops when they deserve separate prose. Do not make a chapter-sized stop.
-- Do not group a whole large file into one stop when its hunks implement distinct workflows, state transitions, or submission paths.
-- Put hunkIds in the exact display order you want codiff to render. Out-of-line and cross-file order is allowed when it improves reviewer comprehension.
-- Do not provide added/deleted counts, status, oldPath, section ids, display labels, path, repo, source, generatedAt, agent, or meta; codiff computes those.
-- Leave secondary, mechanical, docs-only, generated, styling, fixture, and repeated-pattern hunks out of chapters[]. codiff automatically places every unreferenced hunk in support.
-"
+        include_str!("../../../config/walkthrough-guidance.md"),
+        files = files,
+        hunks = hunks,
+        stops = stops,
+        chapters = chapters,
+        max_stops = MAX_STOPS,
+        max_hunks = MAX_HUNKS_PER_GROUP
     )
 }
 
@@ -509,7 +457,10 @@ mod tests {
     #[test]
     fn the_schema_requires_every_key() {
         let schema = response_schema();
-        assert_eq!(schema["required"], json!(["chapters", "focus", "kind", "title", "version"]));
+        assert_eq!(
+            schema["required"],
+            json!(["commit", "chapters", "focus", "kind", "title", "version"])
+        );
         let stop = &schema["properties"]["chapters"]["items"]["properties"]["stops"]["items"];
         assert_eq!(stop["required"], json!(["hunkIds", "id", "importance", "prose", "title"]));
         assert_eq!(stop["additionalProperties"], json!(false));

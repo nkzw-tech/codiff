@@ -31,7 +31,11 @@ async fn main() -> ExitCode {
 
 async fn run(cli: Cli) -> Result<()> {
     if cli.walkthrough_guide {
-        print!("{}", include_str!("walkthrough-guide.md"));
+        println!(
+            "{}\n\n```json\n{}\n```",
+            include_str!("../../../bin/walkthrough-guide.md").trim_end(),
+            include_str!("../../../core/walkthrough/narrative-walkthrough.schema.json").trim_end()
+        );
         return Ok(());
     }
     if cli.targets {
