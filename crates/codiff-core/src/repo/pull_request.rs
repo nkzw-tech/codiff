@@ -726,7 +726,7 @@ async fn run_gh(
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let (mut child, group) = process::spawn(&mut command).map_err(|error| match error.kind() {
+    let mut child = process::spawn(command).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => anyhow!(
                 "GitHub support requires gh. Install gh, authenticate it, and check that `gh --version` works, or set CODIFF_GH_PATH to its path."
             ),
@@ -745,14 +745,14 @@ async fn run_gh(
         }
         (out, err)
     };
-    let wait = group.wait(&mut child);
+    let wait = child.wait();
     let ran = tokio::time::timeout(timeout, async {
         let (status, (), output) = tokio::join!(wait, write, read);
         (status, output)
     })
     .await;
     let Ok((status, (stdout, stderr))) = ran else {
-        group.stop();
+        child.stop();
         // Reaped, so nothing of it is left.
         let _ = child.wait().await;
         bail!(

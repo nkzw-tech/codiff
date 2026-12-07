@@ -226,7 +226,7 @@ pub fn home() -> Option<PathBuf> {
     directory(
         std::env::var_os("CODIFF_CONFIG_DIR"),
         std::env::var_os("XDG_CONFIG_HOME"),
-        std::env::var_os("HOME"),
+        std::env::home_dir().map(PathBuf::into_os_string),
     )
 }
 
