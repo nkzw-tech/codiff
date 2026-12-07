@@ -89,8 +89,9 @@ const readComparisonPatches = async (repoRoot, newRef, oldRef, items) => {
  * @param {ReturnType<typeof createEmptyFileContent>} oldFile
  * @param {ReturnType<typeof createEmptyFileContent>} newFile
  * @param {string} patch
+ * @param {string} [baseRef]
  */
-const createComparisonFile = (ref, item, oldFile, newFile, patch) => {
+const createComparisonFile = (ref, item, oldFile, newFile, patch, baseRef) => {
   const summary = summarizeContent(oldFile, newFile);
 
   return {
@@ -112,6 +113,7 @@ const createComparisonFile = (ref, item, oldFile, newFile, patch) => {
         newFile: newFile.file,
         oldFile: oldFile.file,
         patch,
+        ...(!patch ? { reviewIdentity: `${baseRef || ''}..${ref}` } : {}),
         summary: summary.summary,
       },
     ],
@@ -125,9 +127,10 @@ const createComparisonFile = (ref, item, oldFile, newFile, patch) => {
  * @param {ReturnType<typeof createEmptyFileContent>} oldFile
  * @param {ReturnType<typeof createEmptyFileContent>} newFile
  * @param {string} patch
+ * @param {string} [baseRef]
  */
-const createComparisonSection = (ref, item, oldFile, newFile, patch) =>
-  createComparisonFile(ref, item, oldFile, newFile, patch).sections[0];
+const createComparisonSection = (ref, item, oldFile, newFile, patch, baseRef) =>
+  createComparisonFile(ref, item, oldFile, newFile, patch, baseRef).sections[0];
 
 /**
  * @param {Map<string, ReturnType<typeof createEmptyFileContent> | import('./common.cjs').FileContentResult>} oldFiles
@@ -195,6 +198,7 @@ const readComparisonState = async ({ launchPath, newRef, oldRef, repoRoot, sourc
         getOldComparisonFile(oldFiles, oldRef, item),
         newFiles.get(item.path) || createEmptyFileContent(item.path),
         patches.get(item.path) || '',
+        oldRef,
       ),
     )
     .sort(fileSort);
@@ -247,7 +251,7 @@ const readComparisonSectionContent = async (
       ? await readComparisonPatch(repoRoot, newRef, oldRef, item.path)
       : '';
 
-  return createComparisonSection(newRef, item, oldFile, newFile, patch);
+  return createComparisonSection(newRef, item, oldFile, newFile, patch, oldRef);
 };
 
 /**

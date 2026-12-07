@@ -383,6 +383,7 @@ impl App {
         let code = Arc::new(rows::code(&state.files));
         let lines = code.iter().flatten().flatten().map(|hunk| hunk.lines.len()).sum();
         let fingerprints: Vec<String> = state.files.iter().map(viewed::fingerprint).collect();
+        viewed.restore_shared(&state.files, &fingerprints);
         // GitHub knows which files of a pull request the reviewer has viewed.
         if let Some(on_github) =
             state.pull_request.as_ref().and_then(|pull_request| pull_request.viewed.as_ref())

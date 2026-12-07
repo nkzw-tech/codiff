@@ -17,6 +17,7 @@ export type DiffSection = {
     name: string;
   };
   patch: string;
+  reviewIdentity?: string;
   summary?: {
     canLoad?: boolean;
     fileCount?: number;
@@ -35,12 +36,21 @@ export type GitFileStatus =
   | 'renamed'
   | 'untracked';
 
+export type ReviewProgressChange = {
+  fingerprint: string;
+  hunks: ReadonlyArray<{ changed: boolean; id: string; viewed: boolean }>;
+  path: string;
+  root: string;
+};
+
 export type ChangedFile = {
   fingerprint: string;
   generated?: boolean;
   oldPath?: string;
   path: string;
+  reviewFingerprint?: string;
   sections: ReadonlyArray<DiffSection>;
+  sharedViewedHunks?: ReadonlyArray<string>;
   status: GitFileStatus;
 };
 

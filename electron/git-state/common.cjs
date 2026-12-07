@@ -789,7 +789,9 @@ const createSection = async (repoRoot, item, kind, options = {}) => {
         patch: '',
         summary: createSummary('Binary file changed.', {
           canLoad: false,
+          fingerprint: getFingerprint(patch.patch),
         }),
+        reviewIdentity: patch.patch,
       };
     }
 

@@ -116,6 +116,7 @@ const {
   readNarrativeWalkthrough,
   resolveNarrativeWalkthroughModel,
 } = require('./narrative-walkthrough.cjs');
+const { withReviewProgress, saveReviewProgress } = require('./review-state.cjs');
 const { readStoredWalkthrough, writeStoredWalkthrough } = require('./walkthrough-store.cjs');
 const { uploadSharedSnapshot } = require('./shared-walkthrough-upload.cjs');
 const {
@@ -1857,7 +1858,11 @@ ipcMain.handle('codiff:getRepositoryState', async (event, source) => {
     rememberLastRepositoryPath(state.root);
     void resetRepositoryWatcher(event.sender.id, state.root);
   }
-  return state;
+  return withReviewProgress(state);
+});
+
+ipcMain.handle('codiff:saveReviewProgress', (event, change) => {
+  if (change.root === windowRepositories.get(event.sender.id)) saveReviewProgress(change);
 });
 
 ipcMain.handle('codiff:resolvePullRequestUrl', (event, value) => {

@@ -72,6 +72,7 @@ pub struct Change {
 pub struct Viewed {
     /// Where marks are saved, or `None` to keep them in memory only.
     store: Option<PathBuf>,
+    pub shared: Option<PathBuf>,
     root: String,
     /// Mark keys mapped to the fingerprint of the file they were made on.
     marks: BTreeMap<String, String>,
@@ -145,6 +146,7 @@ impl Viewed {
     pub fn in_memory() -> Self {
         Self {
             store: None,
+            shared: None,
             root: String::new(),
             marks: BTreeMap::new(),
             problem: None,
@@ -161,7 +163,60 @@ impl Viewed {
             Ok(all) => (all.and_then(|mut all| all.remove(&root)).unwrap_or_default(), None),
             Err(problem) => (BTreeMap::new(), Some(problem)),
         };
-        Self { store, root, marks, problem, pending: Vec::new() }
+        Self { store, shared: None, root, marks, problem, pending: Vec::new() }
+    }
+
+    pub fn restore_shared(&mut self, files: &[ChangedFile], fingerprints: &[String]) {
+        let Some(path) = self.shared.as_deref().filter(|path| path.exists()) else { return };
+        let restore = || -> anyhow::Result<Vec<(usize, std::collections::HashSet<String>)>> {
+            let db = crate::review_state::open(path)?;
+            let mut records = Vec::new();
+            for (i, file) in files.iter().enumerate() {
+                if let Some(print) = crate::review_state::fingerprint(file)
+                    && let Some(hunks) =
+                        crate::review_state::read(&db, &self.root, &file.path, &print)?
+                {
+                    records.push((i, hunks));
+                }
+            }
+            Ok(records)
+        };
+        match restore() {
+            Ok(records) => {
+                for (i, hunks) in records {
+                    let file = &files[i];
+                    self.marks.remove(&file_key(file));
+                    for id in hunk_ids(file) {
+                        if hunks.contains(&id) {
+                            self.marks.insert(hunk_key(&id), fingerprints[i].clone());
+                        } else {
+                            self.marks.remove(&hunk_key(&id));
+                        }
+                    }
+                }
+            }
+            Err(error) => {
+                self.problem = Some(format!("Could not read shared review progress: {error}"))
+            }
+        }
+    }
+
+    fn share_toggle(&mut self, file: &ChangedFile, native: &str, changed: Option<&[String]>) {
+        let Some(path) = &self.shared else { return };
+        let Some(print) = crate::review_state::fingerprint(file) else { return };
+        let rows = hunk_ids(file)
+            .into_iter()
+            .map(|id| {
+                let viewed = self.hunks(file, native, std::slice::from_ref(&id));
+                let changed = changed.is_none_or(|ids| ids.contains(&id));
+                (id, viewed, changed)
+            })
+            .collect::<Vec<_>>();
+        if let Err(error) = crate::review_state::open(path).and_then(|mut db| {
+            crate::review_state::write(&mut db, &self.root, &file.path, &print, &rows)
+        }) {
+            self.problem = Some(format!("Could not share review progress: {error}"));
+        }
     }
 
     fn marked(&self, key: &str, fingerprint: &str) -> bool {
@@ -213,6 +268,7 @@ impl Viewed {
     pub fn toggle_file(&mut self, file: &ChangedFile, fingerprint: &str) {
         let viewed = !self.file(file, fingerprint);
         self.mark([file_mark(file, fingerprint, viewed)]);
+        self.share_toggle(file, fingerprint, None);
     }
 
     /// Marks or unmarks some hunks of a file.
@@ -225,6 +281,7 @@ impl Viewed {
             fingerprint: fingerprint.to_owned(),
             viewed,
         }]);
+        self.share_toggle(file, fingerprint, Some(ids));
     }
 
     /// Makes `marks` here, and then, with any that failed before, to the repository's

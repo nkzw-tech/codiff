@@ -24,6 +24,7 @@ import type {
   RepositoryState,
   ReviewAssistantRequest,
   ReviewAssistantResult,
+  ReviewProgressChange,
   ReviewProject,
   ReviewRequestListQuery,
   ReviewRequestPage,
@@ -122,6 +123,7 @@ declare global {
       ) => Promise<SaveMarkdownDocumentResult>;
       savePlanReview: (review: PlanReview) => Promise<PlanReview>;
       saveRepositoryFile: (request: SaveRepositoryFileRequest) => Promise<SaveRepositoryFileResult>;
+      saveReviewProgress?: (change: ReviewProgressChange) => Promise<void>;
       setDiffStyle: (value: CodiffPreferences['diffStyle']) => Promise<void>;
       setPullRequestFileViewed: (request: SetPullRequestFileViewedRequest) => Promise<void>;
       setShowOutdated: (value: boolean) => Promise<void>;

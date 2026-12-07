@@ -123,7 +123,7 @@ import {
   supportsLazyDiffContent,
   usesViewedFileState,
 } from './lib/source.ts';
-import { readViewedForState, writeViewed } from './lib/viewed.ts';
+import { readViewedForState, reviewProgressChange, writeViewed } from './lib/viewed.ts';
 import type {
   ChangedFile,
   AgentSkillStatus,
@@ -289,6 +289,17 @@ export default function App({
         isViewed,
       );
       viewedRef.current = next;
+      if (stateRef.current.source.type !== 'pull-request' && file.reviewFingerprint) {
+        const change = reviewProgressChange(
+          stateRef.current.root,
+          file,
+          next,
+          reviewIdentity?.coverage?.hunkIds,
+        );
+        if (change) {
+          void window.codiff.saveReviewProgress?.(change).catch(() => {});
+        }
+      }
       syncViewed(file, previous, next);
       if (reviewIdentity) {
         toggleReviewViewed(file, isViewed, reviewIdentity);

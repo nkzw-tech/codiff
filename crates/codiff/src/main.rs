@@ -3,6 +3,7 @@ mod ask;
 mod cli;
 mod config;
 mod generation;
+mod review_state;
 mod rex;
 mod targets;
 mod tui;
@@ -106,10 +107,13 @@ async fn run(cli: Cli) -> Result<()> {
         (None, true) => tui::Narrative::Agent,
         (None, false) => tui::Narrative::None,
     };
-    let viewed = tui::viewed::Viewed::load(
+    let mut viewed = tui::viewed::Viewed::load(
         config::state().map(|state| state.join("viewed.json")),
         &state.root,
     );
+    if state.pull_request.is_none() {
+        viewed.shared = config::home().map(|home| home.join("review-state.sqlite"));
+    }
     let label = describe(source.as_ref(), &state);
     let review = tui::Review { state, source, label, from_block: cli.from_block };
     let setup = tui::Setup { config, config_path: location, agent: cli.agent, settings, notice };

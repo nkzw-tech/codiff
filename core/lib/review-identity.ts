@@ -10,7 +10,7 @@ export const getFileReviewIdentity = (file: ChangedFile): ReviewIdentity => ({
 export const getWalkthroughReviewKeyPrefix = (path: string) =>
   `walkthrough:${JSON.stringify(path)}:`;
 
-const getHunkViewedKey = (path: string, hunkId: string) =>
+export const getHunkViewedKey = (path: string, hunkId: string) =>
   `${getWalkthroughReviewKeyPrefix(path)}${JSON.stringify(hunkId)}`;
 
 export const getSectionReviewHunkIds = (
