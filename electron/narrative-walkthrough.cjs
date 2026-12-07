@@ -857,6 +857,7 @@ const buildWalkthroughSizingGuidance = (state) => {
         : fileCount <= 8 && hunkCount <= 32
           ? 'Use at most 3 story chapters'
           : `Use 2-${MAX_WALKTHROUGH_CHAPTERS} story chapters`;
+  /** @type {Record<string, string | number>} */
   const values = {
     files: fileCount,
     hunks: hunkCount,

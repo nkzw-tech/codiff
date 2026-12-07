@@ -33,7 +33,7 @@ const { attachExternalLinkHandling } = require('./external-links.cjs');
 const { listReviewRequests, readReviewProjects } = require('./git-state/review-requests.cjs');
 const { AGY_MODELS, DEFAULT_AGY_MODEL } = require('./agy.cjs');
 const { readAgyModels, resolveAgyCatalogWithDefault } = require('./agy-models.cjs');
-const { normalizeOpenAIModel } = require('./codex.cjs');
+const { getOpenAIModelReasoningEffort, normalizeOpenAIModel } = require('./codex.cjs');
 const { readCodexModels } = require('./codex-models.cjs');
 const { readPiModels } = require('./pi-models.cjs');
 const { createModelCatalog } = require('./model-discovery-command.cjs');
@@ -116,7 +116,13 @@ const {
   readNarrativeWalkthrough,
   resolveNarrativeWalkthroughModel,
 } = require('./narrative-walkthrough.cjs');
-const { withReviewProgress, saveReviewProgress } = require('./review-state.cjs');
+const {
+  withReviewProgress,
+  saveReviewProgress,
+  walkthroughKey,
+  readSharedWalkthrough,
+  writeSharedWalkthrough,
+} = require('./review-state.cjs');
 const { readStoredWalkthrough, writeStoredWalkthrough } = require('./walkthrough-store.cjs');
 const { uploadSharedSnapshot } = require('./shared-walkthrough-upload.cjs');
 const {
@@ -2095,6 +2101,17 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       agentOptions.reasoningEffort,
     );
     const walkthroughPrompt = config.settings.walkthroughPrompt;
+    /** @param {string} model @param {string | undefined} effort */
+    const sharedKey = (model, effort) =>
+      walkthroughContext || options?.previousWalkthrough?.context
+        ? undefined
+        : walkthroughKey(
+            state,
+            agent.id,
+            model,
+            agent.id === 'codex' ? getOpenAIModelReasoningEffort(model, effort) : undefined,
+            walkthroughPrompt,
+          );
     const cacheKey = getNarrativeWalkthroughCacheKey(
       state,
       agent,
@@ -2104,6 +2121,24 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       agentOptions.reasoningEffort,
     );
     if (!options?.force) {
+      const input = readSharedWalkthrough(
+        sharedKey(walkthroughModel, agentOptions.reasoningEffort),
+      );
+      if (input) {
+        try {
+          assertWalkthroughHunkIdsResolve(input, state.files);
+          const walkthrough = normalizeNarrativeWalkthrough(input, state.files, {
+            agent: agent.id,
+            branch: state.branch,
+            generatedAt: input.generatedAt ?? state.generatedAt,
+            root: state.root,
+            source: state.source,
+          });
+          return { status: 'ready', walkthrough };
+        } catch {
+          // Fall back to the exact agent request cache if this document cannot be applied.
+        }
+      }
       const cachedWalkthrough = readStoredWalkthrough(cacheKey);
       if (cachedWalkthrough) {
         return {
@@ -2142,7 +2177,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
       walkthroughPrompt,
       options?.previousWalkthrough,
     );
-    if (result.status === 'ready') {
+    if (result.status === 'ready' && result.walkthrough) {
       const generatedCacheKey = getNarrativeWalkthroughCacheKey(
         state,
         agent,
@@ -2155,6 +2190,7 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
         const cacheableWalkthrough = { ...result.walkthrough };
         delete cacheableWalkthrough.context;
         writeStoredWalkthrough(generatedCacheKey, cacheableWalkthrough);
+        writeSharedWalkthrough(sharedKey(generatedModel, generatedEffort), result.walkthrough);
       } catch {
         // Caching is optional; a filesystem failure must not hide a generated result.
       }

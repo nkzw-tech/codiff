@@ -1644,6 +1644,31 @@ fn a_cached_walkthrough_opens_as_a_walkthrough_file() {
     session.send(b"q");
     assert!(session.wait_exit().success());
 
+    // The desktop opens the terminal's document and regenerates it. The next terminal
+    // must prefer that result over its existing private cache.
+    let output = std::process::Command::new("node").args(["-e", r#"
+        const assert = require('node:assert/strict');
+        const cache = require('./electron/review-state.cjs');
+        const {readRepositoryState} = require('./electron/git-state.cjs');
+        const {normalizeNarrativeWalkthrough} = require('./electron/narrative-walkthrough.cjs');
+        (async () => {
+            const state = await readRepositoryState(process.argv[1], undefined, {showWhitespace:false});
+            const key = cache.walkthroughKey(state, 'claude', 'sonnet');
+            const document = cache.readSharedWalkthrough(key);
+            assert.equal(document?.chapters[0].stops[0].title, 'Cached stop');
+            assert.equal(cache.readSharedWalkthrough(cache.walkthroughKey(state,'claude','sonnet',undefined,'other')), undefined);
+            const walkthrough = normalizeNarrativeWalkthrough(document, state.files, state);
+            walkthrough.chapters[0].stops[0].title = 'Desktop stop';
+            cache.writeSharedWalkthrough(key, walkthrough);
+        })().catch(e => {console.error(e); process.exitCode=1;});
+    "#]).arg(repo.path()).env("CODIFF_CONFIG_DIR", cache.path())
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let mut session = Session::start_with(&repo, &["-w"], None, &cache, &env);
+    session.wait_for("Desktop stop");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+
     // As in Codiff, the cache names hunks by their real ids, so it opens as a file too.
     let cached = std::fs::read_dir(cache.path().join("terminal/walkthroughs"))
         .unwrap()

@@ -268,6 +268,7 @@ impl Session {
             source: self.source.clone(),
             custom_prompt: self.config.walkthrough_prompt.clone(),
             cache: crate::generation::default_cache(),
+            shared_db: crate::config::home().map(|home| home.join("review-state.sqlite")),
         })
     }
 

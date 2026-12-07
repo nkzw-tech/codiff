@@ -101,4 +101,94 @@ const saveReviewProgress = (change) => {
   }
 };
 
-module.exports = { digest, fingerprint, withReviewProgress, saveReviewProgress };
+/**
+ * @param {import('../core/types.ts').RepositoryState} state
+ * @param {string} agent
+ * @param {string} model
+ * @param {string | undefined} effort
+ * @param {string | undefined} prompt
+ */
+const walkthroughKey = (state, agent, model, effort, prompt) => {
+  if (!['claude', 'codex', 'pi'].includes(agent) || !state.files.length) return;
+  const files = [];
+  for (const file of state.files) {
+    const identity = fingerprint(file);
+    if (!identity) return;
+    files.push(identity);
+  }
+  const source = state.source;
+  let target;
+  switch (source.type) {
+    case 'working-tree':
+      target = [source.type];
+      break;
+    case 'commit':
+    case 'branch-working-tree':
+      target = [source.type, source.ref];
+      break;
+    case 'range':
+      target = [source.type, source.base, source.head, String(source.symmetric)];
+      break;
+    case 'pull-request':
+      if (source.provider === 'gitlab' || !source.headSha) return;
+      target = ['github', source.url, source.headSha, source.title || '', source.description || ''];
+      break;
+    default:
+      return;
+  }
+  return digest([
+    'walkthrough-v1',
+    state.root,
+    state.branch || '',
+    agent,
+    agent === 'pi' && model === 'pi-default' ? '' : model,
+    effort || '',
+    prompt?.trim() || '',
+    ...target,
+    ...files.sort(),
+  ]);
+};
+
+const readWalkthrough = sql('read-walkthrough.sql');
+const writeWalkthrough = sql('write-walkthrough.sql');
+
+/** @param {string | undefined} key */
+const readSharedWalkthrough = (key) => {
+  if (!key || !existsSync(databasePath())) return;
+  let db;
+  try {
+    db = open();
+    const row = db.prepare(readWalkthrough).get(key);
+    if (typeof row?.document === 'string') return JSON.parse(row.document);
+  } catch {
+    // A missing or unreadable cache never prevents generation.
+  } finally {
+    db?.close();
+  }
+};
+
+/** @param {string | undefined} key @param {import('../core/types.ts').NarrativeWalkthrough} walkthrough */
+const writeSharedWalkthrough = (key, walkthrough) => {
+  if (!key || walkthrough.context) return;
+  // Persist authoring fields. Both clients reconstruct display hunks from the live diff.
+  const document = JSON.stringify(walkthrough, (name, value) =>
+    ['hunks', 'repo', 'source', 'meta', 'context'].includes(name) ? undefined : value,
+  );
+  if (Buffer.byteLength(document) > 8 * 1024 * 1024) return;
+  const db = open();
+  try {
+    db.prepare(writeWalkthrough).run(key, document);
+  } finally {
+    db.close();
+  }
+};
+
+module.exports = {
+  walkthroughKey,
+  readSharedWalkthrough,
+  writeSharedWalkthrough,
+  digest,
+  fingerprint,
+  withReviewProgress,
+  saveReviewProgress,
+};

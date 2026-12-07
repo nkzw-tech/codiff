@@ -30,6 +30,7 @@ pub struct Generator {
     pub custom_prompt: Option<String>,
     /// Where answers are kept, or `None` to keep none.
     pub cache: Option<PathBuf>,
+    pub shared_db: Option<PathBuf>,
 }
 
 impl Generator {
@@ -41,6 +42,20 @@ impl Generator {
     /// The cached walkthrough of `state`, when an agent has written one for the same
     /// prompt and settings.
     pub fn cached(&self, state: &ReviewState) -> Option<Walkthrough> {
+        if let Some((db, key)) = self.shared_record(state)
+            && db.exists()
+            && let Ok(db) = crate::review_state::open(&db)
+            && let Ok(document) = db.query_row(
+                include_str!("../../../config/review-state/read-walkthrough.sql"),
+                [&key],
+                |row| row.get::<_, String>(0),
+            )
+            && let Ok(input) = serde_json::from_str(&document)
+            && walkthrough::check_hunk_ids(&input, &state.files).is_ok()
+            && let Ok(walkthrough) = walkthrough::normalize(&input, &state.files)
+        {
+            return Some(walkthrough);
+        }
         self.cache.as_ref()?;
         let request = self.request(state, None);
         let path = self.cache_path(state, &request)?;
@@ -55,6 +70,7 @@ impl Generator {
         // The request without a previous walkthrough names the answer in the cache, and
         // is the request itself when there is none, so it is made once.
         let base = (previous.is_none() || self.cache.is_some()).then(|| self.request(state, None));
+        let shared = self.shared_record(state);
         let cache = base.as_ref().and_then(|base| self.cache_path(state, base));
         let request = match (previous, base) {
             (Some(previous), _) => self.request(state, Some(previous)),
@@ -83,10 +99,20 @@ impl Generator {
                 let mut input = parse_answer(&answer)?;
                 let walkthrough =
                     walkthrough::normalize_with_aliases(&input, &files, &request.aliases)?;
+                resolve_aliases(&mut input, &request.aliases);
+                let document = input.to_string();
+                if let Some((path, key)) = &shared
+                    && document.len() <= 8 * 1024 * 1024
+                    && let Ok(db) = crate::review_state::open(path)
+                {
+                    let _ = db.execute(
+                        include_str!("../../../config/review-state/write-walkthrough.sql"),
+                        [key, &document],
+                    );
+                }
                 if let Some(path) = &cache {
-                    resolve_aliases(&mut input, &request.aliases);
                     // A walkthrough that can't be cached still shows.
-                    let _ = store::replace_file(path, &input.to_string());
+                    let _ = store::replace_file(path, &document);
                 }
                 Ok(walkthrough)
             });
@@ -94,6 +120,56 @@ impl Generator {
             WAKE.notify_one();
         });
         Generation { updates, task }
+    }
+
+    fn shared_record(&self, state: &ReviewState) -> Option<(PathBuf, String)> {
+        let db = self.shared_db.as_ref()?;
+        let mut files =
+            state.files.iter().map(crate::review_state::fingerprint).collect::<Option<Vec<_>>>()?;
+        if files.is_empty() {
+            return None;
+        }
+        files.sort_unstable();
+        let branch = std::process::Command::new("git")
+            .args(["symbolic-ref", "--short", "HEAD"])
+            .current_dir(&state.root)
+            .output()
+            .ok()?;
+        let branch = String::from_utf8(branch.stdout).ok()?;
+        let source = match (&state.pull_request, &self.source) {
+            (Some(pr), _) => vec![
+                "github".into(),
+                pr.reference.url(),
+                pr.head_sha.clone(),
+                pr.title.clone(),
+                pr.description.clone().unwrap_or_default(),
+            ],
+            (_, Some(Source::PullRequest(_))) => return None,
+            (_, Some(Source::Commit(_))) => vec![
+                "commit".into(),
+                state.files.first()?.sections.first()?.id.rsplit_once(':')?.1.to_owned(),
+            ],
+            (_, Some(Source::Range { base, head, symmetric })) => {
+                vec!["range".into(), base.clone(), head.clone(), symmetric.to_string()]
+            }
+            (_, Some(Source::Branch(reference))) => {
+                vec!["branch-working-tree".into(), reference.clone()]
+            }
+            (_, None) => vec!["working-tree".into()],
+        };
+        let root = state.root.to_str()?;
+        let mut parts = vec![
+            "walkthrough-v1",
+            root,
+            branch.trim_end(),
+            self.settings.agent.name(),
+            self.settings.model.as_deref().unwrap_or(""),
+            self.settings.effort.as_deref().unwrap_or(""),
+            self.custom_prompt.as_deref().unwrap_or("").trim(),
+        ];
+        parts.extend(source.iter().map(String::as_str));
+        parts.extend(files.iter().map(String::as_str));
+        Some((db.clone(), crate::review_state::digest(&parts)))
     }
 
     fn request(&self, state: &ReviewState, previous: Option<&Walkthrough>) -> prompt::Request {
@@ -218,6 +294,7 @@ mod tests {
             settings: Settings { agent: Agent::Claude, model: None, effort: None },
             custom_prompt: None,
             cache: Some("/cache".into()),
+            shared_db: None,
         };
         // The prompt keeps the first 8,000 characters of this hunk, so the last line
         // differs only past the excerpt.
