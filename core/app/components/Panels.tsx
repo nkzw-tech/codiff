@@ -386,6 +386,43 @@ export function DiffSearchPanel({
   );
 }
 
+export function EarlierReviewDrafts({
+  comments,
+  onDiscard,
+}: {
+  comments: ReadonlyArray<ReviewComment>;
+  onDiscard: (id: string) => void;
+}) {
+  if (!comments.length) {
+    return null;
+  }
+  return (
+    <details className="earlier-review-drafts">
+      <summary>Drafts from an earlier revision ({comments.length})</summary>
+      <p>Copy any feedback you want to keep, then discard these drafts to submit your review.</p>
+      {comments.map((comment) => (
+        <div key={comment.id}>
+          <strong>
+            {comment.filePath}
+            {comment.lineNumber != null && `:${comment.lineNumber}`}
+          </strong>
+          <p>{comment.body}</p>
+          <Button
+            onClick={() => void navigator.clipboard.writeText(comment.body)}
+            size="sm"
+            variant="secondary"
+          >
+            Copy
+          </Button>{' '}
+          <Button onClick={() => onDiscard(comment.id)} size="sm" variant="outline">
+            Discard
+          </Button>
+        </div>
+      ))}
+    </details>
+  );
+}
+
 export function CopyCommentsButton({
   comments,
   files,
