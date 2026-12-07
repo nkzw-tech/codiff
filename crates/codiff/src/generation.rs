@@ -96,9 +96,12 @@ impl Generator {
             )
             .await
             .and_then(|answer| {
-                let mut input = parse_answer(&answer)?;
+                let mut input = parse_answer(&answer.text)?;
                 let walkthrough =
                     walkthrough::normalize_with_aliases(&input, &files, &request.aliases)?;
+                if answer.used_fallback {
+                    return Ok(walkthrough);
+                }
                 resolve_aliases(&mut input, &request.aliases);
                 let document = input.to_string();
                 if let Some((path, key)) = &shared

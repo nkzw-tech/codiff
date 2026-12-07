@@ -2141,13 +2141,20 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
     const walkthroughPrompt = config.settings.walkthroughPrompt;
     /** @param {string} model @param {string | undefined} effort */
     const sharedKey = (model, effort) =>
-      walkthroughContext || options?.previousWalkthrough?.context
+      walkthroughContext ||
+      options?.previousWalkthrough?.context ||
+      (agent.id === 'agy' &&
+        (model === DEFAULT_AGY_MODEL || agent.agyExecutablePath || process.env.CODIFF_AGY_PATH))
         ? undefined
         : walkthroughKey(
             state,
             agent.id,
             model,
-            agent.id === 'codex' ? getOpenAIModelReasoningEffort(model, effort) : undefined,
+            agent.id === 'codex'
+              ? getOpenAIModelReasoningEffort(model, effort)
+              : agent.id === 'agy'
+                ? effort
+                : undefined,
             walkthroughPrompt,
           );
     const cacheKey = getNarrativeWalkthroughCacheKey(

@@ -133,7 +133,14 @@ pub async fn run(
             {
                 app.notice = Some(format!("Could not load drafts: {error}"));
             }
+            let handoff_origin = settings.as_ref().ok().and_then(|settings| {
+                let mut selected = settings.clone();
+                handoff.apply(&mut selected);
+                (selected.session.is_some() || selected.context.is_some())
+                    .then(|| (selected.agent, drafts::scope(&app.state, source.as_ref())))
+            });
             let mut session = Session {
+                handoff_origin,
                 drafts,
                 reservation: None,
                 watcher,
@@ -175,6 +182,7 @@ pub async fn run(
 /// What the event loop keeps besides the app: how to read the review again, and the
 /// work going on in the background.
 struct Session {
+    handoff_origin: Option<(Agent, String)>,
     drafts: Option<drafts::Store>,
     reservation: Option<i64>,
     handoff: crate::cli::Handoff,
@@ -286,15 +294,22 @@ impl Session {
 
     fn generator(&self, state: &ReviewState) -> Option<Generator> {
         let mut settings = self.settings.as_ref().ok()?.clone();
-        self.handoff.apply(&mut settings);
+        if self.handoff_origin.as_ref().is_some_and(|(agent, _)| *agent == settings.agent) {
+            self.handoff.apply(&mut settings);
+        }
         let contextual = settings.session.is_some() || settings.context.is_some();
+        let dynamic_agy = settings.agent == Agent::Agy
+            && (settings.model.as_deref() == Some("agy-default")
+                || settings.agy_executable.is_some()
+                || std::env::var_os("CODIFF_AGY_PATH").is_some());
+        let cacheable = !contextual && !dynamic_agy;
         let hunks = state.files.iter().map(|file| viewed::hunk_ids(file).len()).sum();
         Some(Generator {
             settings: self.config.walkthrough_settings(settings, hunks),
             source: self.source.clone(),
             custom_prompt: self.config.walkthrough_prompt.clone(),
-            cache: (!contextual).then(crate::generation::default_cache).flatten(),
-            shared_db: (!contextual)
+            cache: cacheable.then(crate::generation::default_cache).flatten(),
+            shared_db: cacheable
                 .then(crate::config::home)
                 .flatten()
                 .map(|home| home.join("review-state.sqlite")),
@@ -562,6 +577,15 @@ impl Session {
                 return;
             }
         };
+        if self
+            .handoff_origin
+            .as_ref()
+            .is_some_and(|(_, origin)| *origin != drafts::scope(&state, self.source.as_ref()))
+        {
+            self.handoff_origin = None;
+            self.generation = None;
+            app.walkthrough = None;
+        }
         // An agent that started meanwhile, for another `r`, writes on.
         let agent = match &self.narrative {
             Narrative::Agent if regenerate && self.generation.is_none() => self.generator(&state),
@@ -691,8 +715,18 @@ async fn review(
                         continue;
                     }
                 };
+                let mut settings = settings.clone();
+                if settings.agent == Agent::Agy
+                    && session
+                        .handoff_origin
+                        .as_ref()
+                        .is_some_and(|(agent, _)| *agent == Agent::Agy)
+                {
+                    session.handoff.apply(&mut settings);
+                    settings.context = None;
+                }
                 session.asking.push(Asking::start(
-                    settings,
+                    &settings,
                     &app.state,
                     session.source.as_ref(),
                     &asked.target,

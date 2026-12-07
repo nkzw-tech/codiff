@@ -523,22 +523,54 @@ fn desktop_agents_read_the_handoff_and_generate_in_the_terminal() {
     ] {
         let fixture = TempDir::new().unwrap();
         let program = fixture.path().join(agent);
-        std::fs::write(&program, format!("#!/bin/sh\nif [ \"$1\" = serve ]; then echo 'unknown command serve' >&2; exit 1; fi\ncat > \"$(dirname \"$0\")/prompt\"\necho '{output}'\n")).unwrap();
+        let agy_id = "1e807545-aa93-4558-bb39-4014af89e368";
+        let open_id = "ses_121b4816bffebMr9YE52O4870p";
+        let logs = fixture.path().join("brain").join(agy_id).join(".system_generated/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(
+            logs.join("transcript.jsonl"),
+            r#"{"type":"USER_INPUT","content":"Original session note"}"#,
+        )
+        .unwrap();
+        let export = serde_json::json!({"info":{"id": open_id}, "messages":[{"info":{"role":"user"},"parts":[{"type":"text","text":"Original session note"}]}]});
+        let script = format!(
+            r#"#!/bin/sh
+case "$1" in
+  serve) echo 'unknown command serve' >&2; exit 1 ;;
+  export) echo '{export}'; exit 0 ;;
+esac
+cat > "$(dirname "$0")/prompt"
+echo '{output}'
+"#
+        );
+        std::fs::write(&program, script).unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         let context = fixture.path().join("context.json");
         std::fs::write(&context, r#"{"objective":"Preserve my handoff"}"#).unwrap();
         let mut session = Session::start_env(
             &repo,
-            &["-w", "--agent", agent, "--walkthrough-context", context.to_str().unwrap()],
+            &[
+                "-w",
+                "--agent",
+                agent,
+                "--walkthrough-context",
+                context.to_str().unwrap(),
+                "--opencode-session",
+                open_id,
+                "--agy-session",
+                agy_id,
+                "--agy-data-dir",
+                fixture.path().to_str().unwrap(),
+            ],
             None,
             &[(variable, program.to_str().unwrap())],
         );
         session.wait_for("Renames the top function.");
+        let prompt = std::fs::read_to_string(fixture.path().join("prompt")).unwrap();
         assert!(
-            std::fs::read_to_string(fixture.path().join("prompt"))
-                .unwrap()
-                .contains("Preserve my handoff")
+            prompt.contains("Preserve my handoff") && prompt.contains("Original session note"),
+            "{prompt}"
         );
         session.send(b"q");
         assert!(session.wait_exit().success());

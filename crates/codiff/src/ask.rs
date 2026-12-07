@@ -204,7 +204,7 @@ impl Asking {
         let task = tokio::spawn(async move {
             let result = agent::run(&settings, &root, &prompt, &schema(), timeout, |_| {})
                 .await
-                .map(|answer| reply(&answer, label))
+                .map(|answer| reply(&answer.text, label))
                 .map_err(|error| format!("{error:#}"));
             let _ = sender.send(result);
             WAKE.notify_one();

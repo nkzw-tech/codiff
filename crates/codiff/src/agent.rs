@@ -98,6 +98,11 @@ pub enum Progress {
     Writing,
 }
 
+pub struct Answer {
+    pub text: String,
+    pub used_fallback: bool,
+}
+
 /// Runs the agent in `root` until it answers or `timeout` passes, and returns the
 /// answer's JSON text.
 pub async fn run(
@@ -107,7 +112,7 @@ pub async fn run(
     schema: &Value,
     timeout: Duration,
     mut progress: impl FnMut(Progress) + Send,
-) -> Result<String> {
+) -> Result<Answer> {
     let label = settings.agent.label();
     let bridge = matches!(settings.agent, Agent::Opencode | Agent::Agy)
         || settings.session.is_some()
@@ -169,6 +174,7 @@ pub async fn run(
     };
     command.current_dir(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let (mut child, group) = process::spawn(&mut command).map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound if bridge => anyhow!("The desktop agent adapter needs the Codiff app runtime or Node.js on PATH."),
             std::io::ErrorKind::NotFound => anyhow!(
                 "{label} CLI was not found. Install it and check that `{} --version` works, or set {} to its path.",
                 settings.agent.name(),
@@ -191,6 +197,7 @@ pub async fn run(
         }
         text
     };
+    let mut used_fallback = false;
     let lines = async {
         let (mut claude, mut codex) = (ClaudeStream::default(), CodexStream::default());
         let mut output = String::new();
@@ -203,6 +210,7 @@ pub async fn run(
             let now = if bridge {
                 let Ok(event) = serde_json::from_str::<Value>(&line) else { continue };
                 if let Some(answer) = event["answer"].as_str() {
+                    used_fallback = event["usedFallback"].as_bool().unwrap_or(false);
                     output = answer.to_owned();
                     continue;
                 }
@@ -244,9 +252,9 @@ pub async fn run(
     }
     if bridge {
         anyhow::ensure!(!output.trim().is_empty(), "{label} finished without an answer.");
-        return Ok(output);
+        return Ok(Answer { text: output, used_fallback });
     }
-    match settings.agent {
+    let text = match settings.agent {
         Agent::Opencode | Agent::Agy => unreachable!("desktop adapter"),
         Agent::Codex => match std::fs::read_to_string(&answer_path) {
             Ok(answer) if !answer.trim().is_empty() => Ok(answer),
@@ -254,7 +262,8 @@ pub async fn run(
         },
         Agent::Claude => claude.answer(),
         Agent::Pi => pi_answer(&output),
-    }
+    }?;
+    Ok(Answer { text, used_fallback: false })
 }
 
 /// Use the runtime shipped with the app, or Node in a source checkout.
@@ -312,10 +321,12 @@ fn locate(agent: Agent) -> Option<PathBuf> {
         Agent::Opencode | Agent::Agy => {
             let home = std::env::home_dir()?;
             let candidates: &[&str] = if agent == Agent::Opencode {
-                &[".opencode/bin/opencode"]
+                &[".opencode/bin/opencode", "/opt/homebrew/bin/opencode", "/usr/local/bin/opencode"]
             } else {
                 &[
                     ".local/bin/agy",
+                    "/opt/homebrew/bin/agy",
+                    "/usr/local/bin/agy",
                     ".gemini/antigravity/bin/agy",
                     ".gemini/antigravity-cli/bin/agy",
                 ]

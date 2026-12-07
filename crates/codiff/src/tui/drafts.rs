@@ -93,7 +93,7 @@ impl Document {
     }
 }
 
-fn scope(state: &ReviewState, source: Option<&Source>) -> String {
+pub(super) fn scope(state: &ReviewState, source: Option<&Source>) -> String {
     if let Some(pr) = &state.pull_request {
         return digest(&["draft-v1", "github", &pr.reference.url().to_lowercase()]);
     }
