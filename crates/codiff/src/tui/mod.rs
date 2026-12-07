@@ -123,6 +123,12 @@ pub async fn run(
         Ok(()) => {
             let viewed = load_viewed(&state);
             let mut app = App::new(state, label, style, keymap, mode, None, viewed);
+            if source.is_none()
+                && app.state.files.is_empty()
+                && !matches!(narrative, Narrative::File(_))
+            {
+                app.browser = Some(browser::Browser::new(&app.state, browser::Tab::History));
+            }
             app.notice = app.keymap.left_off().or(notice);
             app.can_regenerate = matches!(narrative, Narrative::Agent { .. });
             app.comments_prefix = config.review_comments_prefix.clone();

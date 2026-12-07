@@ -103,7 +103,9 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
         (cli.setting_asks(&config) && !walkthrough)
             .then(|| "No walkthrough, since codiff found no installed review agent.".to_owned())
     });
-    let (state, source) = if walkthrough {
+    // An explicit walkthrough falls back to HEAD. A plain clean-tree launch lets
+    // the reviewer choose a commit from history, including when Rex enables walkthroughs.
+    let (state, source) = if cli.walkthrough && walkthrough {
         read_walkthrough_state(&target.repo, target.source.as_ref(), options).await?
     } else {
         let state = read_state(&target.repo, target.source.as_ref(), options).await?;

@@ -78,6 +78,11 @@ impl Browser {
             opening: None,
         };
         browser.start_tab(tab);
+        if tab == Tab::History && state.files.is_empty() {
+            // Skip the empty "Local changes" row. Loading the first page clamps the
+            // selection back to it when the repository has no commits yet.
+            browser.selected = 1;
+        }
         browser
     }
 

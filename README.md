@@ -48,6 +48,8 @@ codiff /path/to/repository
 
 The macOS, Linux, and Windows apps each include one `codiff` command. It opens the desktop app by default. Use `--tui` (`-t` or `--terminal`) to review in the terminal, or `--app` (`-a`) to open the desktop app. Both interfaces accept the same local Git targets and GitHub pull requests.
 
+With a clean working tree, the TUI opens history with the latest commit selected. With local changes, it opens their diff.
+
 Inside a terminal review, press `H` to browse the current branch’s commit history or `P` to browse open GitHub pull requests. Type to filter the loaded entries, use the arrow keys to select one, and press Enter to review it. Tab switches lists and Esc returns to the current review. Select **Local changes** in history to return to your working tree.
 
 In the file tree, press `w` to open a cached walkthrough or generate one for the current review. Press `w` again to return to the file tree. Switching back resumes the same walkthrough stop.

@@ -369,12 +369,35 @@ fn a_key_that_clashes_is_left_off_and_said_so() {
 }
 
 #[test]
-fn a_clean_repository_shows_that_there_is_nothing_to_review() {
+fn a_clean_repository_opens_history_with_the_latest_commit_selected() {
     let repo = Repo::new();
     repo.write("a.txt", "a\n");
     repo.commit_all("base");
+    repo.write("a.txt", "latest contents\n");
+    repo.commit_all("latest commit");
     let mut session = Session::start(&repo, &[], None);
+    let frame = session.wait_for("latest commit");
+    assert!(frame.contains("Repository history"));
+    session.send(b"\r");
+    session.wait_for("+latest contents");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
+fn an_unborn_repository_opens_empty_history_and_an_empty_commit_opens_its_diff() {
+    let repo = Repo::new();
+    let mut session = Session::start(&repo, &[], None);
+    session.wait_for("No commits yet.");
+    session.send(b"\x1b");
     session.wait_for("No changes to review.");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+
+    repo.git(&["commit", "--allow-empty", "-m", "empty commit"]);
+    let mut session = Session::start(&repo, &["--commit", "HEAD"], None);
+    let frame = session.wait_for("No changes to review.");
+    assert!(frame.contains("Commit HEAD"));
     session.send(b"q");
     assert!(session.wait_exit().success());
 }
@@ -603,6 +626,15 @@ fn rexs_toggle_has_the_agent_write_a_walkthrough_unless_the_setting_is_off() {
     session.send(b"q");
     assert!(session.wait_exit().success());
     assert!(!claude.path().join("args").exists());
+
+    repo.commit_all("Save local work");
+    let mut session = start(None);
+    session.wait_for("Save local work");
+    assert!(!claude.path().join("args").exists());
+    session.send(b"\r");
+    session.wait_for("Renames the top function.");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
 }
 
 #[test]
