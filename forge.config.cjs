@@ -6,6 +6,7 @@ const { promisify } = require('node:util');
 const { copyFile, mkdir } = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const { dirname, join } = require('node:path');
+const { productName } = require('./package.json').build;
 
 const electronCachePath = process.env.ELECTRON_CACHE || join(__dirname, '.cache/electron');
 const entitlementsPath = join(__dirname, 'electron/entitlements.plist');
@@ -19,7 +20,9 @@ const macAssetCatalogPath = existsSync(join(__dirname, 'electron/icons/Assets.ca
 const linuxPackageOptions = {
   bin: 'resources/app/bin/codiff',
   desktopTemplate: join(__dirname, 'electron/linux/codiff.desktop'),
+  genericName: productName,
   icon: './electron/icons/icon.png',
+  productName,
 };
 const windowsIconPath = './electron/icons/icon.ico';
 const skipSquirrel = process.env.CODIFF_SKIP_SQUIRREL === '1';
@@ -102,7 +105,13 @@ module.exports = {
       }
     },
     prePackage: async (forgeConfig, platform) => {
-      if (platform !== 'darwin' || !macAssetCatalogPath) {
+      if (platform !== 'darwin') {
+        return;
+      }
+
+      // Electron Packager uses the executable name for CFBundleDisplayName.
+      forgeConfig.packagerConfig.executableName = productName;
+      if (!macAssetCatalogPath) {
         return;
       }
 
@@ -183,7 +192,7 @@ module.exports = {
       /^\/tsconfig/,
       /^\/vite\.config\./,
     ],
-    name: 'Codiff',
+    name: productName,
     ...(osxNotarize ? { osxNotarize } : {}),
     osxSign: {
       continueOnError: false,

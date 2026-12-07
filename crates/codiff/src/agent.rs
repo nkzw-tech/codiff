@@ -278,7 +278,7 @@ fn desktop_command() -> Result<Command> {
         "The desktop agent adapter is missing. Use codiff --tui from the app or source checkout."
     );
     let runtime = [
-        bin.join("../../../MacOS/codiff"),
+        bin.join("../../../MacOS/Codiff"),
         bin.join(format!("../../../codiff{}", std::env::consts::EXE_SUFFIX)),
     ]
     .into_iter()

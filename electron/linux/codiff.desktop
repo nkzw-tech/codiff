@@ -5,7 +5,7 @@ GenericName=<%= genericName %>
 Comment=<%= description %>
 Exec=/usr/lib/<%= name %>/codiff %U
 Icon=<%= name %>
-StartupWMClass=<%= productName %>
+StartupWMClass=<%= name %>
 Terminal=false
 StartupNotify=true
 Categories=<%= categories.join(';') %>;
