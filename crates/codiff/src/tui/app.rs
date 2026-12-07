@@ -257,6 +257,7 @@ pub struct App {
     /// Whether an agent can write the walkthrough again, and whether the user asked.
     pub can_regenerate: bool,
     pub regenerate: bool,
+    pub request_walkthrough: bool,
     /// Whether the working tree changed since the review was read, and whether the user
     /// asked to read it again.
     pub changed: bool,
@@ -486,6 +487,7 @@ impl App {
             status: None,
             can_regenerate: false,
             regenerate: false,
+            request_walkthrough: false,
             changed: false,
             refresh: false,
             refresh_error: None,
@@ -2079,6 +2081,13 @@ impl App {
         let half_page = (self.page() / 2) as isize;
         match action {
             Action::Quit => self.quit = true,
+            Action::OpenWalkthrough => {
+                if self.state.files.is_empty() {
+                    self.notice = Some("No changes to walk through.".into());
+                } else if self.view == View::Tree && !self.generating() {
+                    self.request_walkthrough = true;
+                }
+            }
             Action::History | Action::PullRequests => {
                 let tab = if action == Action::History { Tab::History } else { Tab::PullRequests };
                 self.browser = Some(Browser::new(&self.state, tab));

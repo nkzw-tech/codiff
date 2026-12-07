@@ -24,6 +24,7 @@ pub enum Action {
     SearchDiffs,
     History,
     PullRequests,
+    OpenWalkthrough,
     NextHunk,
     PreviousHunk,
     ToggleViewed,
@@ -44,7 +45,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 32] = [
+    pub const ALL: [Action; 33] = [
         Action::MoveDown,
         Action::MoveUp,
         Action::ScrollLeft,
@@ -60,6 +61,7 @@ impl Action {
         Action::SearchDiffs,
         Action::History,
         Action::PullRequests,
+        Action::OpenWalkthrough,
         Action::NextHunk,
         Action::PreviousHunk,
         Action::ToggleViewed,
@@ -98,6 +100,9 @@ impl Action {
             }
             Action::History => ("history", &["H"], "browse repository history"),
             Action::PullRequests => ("pull_requests", &["P"], "browse open GitHub pull requests"),
+            Action::OpenWalkthrough => {
+                ("open_walkthrough", &["w"], "open a walkthrough for this review")
+            }
             Action::SearchDiffs => ("search_diffs", &["/"], "find text in the diffs"),
             Action::NextHunk => ("next_hunk", &["J", "]"], "next hunk"),
             Action::PreviousHunk => ("previous_hunk", &["K", "["], "previous hunk"),

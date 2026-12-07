@@ -1801,6 +1801,46 @@ fn start_pull_request_agent(
 const ONE_COMMENT: &str = r#"[[{"id":1,"user":{"login":"me"},"body":"First","path":"src/app.rs","line":1,"side":"RIGHT"}]]"#;
 
 #[test]
+fn w_opens_a_walkthrough_for_the_selected_commit_or_pull_request() {
+    let (repo, gh, claude, home) = pull_request_agent();
+    let gh = gh.path().join("gh");
+    let program = claude.path().join("claude");
+    let env = [
+        ("CODIFF_GH_PATH", gh.to_str().unwrap()),
+        ("CODIFF_CLAUDE_PATH", program.to_str().unwrap()),
+    ];
+    let mut session = Session::start_with(&repo, &[], None, &home, &env);
+    session.wait_for("fn top() {}");
+    session.send(b"H");
+    session.wait_for("base  ·");
+    session.send(b"base\r");
+    session.wait_for("Commit ");
+    session.send(b"w");
+    session.wait_for("Run 1");
+
+    session.send(b"P");
+    session.wait_for("#7  Name the top");
+    session.send(b"\r");
+    session.wait_until("the regular PR tree", |frame| {
+        frame.contains("fn pr() {}") && frame.contains("w walkthrough")
+    });
+    session.send(b"ww");
+    session.wait_for("Writing a walkthrough");
+    std::fs::write(claude.path().join("go"), "").unwrap();
+    assert!(session.wait_for("Run 2").contains("PR #7"));
+
+    session.send(b"H");
+    session.wait_for("base  ·");
+    session.send(b"base\r");
+    session.wait_for("Commit ");
+    session.send(b"w");
+    session.wait_for("Run 1");
+    assert_eq!(std::fs::read_to_string(claude.path().join("count")).unwrap().trim(), "2");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
 fn a_second_r_while_github_answers_leaves_the_rewrite_it_started() {
     let (repo, gh, claude, state) = pull_request_agent();
     let mut session = start_pull_request_agent(&repo, &gh, &claude, &state);

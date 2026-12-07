@@ -55,8 +55,11 @@ pub enum Narrative {
     None,
     /// A walkthrough file, read again for each diff so the author can update it.
     File(PathBuf),
-    /// An agent, which writes a walkthrough for each diff.
-    Agent,
+    /// An agent writes the current walkthrough. A walkthrough session also requests one
+    /// when the user opens another review in the browser.
+    Agent {
+        on_open: bool,
+    },
 }
 
 /// What is under review, as read from where.
@@ -121,7 +124,7 @@ pub async fn run(
             let viewed = load_viewed(&state);
             let mut app = App::new(state, label, style, keymap, mode, None, viewed);
             app.notice = app.keymap.left_off().or(notice);
-            app.can_regenerate = matches!(narrative, Narrative::Agent);
+            app.can_regenerate = matches!(narrative, Narrative::Agent { .. });
             app.comments_prefix = config.review_comments_prefix.clone();
             app.author = author(&app.state.root).await;
             app.in_rex = crate::rex::own_block().map(|own| app::InRex { own, from: from_block });
@@ -300,10 +303,10 @@ impl Session {
         if self.generation.take().is_some() {
             report("idle", "Walkthrough stopped");
         }
-        if matches!(self.narrative, Narrative::File(_)) {
+        if matches!(self.narrative, Narrative::File(_) | Narrative::Agent { on_open: false }) {
             self.narrative = Narrative::None;
         }
-        next.can_regenerate = matches!(self.narrative, Narrative::Agent);
+        next.can_regenerate = matches!(self.narrative, Narrative::Agent { .. });
         *app = next;
         self.narrate(app, None, true).await;
         Ok(())
@@ -422,8 +425,8 @@ impl Session {
                 Err(error) => app.status = Some(app::Status::Failed(format!("{error:#}"))),
             },
             // An agent has nothing to write about an empty diff.
-            Narrative::Agent if app.state.files.is_empty() => {}
-            Narrative::Agent => {
+            Narrative::Agent { .. } if app.state.files.is_empty() => {}
+            Narrative::Agent { .. } => {
                 let Some(generator) = self.generator(&app.state) else {
                     app.notice = self.settings.clone().err();
                     return;
@@ -661,7 +664,9 @@ impl Session {
         }
         // An agent that started meanwhile, for another `r`, writes on.
         let agent = match &self.narrative {
-            Narrative::Agent if regenerate && self.generation.is_none() => self.generator(&state),
+            Narrative::Agent { .. } if regenerate && self.generation.is_none() => {
+                self.generator(&state)
+            }
             _ => None,
         };
         self.watcher = watcher;
@@ -758,6 +763,14 @@ async fn review(
             && let Err(error) = store.sync(app)
         {
             app.notice = Some(format!("Could not save drafts: {error}"));
+        }
+        if std::mem::take(&mut app.request_walkthrough) && session.generation.is_none() {
+            if matches!(session.narrative, Narrative::None) {
+                session.narrative = Narrative::Agent { on_open: false };
+                app.can_regenerate = true;
+            }
+            app.status = None;
+            session.narrate(app, None, true).await;
         }
         while let Some(update) = session.generation.as_mut().and_then(Generation::poll) {
             if matches!(update, Update::Done(_)) {

@@ -133,7 +133,7 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
             tui::read_walkthrough_file(path, &state).await?;
             tui::Narrative::File(path.clone())
         }
-        (None, true) => tui::Narrative::Agent,
+        (None, true) => tui::Narrative::Agent { on_open: true },
         (None, false) => tui::Narrative::None,
     };
     let label = describe(source.as_ref(), &state);

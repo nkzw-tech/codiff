@@ -339,6 +339,11 @@
               "description": "Browse open GitHub pull requests.",
               "default": "P"
             },
+            "open_walkthrough": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Open a walkthrough for this review.",
+              "default": "w"
+            },
             "search_diffs": {
               "$ref": "#/definitions/terminalKey",
               "description": "Find text in the diffs.",

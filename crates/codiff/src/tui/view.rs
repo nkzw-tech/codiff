@@ -995,6 +995,7 @@ fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
         (Focus::Diff, View::Tree) => &[
             (&[Action::History], "history"),
             (&[Action::PullRequests], "PRs"),
+            (&[Action::OpenWalkthrough], "walkthrough"),
             (&[Action::MoveDown, Action::MoveUp], "move"),
             (&[Action::ScrollLeft, Action::ScrollRight], "pan"),
             (&[Action::NextFile, Action::PreviousFile], "file"),
@@ -1007,6 +1008,7 @@ fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
         (Focus::Files, _) => &[
             (&[Action::History], "history"),
             (&[Action::PullRequests], "PRs"),
+            (&[Action::OpenWalkthrough], "walkthrough"),
             (&[Action::MoveDown, Action::MoveUp], "select"),
             (&[Action::ToggleFocus], "diff"),
             (&[Action::Help], "help"),
@@ -1099,6 +1101,11 @@ fn draw_hints(frame: &mut Frame, app: &App, area: Rect) {
     };
     let (before, after) = hints.split_at(hints.len().saturating_sub(2));
     for (actions, name) in before.iter().chain(send).chain(ask).chain(after) {
+        if actions.contains(&Action::OpenWalkthrough)
+            && (app.view != View::Tree || app.generating() || app.state.files.is_empty())
+        {
+            continue;
+        }
         if actions.contains(&Action::SwitchSide) && app.style != DiffStyle::Split {
             continue;
         }
