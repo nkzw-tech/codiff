@@ -188,16 +188,7 @@ fn unresolved_comments(pages: &Value, resolved: &BTreeSet<u64>) -> Vec<ReviewCom
 }
 
 const RESOLVED_THREADS_QUERY: &str =
-    "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      reviewThreads(first: 100, after: $cursor) {
-        nodes { comments(first: 100) { nodes { databaseId } } isResolved }
-        pageInfo { endCursor hasNextPage }
-      }
-    }
-  }
-}";
+    include_str!("../../../../config/github/resolved-review-threads.graphql");
 
 /// The ids of every comment in a resolved review thread.
 async fn resolved_comment_ids(root: &Path, reference: &PullRequestRef) -> Result<BTreeSet<u64>> {
@@ -243,18 +234,7 @@ async fn resolved_comment_ids(root: &Path, reference: &PullRequestRef) -> Result
     Ok(ids)
 }
 
-const VIEWED_FILES_QUERY: &str =
-    "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      headRefOid
-      files(first: 100, after: $cursor) {
-        nodes { path viewerViewedState }
-        pageInfo { endCursor hasNextPage }
-      }
-    }
-  }
-}";
+const VIEWED_FILES_QUERY: &str = include_str!("../../../../config/github/viewed-files.graphql");
 
 /// The head GitHub reports and the files the reviewer has marked viewed at it.
 async fn read_viewed(

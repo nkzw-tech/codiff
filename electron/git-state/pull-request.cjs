@@ -1,6 +1,7 @@
 // @ts-check
 
 const { spawn } = require('node:child_process');
+const { readFileSync } = require('node:fs');
 const { homedir } = require('node:os');
 const { join } = require('node:path');
 const { findExecutableOnPath, isExecutableFile } = require('../agent-shared.cjs');
@@ -361,17 +362,10 @@ const readPullRequestFiles = async (repoRoot, pullRequest) => {
   return pages.flat();
 };
 
-const VIEWED_FILES_QUERY = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      headRefOid
-      files(first: 100, after: $cursor) {
-        nodes { path viewerViewedState }
-        pageInfo { endCursor hasNextPage }
-      }
-    }
-  }
-}`;
+/** @param {string} name */
+const githubOperation = (name) =>
+  readFileSync(join(__dirname, '../../config/github', name + '.graphql'), 'utf8');
+const VIEWED_FILES_QUERY = githubOperation('viewed-files');
 
 /** @param {string} repoRoot @param {PullRequestReference} pullRequest */
 const readPullRequestViewedFiles = async (repoRoot, pullRequest) => {
@@ -553,26 +547,7 @@ const selectUnresolvedReviewComments = (comments, resolvedCommentIds) =>
     .map(normalizeGitHubReviewComment)
     .filter(Boolean);
 
-const RESOLVED_REVIEW_THREADS_QUERY = `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      reviewThreads(first: 100, after: $cursor) {
-        nodes {
-          comments(first: 100) {
-            nodes {
-              databaseId
-            }
-          }
-          isResolved
-        }
-        pageInfo {
-          endCursor
-          hasNextPage
-        }
-      }
-    }
-  }
-}`;
+const RESOLVED_REVIEW_THREADS_QUERY = githubOperation('resolved-review-threads');
 
 /** @param {string} repoRoot @param {PullRequestReference} pullRequest @returns {Promise<Set<number>>} */
 const readResolvedReviewCommentIds = async (repoRoot, pullRequest) => {
