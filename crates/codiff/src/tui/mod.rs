@@ -37,6 +37,9 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
+use ratatui::layout::{Constraint, Flex, Layout};
+use ratatui::style::Stylize;
+use ratatui::text::Line;
 use tokio::sync::{Notify, oneshot};
 
 pub use rows::DiffStyle;
@@ -93,9 +96,93 @@ pub struct Setup {
 /// wake so the review finds it.
 pub static WAKE: Notify = Notify::const_new();
 
+/// The terminal the review shows in, given back when this is dropped.
+pub struct Screen {
+    terminal: DefaultTerminal,
+    mode: highlight::Mode,
+}
+
+impl Screen {
+    pub fn open(config: &Config) -> Result<Self> {
+        // Ask before raw mode starts, so the terminal's answer isn't read as keys.
+        let mode = config.theme.mode().unwrap_or_else(highlight::Mode::detect);
+        let terminal = ratatui::try_init()?;
+        // ratatui's panic hook restores the screen but not mouse reporting or pasting.
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let _ = release_input();
+            hook(info);
+        }));
+        let screen = Self { terminal, mode };
+        capture_input()?;
+        Ok(screen)
+    }
+
+    fn draw_thinking(&mut self) -> Result<()> {
+        execute!(stdout(), BeginSynchronizedUpdate)?;
+        let drawn = self.terminal.draw(|frame| {
+            let [line] =
+                Layout::vertical([Constraint::Length(1)]).flex(Flex::Center).areas(frame.area());
+            frame.render_widget(Line::from("Thinking…").italic().dim().centered(), line);
+        });
+        execute!(stdout(), EndSynchronizedUpdate)?;
+        drawn?;
+        Ok(())
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        let _ = release_input();
+        ratatui::restore();
+    }
+}
+
+/// Waits for `load`, then gives it with the screen the review shows in. Once `load` takes
+/// longer than a moment, the screen opens to say so as the app does, so a quick read, or
+/// one that fails at once, leaves the terminal alone. Gives `None` when the reviewer quits
+/// first.
+pub async fn read<T>(
+    config: &Config,
+    keymap: &keys::Keymap,
+    load: impl Future<Output = Result<T>>,
+) -> Result<Option<(Screen, T)>> {
+    let mut load = std::pin::pin!(load);
+    tokio::select! {
+        loaded = &mut load => {
+            let loaded = loaded?;
+            return Ok(Some((Screen::open(config)?, loaded)));
+        }
+        () = tokio::time::sleep(Duration::from_millis(250)) => {}
+    }
+    let mut screen = Screen::open(config)?;
+    screen.draw_thinking()?;
+    let mut keys = EventStream::new();
+    loop {
+        tokio::select! {
+            loaded = &mut load => {
+                let loaded = loaded?;
+                return Ok(Some((screen, loaded)));
+            }
+            key = keys.next() => match key {
+                Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
+                    if keys::interrupts(key) || keymap.action(key) == Some(keys::Action::Quit) {
+                        return Ok(None);
+                    }
+                }
+                Some(Ok(Event::Resize(..))) => screen.draw_thinking()?,
+                Some(Ok(_)) => {}
+                Some(Err(error)) => return Err(error.into()),
+                None => return Ok(None),
+            },
+        }
+    }
+}
+
 /// Shows the review until the user quits. `watcher` watches the working tree from when
 /// the review was read.
 pub async fn run(
+    mut screen: Screen,
     review: Review,
     setup: Setup,
     keymap: keys::Keymap,
@@ -110,68 +197,51 @@ pub async fn run(
             handoff.agy_executable_path.as_ref().and_then(|p| std::path::absolute(p).ok());
     }
     let style = config.diff_style;
-    // Ask before raw mode starts, so the terminal's answer isn't read as keys.
-    let mode = config.theme.mode().unwrap_or_else(highlight::Mode::detect);
-    let mut terminal = ratatui::try_init()?;
-    // ratatui's panic hook restores the screen but not mouse reporting or pasting.
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let _ = release_input();
-        hook(info);
-    }));
-    let (result, failed, comments) = match capture_input() {
-        Ok(()) => {
-            let viewed = load_viewed(&state);
-            let mut app = App::new(state, label, style, keymap, mode, None, viewed);
-            if source.is_none()
-                && app.state.files.is_empty()
-                && !matches!(narrative, Narrative::File(_))
-            {
-                app.browser = Some(browser::Browser::new(&app.state, browser::Tab::History));
-            }
-            app.notice = app.keymap.left_off().or(notice);
-            app.can_regenerate = matches!(narrative, Narrative::Agent { .. });
-            app.comments_prefix = config.review_comments_prefix.clone();
-            app.author = author(&app.state.root).await;
-            app.in_rex = crate::rex::own_block().map(|own| app::InRex { own, from: from_block });
-            app.agent = settings.as_ref().map(Settings::label).unwrap_or_default();
-            let drafts = restore_drafts(&mut app, source.as_ref());
-            let handoff_origin = settings.as_ref().ok().and_then(|settings| {
-                let mut selected = settings.clone();
-                handoff.apply(&mut selected);
-                (selected.session.is_some() || selected.context.is_some())
-                    .then(|| (selected.agent, drafts::scope(&app.state, source.as_ref())))
-            });
-            let mut session = Session {
-                handoff_origin,
-                drafts,
-                reservation: None,
-                watcher,
-                source,
-                options: Options { show_whitespace: config.show_whitespace },
-                narrative,
-                generation: None,
-                settings,
-                asking: Vec::new(),
-                viewed_sync: ViewedSync::start(),
-                sending: None,
-                refreshing: None,
-                marks_sent: 0,
-                linked: Vec::new(),
-                delivering: None,
-                settings_watcher: config_path.clone().map(FileWatcher::start),
-                config_path,
-                handoff,
-                agent,
-                config,
-            };
-            session.narrate(&mut app, None, true).await;
-            event_loop(&mut terminal, app, session, result_file).await
-        }
-        Err(error) => (Err(error.into()), Vec::new(), None),
+    let viewed = load_viewed(&state);
+    let mut app = App::new(state, label, style, keymap, screen.mode, None, viewed);
+    if source.is_none() && app.state.files.is_empty() && !matches!(narrative, Narrative::File(_)) {
+        app.browser = Some(browser::Browser::new(&app.state, browser::Tab::History));
+    }
+    app.notice = app.keymap.left_off().or(notice);
+    app.can_regenerate = matches!(narrative, Narrative::Agent { .. });
+    app.comments_prefix = config.review_comments_prefix.clone();
+    app.author = author(&app.state.root).await;
+    app.in_rex = crate::rex::own_block().map(|own| app::InRex { own, from: from_block });
+    app.agent = settings.as_ref().map(Settings::label).unwrap_or_default();
+    let drafts = restore_drafts(&mut app, source.as_ref());
+    let handoff_origin = settings.as_ref().ok().and_then(|settings| {
+        let mut selected = settings.clone();
+        handoff.apply(&mut selected);
+        (selected.session.is_some() || selected.context.is_some())
+            .then(|| (selected.agent, drafts::scope(&app.state, source.as_ref())))
+    });
+    let mut session = Session {
+        handoff_origin,
+        drafts,
+        reservation: None,
+        watcher,
+        source,
+        options: Options { show_whitespace: config.show_whitespace },
+        narrative,
+        generation: None,
+        settings,
+        asking: Vec::new(),
+        viewed_sync: ViewedSync::start(),
+        sending: None,
+        refreshing: None,
+        marks_sent: 0,
+        linked: Vec::new(),
+        delivering: None,
+        settings_watcher: config_path.clone().map(FileWatcher::start),
+        config_path,
+        handoff,
+        agent,
+        config,
     };
-    let _ = release_input();
-    ratatui::restore();
+    session.narrate(&mut app, None, true).await;
+    let (result, failed, comments) =
+        event_loop(&mut screen.terminal, app, session, result_file).await;
+    drop(screen);
     if let Some(comments) = comments {
         println!("{}", text::printable(&comments));
     }

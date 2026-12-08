@@ -18,7 +18,7 @@ use crate::rex::AgentTerminal;
 use super::browser::{Browser, Tab};
 use super::comments::{self, CommentRef, Draft, Drafts, Thread};
 use super::highlight::{Highlighter, Mode, Palette};
-use super::keys::{Action, Keymap};
+use super::keys::{self, Action, Keymap};
 use super::narrative::{self, Outline};
 use super::rows::{self, CardLine, Code, DiffStyle, Row, Rows, SideColors};
 use super::search::{self, Found, Search};
@@ -2065,8 +2065,7 @@ impl App {
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) {
-        // Raw mode turns off the interrupt signal, so Ctrl-C always quits whatever the keymap says.
-        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        if keys::interrupts(key) {
             self.quit = true;
             return;
         }

@@ -1263,6 +1263,42 @@ fn a_pull_request_from_another_repository_is_refused() {
     assert!(!session.wait_exit().success());
 }
 
+/// A pull request whose comments GitHub holds back until `stall` goes away.
+fn stalled_pull_request(repo: &Repo, gh: &TempDir) -> Session {
+    repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
+    std::fs::write(gh.path().join("stall"), "").unwrap();
+    let codiff_home = TempDir::new().unwrap();
+    let mut session = open_pull_request(repo, gh, &codiff_home, &[]);
+    session._own_home = Some(codiff_home);
+    session
+}
+
+#[test]
+fn a_pull_request_shows_thinking_while_github_answers() {
+    let (repo, gh) = (review(), fake_gh());
+    let mut session = stalled_pull_request(&repo, &gh);
+    session.wait_for("Thinking…");
+    std::fs::remove_file(gh.path().join("stall")).unwrap();
+    session.wait_for("fn pr() {}");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
+fn q_and_ctrl_c_quit_while_github_answers_and_restore_the_terminal() {
+    for key in [&b"q"[..], b"\x03"] {
+        let (repo, gh) = (review(), fake_gh());
+        let mut session = stalled_pull_request(&repo, &gh);
+        session.wait_for("Thinking…");
+        session.send(key);
+        assert!(session.wait_exit().success(), "{key:?}");
+        let output = session.output_after_exit();
+        let has = |sequence: &[u8]| output.windows(sequence.len()).any(|window| window == sequence);
+        assert!(has(b"\x1b[?1049l"), "{key:?} leaves the alternate screen");
+        assert!(has(b"\x1b[?1000l"), "{key:?} turns mouse reporting off");
+    }
+}
+
 #[test]
 fn viewed_files_follow_github_both_ways() {
     let repo = review();
