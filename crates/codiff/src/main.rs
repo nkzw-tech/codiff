@@ -103,18 +103,24 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
         (cli.setting_asks(&config) && !walkthrough)
             .then(|| "No walkthrough, since codiff found no installed review agent.".to_owned())
     });
-    // An explicit walkthrough falls back to HEAD. A plain clean-tree launch lets
-    // the reviewer choose a commit from history, including when Rex enables walkthroughs.
-    let (state, source) = if cli.walkthrough && walkthrough {
-        read_walkthrough_state(&target.repo, target.source.as_ref(), options).await?
-    } else {
-        let state = read_state(&target.repo, target.source.as_ref(), options).await?;
-        (state, target.source)
+    let read = async {
+        // An explicit walkthrough falls back to HEAD. A plain clean-tree launch lets the
+        // reviewer choose a commit from history, including when Rex enables walkthroughs.
+        let (state, source) = if cli.walkthrough && walkthrough {
+            read_walkthrough_state(&target.repo, target.source.as_ref(), options).await?
+        } else {
+            let state = read_state(&target.repo, target.source.as_ref(), options).await?;
+            (state, target.source)
+        };
+        // A walkthrough file must fit the diff it opens with, which the review then checks
+        // again after each refresh.
+        if let Some(path) = &cli.walkthrough_file {
+            tui::read_walkthrough_file(path, &state).await?;
+        }
+        anyhow::Ok((state, source))
     };
-    if cli.check
-        && let Some(path) = &cli.walkthrough_file
-    {
-        tui::read_walkthrough_file(path, &state).await?;
+    if cli.check && cli.walkthrough_file.is_some() {
+        read.await?;
         println!("Every hunk id resolves in this diff.");
         return Ok(());
     }
@@ -122,19 +128,22 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
         Some(path) => format!("invalid {}", path.display()),
         None => "invalid config".to_owned(),
     })?;
+    let Some((screen, (state, source))) = tui::read(&config, &keymap, read).await? else {
+        // An agent waiting to hear whether its walkthrough showed hears that it didn't,
+        // rather than waiting until it gives up.
+        if let Some(path) = result_file.take() {
+            report_walkthrough(&path, "unavailable\nThe review was closed before it opened.")?;
+        }
+        return Ok(());
+    };
     // shortcut: a change in the moment between reading the review and this baseline goes
     // unnoticed; take the baseline first if that bites.
     let watcher = match tui::watched(source.as_ref()) {
         true => Some(watcher::Watcher::start(state.root.clone()).await),
         false => None,
     };
-    // A walkthrough file must fit the diff it opens with, which the review then checks
-    // again after each refresh.
     let narrative = match (&cli.walkthrough_file, walkthrough) {
-        (Some(path), _) => {
-            tui::read_walkthrough_file(path, &state).await?;
-            tui::Narrative::File(path.clone())
-        }
+        (Some(path), _) => tui::Narrative::File(path.clone()),
         (None, true) => tui::Narrative::Agent { on_open: true },
         (None, false) => tui::Narrative::None,
     };
@@ -148,7 +157,7 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
         notice,
         handoff: cli.handoff,
     };
-    tui::run(review, setup, keymap, narrative, watcher, result_file).await
+    tui::run(screen, review, setup, keymap, narrative, watcher, result_file).await
 }
 
 /// Names the review source for the top bar.
