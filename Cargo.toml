@@ -4,7 +4,7 @@ members = ["crates/*"]
 
 # The terminal mode of Codiff, released with the app at the version of package.json.
 [workspace.package]
-version = "1.23.0"
+version = "1.23.1"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/nkzw-tech/codiff"
