@@ -153,6 +153,15 @@ local function without_walkthrough_flag(args, target)
   return kept
 end
 
+-- Starts the agent in the block the review opens beside when only a shell runs there, so
+-- the agent and its review open in one step. A program already in front keeps its keys.
+local function start_agent(ctx, agent)
+  if agent == nil or ctx.block_id == nil then return end
+  local front = process(ctx.block_id).foreground
+  if front == nil or not SHELLS[front.name] then return end
+  must(rex.block.call(TERM, "write", { block_id = ctx.block_id, data = agent .. "\r" }))
+end
+
 -- by_setting lets the walkthrough setting decide on a walkthrough, where the target alone
 -- do otherwise.
 local function open(ctx, opts, target, by_setting)
@@ -218,6 +227,7 @@ return function(settings)
     placement = settings.placement or "split",
     direction = settings.direction or "right",
     args = settings.args or {},
+    agent = settings.agent,
   }
   check_placement(opts.placement)
   if not DIRECTIONS[opts.direction] then
@@ -225,6 +235,9 @@ return function(settings)
   end
   if type(opts.args) ~= "table" then
     error("args must be a list, as in: args = { \"-w\" }", 0)
+  end
+  if opts.agent ~= nil and type(opts.agent) ~= "string" then
+    error("agent must be a command, as in: agent = \"pi\"", 0)
   end
 
   local function close(ctx, ids)
@@ -245,7 +258,7 @@ return function(settings)
     description = "Review changes, with an LLM walkthrough as the settings say, and close the review again",
     category = "Codiff",
     keywords = "diff review git pull request walkthrough",
-    args = { placement = "string?", target = "string?" },
+    args = { placement = "string?", target = "string?", agent = "string?" },
     run = function(ctx, args)
       local ids = opened()
       if #ids > 0 then
@@ -262,6 +275,7 @@ return function(settings)
         target = ask_target(options.cwd)
         if target == nil then return end
       end
+      start_agent(ctx, args.agent or opts.agent)
       return open(ctx, options, target, true)
     end,
   }
