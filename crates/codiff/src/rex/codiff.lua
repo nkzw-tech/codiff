@@ -8,6 +8,7 @@ local settings = {
   -- placement = "split",    -- split, zoomed, overlay, or tab
   -- direction = "right",    -- of a split: right or down
   -- args = { "--agent", "pi" }, -- arguments Codiff always starts with
+  -- agent = "pi",           -- an agent to start beside the review when only a shell runs
 }
 
 -- codiff_open.lua has the action. If it fails to load, the rest of Rex's
