@@ -1832,6 +1832,24 @@ fn a_review_is_chosen_and_sent_with_its_summary() {
 }
 
 #[test]
+fn a_long_summary_shows_the_character_after_its_cursor() {
+    let mut app = pull_request_app(Vec::new());
+    let mut terminal = Terminal::new(TestBackend::new(110, 40)).unwrap();
+    terminal.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    press(&mut app, KeyCode::Char('S'));
+    press(&mut app, KeyCode::Char('r'));
+    app.paste(&format!("{}XYZ", "a".repeat(200)));
+    press(&mut app, KeyCode::Left);
+    let (column, row) = cursor_at(&mut terminal, &mut app);
+    let screen = terminal.backend().to_string();
+    let line = screen.lines().nth(row).unwrap();
+    assert!(line.contains("XYZ"), "{screen}");
+    // Each line of the backend's text starts with a quote.
+    let z = line.chars().position(|c| c == 'Z').unwrap() - 1;
+    assert_eq!(column, z);
+}
+
+#[test]
 fn a_review_github_refused_keeps_its_summary() {
     let mut app = pull_request_app(Vec::new());
     render(&mut app, 110, 40);
@@ -2500,6 +2518,132 @@ fn text_is_written_under_its_line_in_its_half() {
 
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.drafts.drafts[0].body, "one \ntwo\nthree");
+}
+
+#[test]
+fn arrow_keys_move_where_the_text_being_written_changes() {
+    let mut app = app(DiffStyle::Unified);
+    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    terminal.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    move_on(&mut app, SectionKind::Staged, "pub mod b;");
+    press(&mut app, KeyCode::Char('c'));
+    let text = |app: &App| app.composer.as_ref().unwrap().text.clone();
+    app.paste("helo 👍🏽");
+    // An emoji with a skin tone is one step, as it is one character on the screen.
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Left);
+    }
+    press(&mut app, KeyCode::Char('l'));
+    assert_eq!(text(&app), "hello 👍🏽");
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Delete);
+    assert_eq!(text(&app), "hello ");
+    press(&mut app, KeyCode::Home);
+    press(&mut app, KeyCode::Delete);
+    press(&mut app, KeyCode::Char('H'));
+    assert_eq!(text(&app), "Hello ");
+
+    // Home and End keep to the line the cursor is on.
+    press(&mut app, KeyCode::End);
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
+    app.paste("world");
+    press(&mut app, KeyCode::Home);
+    press(&mut app, KeyCode::Left);
+    press(&mut app, KeyCode::Home);
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Char('!'));
+    assert_eq!(text(&app), "Hello !\nworld");
+    press(&mut app, KeyCode::Backspace);
+    press(&mut app, KeyCode::Right);
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(text(&app), "Hello world");
+    press(&mut app, KeyCode::Left);
+
+    // The cursor shows where the next character goes.
+    terminal.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    let screen = terminal.backend().to_string();
+    let row = screen.lines().position(|line| line.contains("┃ Hello")).unwrap();
+    let bar = screen.lines().nth(row).unwrap().chars().take_while(|c| *c != '┃').count() - 1;
+    let cursor = terminal.get_cursor_position().unwrap();
+    assert_eq!((usize::from(cursor.x), usize::from(cursor.y)), (bar + 2 + "Hello".len(), row));
+}
+
+fn cursor_at(terminal: &mut Terminal<TestBackend>, app: &mut App) -> (usize, usize) {
+    terminal.draw(|frame| view::draw(frame, app)).unwrap();
+    let cursor = terminal.get_cursor_position().unwrap();
+    (usize::from(cursor.x), usize::from(cursor.y))
+}
+
+#[test]
+fn the_cursor_stays_on_the_text_being_written_under_a_line_with_a_card() {
+    let mut app = app(DiffStyle::Unified);
+    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    terminal.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    move_on(&mut app, SectionKind::Staged, "pub mod b;");
+    press(&mut app, KeyCode::Char('c'));
+    app.paste("first");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('c'));
+    app.paste("second");
+    let (_, row) = cursor_at(&mut terminal, &mut app);
+    let screen = terminal.backend().to_string();
+    let typed = screen.lines().position(|line| line.contains("┃ second")).unwrap();
+    assert_eq!(row, typed, "{screen}");
+}
+
+#[test]
+fn the_end_of_a_full_line_and_the_start_of_the_next_show_apart() {
+    let mut app = app(DiffStyle::Unified);
+    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    terminal.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    move_on(&mut app, SectionKind::Staged, "pub mod b;");
+    press(&mut app, KeyCode::Char('c'));
+    let cells = super::comments::card_cells(app.rows.wrap_width, None);
+    app.paste(&format!("{}\nb", "a".repeat(cells)));
+    press(&mut app, KeyCode::Left);
+    let next_line = cursor_at(&mut terminal, &mut app);
+    press(&mut app, KeyCode::Left);
+    let end_of_full_line = cursor_at(&mut terminal, &mut app);
+    assert_eq!(end_of_full_line.1 + 1, next_line.1);
+}
+
+#[test]
+fn the_cursor_goes_where_a_wide_character_wrapped_to() {
+    let mut app = app(DiffStyle::Unified);
+    let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+    terminal.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    move_on(&mut app, SectionKind::Staged, "pub mod b;");
+    press(&mut app, KeyCode::Char('c'));
+    // With one cell left on the line, 가 takes two and starts the next line.
+    let cells = super::comments::card_cells(app.rows.wrap_width, None);
+    app.paste(&format!("{}가나", "a".repeat(cells - 1)));
+    press(&mut app, KeyCode::Left);
+    press(&mut app, KeyCode::Left);
+    let (column, row) = cursor_at(&mut terminal, &mut app);
+    let screen = terminal.backend().to_string();
+    let wrapped = screen.lines().position(|line| line.contains("┃ 가나")).unwrap();
+    // Each line of the backend's text starts with a quote.
+    let bar = screen.lines().nth(wrapped).unwrap().chars().take_while(|c| *c != '┃').count() - 1;
+    assert_eq!((column, row), (bar + 2, wrapped), "{screen}");
+    press(&mut app, KeyCode::Delete);
+    assert_eq!(app.composer.as_ref().unwrap().text, format!("{}나", "a".repeat(cells - 1)));
+}
+
+#[test]
+fn a_pasted_joiner_leaves_the_cursor_after_the_character_it_joins() {
+    let mut app = app(DiffStyle::Unified);
+    render(&mut app, 110, 30);
+    move_on(&mut app, SectionKind::Staged, "pub mod b;");
+    press(&mut app, KeyCode::Char('c'));
+    app.paste("💻");
+    press(&mut app, KeyCode::Home);
+    app.paste("👩\u{200d}");
+    // The two emoji are one character now, so Delete has nothing after the cursor.
+    press(&mut app, KeyCode::Delete);
+    assert_eq!(app.composer.as_ref().unwrap().text, "👩\u{200d}💻");
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(app.composer.as_ref().unwrap().text, "");
 }
 
 #[test]
