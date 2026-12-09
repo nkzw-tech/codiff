@@ -134,6 +134,16 @@ pub fn threads(comments: &[ReviewComment]) -> Vec<Thread> {
     threads
 }
 
+/// The cells a card's text takes on its side: the diff's less the card's bar, or a guess
+/// before the first frame.
+pub fn card_cells(wrap_width: u16, old_side: Option<bool>) -> usize {
+    let full = match wrap_width {
+        0 => 80,
+        width => usize::from(width),
+    };
+    side_cells(full, old_side).saturating_sub(super::text::width(CARD_BAR)).max(1)
+}
+
 /// The lines of a card `width` cells wide, as Codiff shows them: each comment with who
 /// wrote it above all of its text, the comments of a thread apart, and an answer with
 /// the agent above it.
@@ -419,14 +429,7 @@ pub fn attach(rows: &mut Rows, files: &[ChangedFile], code: &Code, cards: &Cards
     {
         return;
     }
-    // Answers wrap to the diff less the card's bar, or to a guess before the first frame.
-    let full = match rows.wrap_width {
-        0 => 80,
-        width => usize::from(width),
-    };
-    let width = |old_side: Option<bool>| {
-        side_cells(full, old_side).saturating_sub(super::text::width(CARD_BAR)).max(1)
-    };
+    let width = |old_side: Option<bool>| card_cells(rows.wrap_width, old_side);
     // Whether each draft fits its lines, decided once, so a draft goes either under its
     // line or with its file as outdated, and sending it agrees.
     let file_at: HashMap<&str, usize> =

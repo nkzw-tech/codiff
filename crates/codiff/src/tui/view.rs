@@ -14,7 +14,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 
 use super::app::{App, Focus, Status, View};
-use super::comments::{CARD_BAR, CommentRef};
+use super::comments::{CARD_BAR, CommentRef, card_cells};
 use super::keys::Action;
 use super::narrative::{self, Outline};
 use crate::agent::Progress;
@@ -25,7 +25,7 @@ use super::highlight::{LineColors, Palette};
 use super::markdown::Part;
 use super::rows::{CardLine, CodeLine, DiffStyle, Row, card_title, file_title, side_cells};
 use super::search::{Found, Search};
-use super::text::{fit, keep_end, shown, width};
+use super::text::{break_lines, fit, keep_end, shown, width};
 use super::tree::Entry;
 
 const SIDEBAR_WIDTH: u16 = 34;
@@ -84,14 +84,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.scroll =
         app.scroll.min(app.rows.rows.len().saturating_sub(usize::from(diff.height).max(1)));
     app.reveal_cursor();
-    let input = last_input_row(app);
-    // The end of the text being written stays in sight, with the line it is about above
-    // it when they fit.
-    if let Some(last) = input {
-        let height = usize::from(diff.height).max(1);
-        if last >= app.scroll + height {
-            app.scroll = last + 1 - height;
-        }
+    let input = input_cursor(app);
+    // The cursor of the text being written stays in sight.
+    if let Some((row, ..)) = input {
+        app.reveal_row(row);
     }
     draw_diff(frame, app, diff);
     // A box over the diff leaves nothing beneath it to click.
@@ -102,9 +98,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         false => shown_links(app, diff),
     };
     match input {
-        Some(row) => {
+        Some(cursor) => {
             draw_composer_hints(frame, app, bottom);
-            put_input_cursor(frame, app, diff, row);
+            put_input_cursor(frame, app, diff, cursor);
         }
         None => match &app.search {
             Some(search) => draw_search(frame, search, bottom, &app.palette),
@@ -182,13 +178,40 @@ fn shown_links(app: &App, area: Rect) -> Vec<ShownLink> {
     links
 }
 
-fn is_input(card: &Row) -> bool {
-    matches!(card, Row::Comment { reference: CommentRef::Input, .. })
-}
-
-fn last_input_row(app: &App) -> Option<usize> {
-    app.composer.as_ref()?;
-    app.rows.rows.iter().rposition(|row| row.card_lines().any(is_input))
+/// Where the cursor of the text being written under its line goes: its row, the cells
+/// into the card's text, and the side of the card. The text up to the cursor breaks into
+/// lines as the whole of it does, since it breaks at any character.
+fn input_cursor(app: &App) -> Option<(usize, usize, Option<bool>)> {
+    let composer = app.composer.as_ref()?;
+    // The card starts with its author, below a gap from any card above it.
+    let (author, old_side) = app.rows.rows.iter().enumerate().find_map(|(at, row)| {
+        row.card_lines().find_map(|card| match card {
+            Row::Comment {
+                reference: CommentRef::Input, kind: CardLine::Author, old_side, ..
+            } => Some((at, *old_side)),
+            _ => None,
+        })
+    })?;
+    let (before, after) = composer.text.split_at(composer.cursor);
+    let cells = card_cells(app.rows.wrap_width, old_side);
+    let mut lines = break_lines(before, cells);
+    // A full line ends in an empty one for the next character, but a line break that comes
+    // next starts that line itself, so the cursor stays at the end of the full one.
+    let full = !before.is_empty() && !before.ends_with('\n');
+    if full && after.starts_with('\n') && lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    let column = width(lines.last().map_or("", String::as_str));
+    // A character too wide for what is left of the line starts the next one, as the card
+    // draws it, so the cursor goes there with it.
+    if let Some(next) = after.graphemes(true).next()
+        && next != "\n"
+        && column > 0
+        && column + width(next) > cells
+    {
+        return Some((author + lines.len() + 1, 0, old_side));
+    }
+    Some((author + lines.len(), column, old_side))
 }
 
 /// What the text being written under its line is for, and its keys, in the bottom bar.
@@ -204,18 +227,18 @@ fn draw_composer_hints(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-fn put_input_cursor(frame: &mut Frame, app: &App, area: Rect, row: usize) {
+fn put_input_cursor(
+    frame: &mut Frame,
+    app: &App,
+    area: Rect,
+    (row, column, old_side): (usize, usize, Option<bool>),
+) {
     if !(app.scroll..app.scroll + usize::from(area.height)).contains(&row) {
         return;
     }
-    let Some(Row::Comment { text, old_side, .. }) =
-        app.rows.rows[row].card_lines().find(|card| is_input(card))
-    else {
-        return;
-    };
     let cells = usize::from(area.width);
-    let from = half_start(cells, *old_side);
-    let x = (width(CARD_BAR) + width(text)).min(side_cells(cells, *old_side).saturating_sub(1));
+    let from = half_start(cells, old_side);
+    let x = (width(CARD_BAR) + column).min(side_cells(cells, old_side).saturating_sub(1));
     frame.set_cursor_position(Position::new(
         area.x + u16::try_from(from + x).unwrap_or(u16::MAX),
         area.y + u16::try_from(row - app.scroll).unwrap_or(u16::MAX),
@@ -230,10 +253,19 @@ fn draw_summary_box(frame: &mut Frame, app: &App, bottom: Rect) {
     let area = Rect { y: bottom.y.saturating_sub(3), height: 3, ..bottom };
     let title = format!(" {} · enter · esc cancels ", composer.title);
     let room = usize::from(area.width.saturating_sub(3));
-    let text = keep_end(&composer.text.replace('\n', "⏎"), room);
+    // The text before the cursor keeps its end in sight, with room for the character after
+    // it, which Delete takes, and the rest follows as it fits.
+    let (before, after) = composer.text.split_at(composer.cursor);
+    let after = after.replace('\n', "⏎");
+    let next = after.graphemes(true).next().map_or(1, |next| width(next).max(1));
+    let before = keep_end(&before.replace('\n', "⏎"), room.saturating_sub(next));
+    let after = fit(&after, room.saturating_sub(width(&before)));
     frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(text.clone()).block(Block::bordered().title(title)), area);
-    let cursor = area.x + 1 + u16::try_from(width(&text)).unwrap_or(u16::MAX);
+    frame.render_widget(
+        Paragraph::new(format!("{before}{after}")).block(Block::bordered().title(title)),
+        area,
+    );
+    let cursor = area.x + 1 + u16::try_from(width(&before)).unwrap_or(u16::MAX);
     frame
         .set_cursor_position(Position::new(cursor.min(area.right().saturating_sub(2)), area.y + 1));
 }

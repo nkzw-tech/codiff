@@ -13,6 +13,8 @@ use ratatui::crossterm::event::{
 };
 use ratatui::layout::{Position, Rect};
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use crate::rex::AgentTerminal;
 
 use super::browser::{Browser, Tab};
@@ -67,9 +69,78 @@ pub struct Composer {
     pub purpose: Purpose,
     pub title: String,
     pub text: String,
+    /// Where the next character goes in `text`, at the start of a character.
+    pub cursor: usize,
 }
 
 impl Composer {
+    /// Puts `typed` where the cursor is, and the cursor after it.
+    fn insert(&mut self, typed: &str) {
+        self.text.insert_str(self.cursor, typed);
+        self.cursor += typed.len();
+        self.settle();
+    }
+
+    /// Takes away the character before the cursor, or says there is none.
+    fn backspace(&mut self) -> bool {
+        let Some(start) = self.before() else { return false };
+        self.text.replace_range(start..self.cursor, "");
+        self.cursor = start;
+        self.settle();
+        true
+    }
+
+    /// Takes away the character after the cursor, or says there is none.
+    fn delete(&mut self) -> bool {
+        let Some(end) = self.after() else { return false };
+        self.text.replace_range(self.cursor..end, "");
+        self.settle();
+        true
+    }
+
+    fn left(&mut self) {
+        self.cursor = self.before().unwrap_or(self.cursor);
+    }
+
+    fn right(&mut self) {
+        self.cursor = self.after().unwrap_or(self.cursor);
+    }
+
+    /// Moves to the start of the line the cursor is on.
+    fn home(&mut self) {
+        self.cursor = self.text[..self.cursor].rfind('\n').map_or(0, |at| at + 1);
+    }
+
+    /// Moves to the end of the line the cursor is on.
+    fn end(&mut self) {
+        self.cursor =
+            self.text[self.cursor..].find('\n').map_or(self.text.len(), |at| self.cursor + at);
+    }
+
+    /// Where the character before the cursor starts, as the screen shows it as one.
+    fn before(&self) -> Option<usize> {
+        self.text[..self.cursor].grapheme_indices(true).next_back().map(|(at, _)| at)
+    }
+
+    /// Where the character after the cursor ends.
+    fn after(&self) -> Option<usize> {
+        self.text[self.cursor..].graphemes(true).next().map(|next| self.cursor + next.len())
+    }
+
+    /// Text that joins the characters on each side of the cursor into one, as a joiner
+    /// between two emoji does, leaves the cursor after the character they make.
+    fn settle(&mut self) {
+        let joined = self
+            .text
+            .grapheme_indices(true)
+            .find(|(start, character)| start + character.len() > self.cursor);
+        if let Some((start, character)) = joined
+            && start < self.cursor
+        {
+            self.cursor = start + character.len();
+        }
+    }
+
     /// The line the text is about, unless it is a review's summary.
     #[cfg(test)]
     pub fn target(&self) -> Option<&Target> {
@@ -841,7 +912,8 @@ impl App {
             Purpose::EditDraft(_, id) => self.drafts.get(*id).cloned(),
             _ => None,
         };
-        self.composer = Some(Composer { purpose, title, text, draft });
+        let cursor = text.len();
+        self.composer = Some(Composer { purpose, title, text, cursor, draft });
         self.rebuild_if_inline(inline);
     }
 
@@ -874,9 +946,9 @@ impl App {
         }
         if let Some(composer) = &mut self.composer {
             let text = text.replace("\r\n", "\n").replace('\r', "\n");
-            composer
-                .text
-                .extend(text.chars().filter(|c| matches!(c, '\t' | '\n') || !c.is_control()));
+            let typed: String =
+                text.chars().filter(|c| matches!(c, '\t' | '\n') || !c.is_control()).collect();
+            composer.insert(&typed);
             let inline = composer.purpose.inline();
             self.rebuild_if_inline(inline);
         }
@@ -892,7 +964,7 @@ impl App {
             KeyCode::Esc => self.composer = None,
             // Alt+enter breaks the line too, where the terminal can't tell shift+enter.
             KeyCode::Enter if key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) => {
-                composer.text.push('\n')
+                composer.insert("\n")
             }
             // A review's summary may be empty.
             KeyCode::Enter if !composer.text.trim().is_empty() || !inline => {
@@ -901,16 +973,26 @@ impl App {
                 self.finish_input(purpose, text, draft);
             }
             KeyCode::Backspace => {
-                if composer.text.pop().is_none() {
+                if !composer.backspace() {
                     return;
                 }
             }
+            KeyCode::Delete => {
+                if !composer.delete() {
+                    return;
+                }
+            }
+            // Moving changes no text, so the review stays as it is.
+            KeyCode::Left => return composer.left(),
+            KeyCode::Right => return composer.right(),
+            KeyCode::Home => return composer.home(),
+            KeyCode::End => return composer.end(),
             KeyCode::Char(character)
                 if !key.modifiers.intersects(
                     KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
                 ) =>
             {
-                composer.text.push(character);
+                composer.insert(character.encode_utf8(&mut [0; 4]));
             }
             _ => return,
         }
@@ -1035,7 +1117,7 @@ impl App {
     }
 
     /// Scrolls just enough to show `row`.
-    fn reveal_row(&mut self, row: usize) {
+    pub(super) fn reveal_row(&mut self, row: usize) {
         if row < self.scroll {
             self.scroll = row;
         }
