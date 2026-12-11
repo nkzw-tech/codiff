@@ -34,3 +34,15 @@ test('serves built assets outside the Worker and preloads only the shared layout
     ]),
   );
 });
+
+test('deploys the same asset routing, cache headers and preload manifest as the local build', async () => {
+  const worker = new URL('../web/.cloudflare/output/v1/workers/default/', import.meta.url);
+  const deployed = JSON.parse(await readFile(new URL('worker.config.json', worker), 'utf8'));
+  const wrangler = JSON.parse(await readBuildFile('ssr/wrangler.json'));
+  expect(deployed.assets.runWorkerFirst).toEqual(wrangler.assets.run_worker_first);
+  for (const file of ['_headers', '.vite/manifest.json']) {
+    expect(await readFile(new URL('assets/' + file, worker), 'utf8')).toBe(
+      await readBuildFile('client/' + file),
+    );
+  }
+});

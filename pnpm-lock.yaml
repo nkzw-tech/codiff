@@ -418,6 +418,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@cloudflare/build-output-utils':
+        specifier: 1.0.0
+        version: 1.0.0
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3

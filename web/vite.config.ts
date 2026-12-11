@@ -33,10 +33,7 @@ export default defineConfig({
       apply: 'build',
       buildApp: {
         handler: (builder) =>
-          optimizeBuild(
-            resolve(builder.config.root, 'dist'),
-            builder.environments.client.config.build.assetsDir,
-          ),
+          optimizeBuild(builder.config.root, builder.environments.client.config.build.assetsDir),
         order: 'post',
       },
       enforce: 'post',
