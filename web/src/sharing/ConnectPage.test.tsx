@@ -8,13 +8,17 @@ const auth = vi.hoisted(() => ({
   useSession: vi.fn(),
 }));
 
-const useRequest = vi.hoisted(() => vi.fn());
+const { client, useRequest, useView } = vi.hoisted(() => ({
+  client: { request: vi.fn() },
+  useRequest: vi.fn(),
+  useView: vi.fn(),
+}));
 
 vi.mock('void/client/react', () => ({ auth }));
 vi.mock('react-fate', () => ({
-  useFateClient: vi.fn(),
-  useLiveView: vi.fn(),
+  useFateClient: () => client,
   useRequest,
+  useView,
   view: () => (definition: unknown) => definition,
 }));
 
@@ -68,4 +72,22 @@ test('reports authenticated upload failures as server errors instead of sign-in 
   expect(container.textContent).toContain('fate: transport does not support live views.');
   expect(container.textContent).not.toContain('Upload authorization required');
   expect(container.querySelector('button')).toBeNull();
+});
+
+test('polls once more at the upload deadline and stops', async () => {
+  vi.useFakeTimers();
+  try {
+    useRequest.mockReturnValue({ uploadIntentByCode: { id: 'intent' } });
+    useView.mockReturnValue({ expiresAt: Date.now() + 7000, status: 'claimed' });
+    client.request.mockResolvedValue({});
+    await act(async () => root.render(<ConnectPage code="share-code" />));
+    await act(async () => vi.advanceTimersByTimeAsync(5000).then(() => {}));
+    expect(client.request).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(2000).then(() => {}));
+    expect(container.textContent).toContain('Share link expired');
+    await act(async () => vi.advanceTimersByTimeAsync(30_000).then(() => {}));
+    expect(client.request).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

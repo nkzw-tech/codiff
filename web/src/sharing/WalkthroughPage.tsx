@@ -13,7 +13,7 @@ import {
 import type { Walkthrough } from '@nkzw/codiff-service/views';
 import { use } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { type ViewRef, useFateClient, useLiveView, useRequest, view } from 'react-fate';
+import { type ViewRef, useFateClient, useView, useRefetch, useRequest, view } from 'react-fate';
 import { auth } from 'void/client/react';
 import { CodiffSettingsBar, useOnlineCodiffPreferences } from '../ReviewSettings.tsx';
 import {
@@ -24,6 +24,7 @@ import {
   type ShareCommentMessageValue,
   type ShareCommentThreadValue,
 } from './ShareComments.tsx';
+import { useShareRefresh } from './useShareRefresh.ts';
 import {
   errorMessage,
   sessionUsername,
@@ -39,6 +40,10 @@ const WalkthroughPageView = view<Walkthrough>()({
   commentThreads: ShareCommentThreadConnectionView,
   id: true,
   slug: true,
+});
+
+const requestFor = (slug: string) => ({
+  walkthroughBySlug: { args: { slug }, view: WalkthroughPageView },
 });
 
 const manifests = new Map<string, Promise<SharedWalkthroughSnapshot>>();
@@ -150,7 +155,9 @@ const commentTarget = (comment: PullRequestReviewComment) => {
 
 const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthrough'> }) => {
   const fate = useFateClient();
-  const walkthrough = useLiveView(WalkthroughPageView, walkthroughRef);
+  const walkthrough = useView(WalkthroughPageView, walkthroughRef);
+  const refetch = useRefetch(requestFor(walkthrough.slug));
+  const refreshComments = useShareRefresh('walkthrough', walkthrough.id, refetch);
   const snapshot = use(getManifest(walkthrough.slug));
   usePageTitle(snapshot.walkthrough.title);
   const [preferences, setPreferences] = useOnlineCodiffPreferences(snapshot.preferences ?? {});
@@ -178,6 +185,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
     if (response.error) {
       throw new Error(errorMessage(response.error));
     }
+    refreshComments();
   };
   const updateComment = async (messageId: string, body: string) => {
     const response = await fate.mutations.shareComment.updateMessage({
@@ -188,6 +196,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
     if (response.error) {
       throw new Error(errorMessage(response.error));
     }
+    refreshComments();
   };
   const commenting: SharedWalkthroughCommenting = {
     canComment: Boolean(session?.user.id),
@@ -213,6 +222,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
       if (response.error) {
         throw new Error(errorMessage(response.error));
       }
+      refreshComments();
     },
     onResolveDiscussion: async (threadId, resolved) => {
       const response = await fate.mutations.shareComment.resolveThread({
@@ -228,6 +238,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
       if (response.error) {
         throw new Error(errorMessage(response.error));
       }
+      refreshComments();
     },
     onSignIn: signInWithGitHub,
     onSubmitComment: async (comment) => {
@@ -252,6 +263,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
         if (response.error) {
           throw new Error(errorMessage(response.error));
         }
+        refreshComments();
         return resolveSubmittedShareReply({
           canResolveThread: walkthrough.canResolveComments,
           comment: { ...comment, threadId: comment.threadId },
@@ -303,6 +315,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
         if (response.error) {
           throw new Error(errorMessage(response.error));
         }
+        refreshComments();
         return resolveSubmittedShareThread({
           canResolveThread: walkthrough.canResolveComments,
           comment,
@@ -354,6 +367,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
       if (response.error) {
         throw new Error(errorMessage(response.error));
       }
+      refreshComments();
     },
     onUpdateComment: updateComment,
     onUpdateGeneralComment: updateComment,
@@ -403,9 +417,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
 };
 
 const Screen = ({ slug }: { slug: string }) => {
-  const { walkthroughBySlug } = useRequest({
-    walkthroughBySlug: { args: { slug }, view: WalkthroughPageView },
-  });
+  const { walkthroughBySlug } = useRequest(requestFor(slug));
   return walkthroughBySlug ? (
     <Viewer walkthrough={walkthroughBySlug} />
   ) : (

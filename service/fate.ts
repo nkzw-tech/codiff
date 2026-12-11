@@ -68,7 +68,8 @@ export type SharingFateContext = {
 };
 
 type CreateSharingFateServerOptions = {
-  live: SharingLive;
+  live?: SharingLive;
+  onShareChanged?: (kind: 'plan' | 'walkthrough', shareId: string) => Promise<void>;
   providerLabel: string;
 };
 
@@ -562,6 +563,7 @@ const getThreadOwnerId = async (context: SharingFateContext, thread: ShareCommen
 
 export const createSharingFateServer = ({
   live,
+  onShareChanged,
   providerLabel,
 }: CreateSharingFateServerOptions) => {
   const sources = createDrizzleSourceAdapter<SharingFateContext>({
@@ -612,14 +614,23 @@ export const createSharingFateServer = ({
     return record;
   };
 
+  const notifyThreadChange = (thread: Pick<ShareCommentThreadRow, 'planId' | 'walkthroughId'>) => {
+    if (thread.planId) {
+      return onShareChanged?.('plan', thread.planId);
+    }
+    if (thread.walkthroughId) {
+      return onShareChanged?.('walkthrough', thread.walkthroughId);
+    }
+  };
+
   const publishThreadInsert = (thread: ShareCommentThreadRow) => {
     if (thread.planId) {
       live
-        .connection('Plan.commentThreads', { id: thread.planId })
+        ?.connection('Plan.commentThreads', { id: thread.planId })
         .appendNode('ShareCommentThread', thread.id);
     } else if (thread.walkthroughId) {
       live
-        .connection('Walkthrough.commentThreads', { id: thread.walkthroughId })
+        ?.connection('Walkthrough.commentThreads', { id: thread.walkthroughId })
         .appendNode('ShareCommentThread', thread.id);
     }
   };
@@ -627,14 +638,14 @@ export const createSharingFateServer = ({
   const publishThreadDelete = (thread: ShareCommentThreadRow) => {
     if (thread.planId) {
       live
-        .connection('Plan.commentThreads', { id: thread.planId })
+        ?.connection('Plan.commentThreads', { id: thread.planId })
         .deleteEdge('ShareCommentThread', thread.id);
     } else if (thread.walkthroughId) {
       live
-        .connection('Walkthrough.commentThreads', { id: thread.walkthroughId })
+        ?.connection('Walkthrough.commentThreads', { id: thread.walkthroughId })
         .deleteEdge('ShareCommentThread', thread.id);
     }
-    live.delete('ShareCommentThread', thread.id);
+    live?.delete('ShareCommentThread', thread.id);
   };
 
   const validateWalkthroughCommentFile = async (
@@ -709,6 +720,7 @@ export const createSharingFateServer = ({
           if (deletedRows.length === 0) {
             throw new FateRequestError('NOT_FOUND', 'Shared plan not found.');
           }
+          await onShareChanged?.('plan', record.id);
           return deleted;
         },
         type: 'Plan',
@@ -821,6 +833,7 @@ export const createSharingFateServer = ({
             }),
           ]);
           publishThreadInsert(thread);
+          await notifyThreadChange(thread);
           return sources.resolveById({
             ctx,
             id: threadId,
@@ -879,15 +892,16 @@ export const createSharingFateServer = ({
               .set({ updatedAt: now })
               .where(eq(shareCommentThread.id, thread.id)),
           ]);
-          live.delete('ShareCommentMessage', message.id);
+          live?.delete('ShareCommentMessage', message.id);
           if (deletedThreads.length > 0) {
             publishThreadDelete(thread);
           } else {
             live
-              .connection('ShareCommentThread.messages', { id: thread.id })
+              ?.connection('ShareCommentThread.messages', { id: thread.id })
               .deleteEdge('ShareCommentMessage', message.id);
-            live.update('ShareCommentThread', thread.id, { changed: ['updatedAt'] });
+            live?.update('ShareCommentThread', thread.id, { changed: ['updatedAt'] });
           }
+          await notifyThreadChange(thread);
           return deleted;
         },
         type: 'ShareCommentMessage',
@@ -928,9 +942,10 @@ export const createSharingFateServer = ({
               .where(eq(shareCommentThread.id, thread.id)),
           ]);
           live
-            .connection('ShareCommentThread.messages', { id: thread.id })
+            ?.connection('ShareCommentThread.messages', { id: thread.id })
             .appendNode('ShareCommentMessage', messageId);
-          live.update('ShareCommentThread', thread.id, { changed: ['updatedAt'] });
+          live?.update('ShareCommentThread', thread.id, { changed: ['updatedAt'] });
+          await notifyThreadChange(thread);
           return sources.resolveById({
             ctx,
             id: messageId,
@@ -968,9 +983,10 @@ export const createSharingFateServer = ({
               updatedAt: now,
             })
             .where(eq(shareCommentThread.id, thread.id));
-          live.update('ShareCommentThread', thread.id, {
+          live?.update('ShareCommentThread', thread.id, {
             changed: ['resolvedAt', 'status', 'updatedAt'],
           });
+          await notifyThreadChange(thread);
           return sources.resolveById({
             ctx,
             id: thread.id,
@@ -1004,7 +1020,7 @@ export const createSharingFateServer = ({
             throw new FateRequestError('FORBIDDEN', 'You can only edit your own comments.');
           }
           const now = new Date();
-          await ctx.db.batch([
+          const [, updatedThreads] = await ctx.db.batch([
             ctx.db
               .update(shareCommentMessage)
               .set({ body: input.body, updatedAt: now })
@@ -1012,10 +1028,17 @@ export const createSharingFateServer = ({
             ctx.db
               .update(shareCommentThread)
               .set({ updatedAt: now })
-              .where(eq(shareCommentThread.id, message.threadId)),
+              .where(eq(shareCommentThread.id, message.threadId))
+              .returning({
+                planId: shareCommentThread.planId,
+                walkthroughId: shareCommentThread.walkthroughId,
+              }),
           ]);
-          live.update('ShareCommentMessage', message.id, { changed: ['body', 'updatedAt'] });
-          live.update('ShareCommentThread', message.threadId, { changed: ['updatedAt'] });
+          live?.update('ShareCommentMessage', message.id, { changed: ['body', 'updatedAt'] });
+          live?.update('ShareCommentThread', message.threadId, { changed: ['updatedAt'] });
+          if (updatedThreads[0]) {
+            await notifyThreadChange(updatedThreads[0]);
+          }
           return sources.resolveById({
             ctx,
             id: message.id,
@@ -1064,6 +1087,7 @@ export const createSharingFateServer = ({
           if (deletedRows.length === 0) {
             throw new FateRequestError('NOT_FOUND', 'Shared walkthrough not found.');
           }
+          await onShareChanged?.('walkthrough', record.id);
           return deleted;
         },
         type: 'Walkthrough',

@@ -400,6 +400,9 @@ importers:
       void-fate:
         specifier: ^2.2.4
         version: 2.2.4(7e4a00890831500bfb6912a98f27b2f2)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/react':
         specifier: ^19.3.0

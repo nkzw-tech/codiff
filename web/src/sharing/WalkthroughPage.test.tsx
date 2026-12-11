@@ -16,10 +16,11 @@ const fate = vi.hoisted(() => ({
       },
       walkthrough: { delete: vi.fn() },
     },
+    request: vi.fn().mockResolvedValue({}),
   },
   useFateClient: vi.fn(),
-  useLiveView: vi.fn(),
   useRequest: vi.fn(),
+  useView: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({
   signIn: { social: vi.fn() },
@@ -39,8 +40,9 @@ vi.mock('@nkzw/codiff-service/react', () => ({
 }));
 vi.mock('react-fate', () => ({
   useFateClient: fate.useFateClient,
-  useLiveView: fate.useLiveView,
+  useRefetch: () => fate.client.request,
   useRequest: fate.useRequest,
+  useView: fate.useView,
   view: () => (selection: unknown) => selection,
 }));
 vi.mock('void/client/react', () => ({ auth }));
@@ -50,6 +52,8 @@ vi.mock('./ShareComments.tsx', () => ({
   ShareCommentThreadConnectionView: { items: { node: {} } },
   ShareCommentThreadView: {},
 }));
+
+vi.mock('void/ws', () => ({ connect: () => ({ close: vi.fn(), on: vi.fn() }) }));
 
 import WalkthroughPage from './WalkthroughPage.tsx';
 
@@ -71,7 +75,7 @@ beforeEach(() => {
   fate.useRequest.mockReset().mockReturnValue({
     walkthroughBySlug: { __typename: 'Walkthrough', id: 'walkthrough-id' },
   });
-  fate.useLiveView.mockReset().mockReturnValue({
+  fate.useView.mockReset().mockReturnValue({
     canDelete: false,
     canResolveComments: true,
     commentThreads: {},
@@ -216,7 +220,7 @@ test('passes device-local review preferences and settings to the public viewer',
 });
 
 test('preserves snapshot defaults for missing device-local preferences', async () => {
-  fate.useLiveView.mockReturnValue({
+  fate.useView.mockReturnValue({
     canDelete: false,
     canResolveComments: true,
     commentThreads: {},

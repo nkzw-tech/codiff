@@ -24,6 +24,11 @@ export default defineConfig({
         new_sqlite_classes: ['VoidLiveStreamDurableObject'],
         tag: 'live-v1',
       },
+      {
+        deleted_classes: ['VoidLiveStreamDurableObject'],
+        new_sqlite_classes: ['ReviewUpdatesKindShareIdWs'],
+        tag: 'void-ws-v1',
+      },
     ],
     name: 'codiff',
     observability: {

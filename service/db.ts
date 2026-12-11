@@ -29,9 +29,13 @@ export const createPrimaryDb = (binding: D1Binding): Database =>
   createSessionDb(binding.withSession('first-primary'));
 
 // Carry the browser's latest D1 state across requests so replica reads never go backwards.
-export const createRequestDb = (binding: D1Binding, request: Request) => {
+export const createRequestDb = (
+  binding: D1Binding,
+  request: Request,
+  constraint?: 'first-primary',
+) => {
   const bookmark = request.headers.get('cookie')?.match(bookmarkCookiePattern)?.[1];
-  const session = binding.withSession(bookmark ?? 'first-unconstrained');
+  const session = binding.withSession(constraint ?? bookmark ?? 'first-unconstrained');
   return {
     db: createSessionDb(session),
     withBookmark: (response: Response) => {

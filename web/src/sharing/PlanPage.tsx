@@ -4,7 +4,7 @@ import { SharedPlanApp, type SharedPlanCommenting } from '@nkzw/codiff-service/r
 import type { Plan } from '@nkzw/codiff-service/views';
 import { use } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { type ViewRef, useFateClient, useLiveView, useRequest, view } from 'react-fate';
+import { type ViewRef, useFateClient, useView, useRefetch, useRequest, view } from 'react-fate';
 import { auth } from 'void/client/react';
 import {
   ShareComments,
@@ -14,6 +14,7 @@ import {
   type ShareCommentMessageValue,
   type ShareCommentThreadValue,
 } from './ShareComments.tsx';
+import { useShareRefresh } from './useShareRefresh.ts';
 import {
   errorMessage,
   sessionUsername,
@@ -30,6 +31,8 @@ const PlanPageView = view<Plan>()({
   id: true,
   slug: true,
 });
+
+const requestFor = (slug: string) => ({ planBySlug: { args: { slug }, view: PlanPageView } });
 
 const manifests = new Map<string, Promise<SharedPlanSnapshot>>();
 const getManifest = (slug: string) => {
@@ -98,7 +101,9 @@ const toThread = (
 
 const Viewer = ({ plan: planRef }: { plan: ViewRef<'Plan'> }) => {
   const fate = useFateClient();
-  const plan = useLiveView(PlanPageView, planRef);
+  const plan = useView(PlanPageView, planRef);
+  const refetch = useRefetch(requestFor(plan.slug));
+  const refreshComments = useShareRefresh('plan', plan.id, refetch);
   const snapshot = use(getManifest(plan.slug));
   usePageTitle(snapshot.document.title);
   const { data: session } = auth.useSession();
@@ -165,6 +170,7 @@ const Viewer = ({ plan: planRef }: { plan: ViewRef<'Plan'> }) => {
       if (response.error) {
         throw new Error(errorMessage(response.error));
       }
+      refreshComments();
     },
     onDeleteMessage: async (id) => {
       const response = await fate.mutations.shareComment.deleteMessage({
@@ -175,6 +181,7 @@ const Viewer = ({ plan: planRef }: { plan: ViewRef<'Plan'> }) => {
       if (response.error) {
         throw new Error(errorMessage(response.error));
       }
+      refreshComments();
     },
     onReply: async (threadId, body) => {
       const now = new Date();
@@ -196,6 +203,7 @@ const Viewer = ({ plan: planRef }: { plan: ViewRef<'Plan'> }) => {
       if (response.error) {
         throw new Error(errorMessage(response.error));
       }
+      refreshComments();
     },
     onResolve: async (threadId, resolved) => {
       const response = await fate.mutations.shareComment.resolveThread({
@@ -211,6 +219,7 @@ const Viewer = ({ plan: planRef }: { plan: ViewRef<'Plan'> }) => {
       if (response.error) {
         throw new Error(errorMessage(response.error));
       }
+      refreshComments();
     },
     onSignIn: signInWithGitHub,
     onUpdateMessage: async (messageId, body) => {
@@ -222,6 +231,7 @@ const Viewer = ({ plan: planRef }: { plan: ViewRef<'Plan'> }) => {
       if (response.error) {
         throw new Error(errorMessage(response.error));
       }
+      refreshComments();
     },
   };
 
@@ -253,9 +263,7 @@ const Viewer = ({ plan: planRef }: { plan: ViewRef<'Plan'> }) => {
 };
 
 const Screen = ({ slug }: { slug: string }) => {
-  const { planBySlug } = useRequest({
-    planBySlug: { args: { slug }, view: PlanPageView },
-  });
+  const { planBySlug } = useRequest(requestFor(slug));
   return planBySlug ? (
     <Viewer plan={planBySlug} />
   ) : (

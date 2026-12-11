@@ -16,10 +16,11 @@ const fate = vi.hoisted(() => ({
         updateMessage: vi.fn(),
       },
     },
+    request: vi.fn().mockResolvedValue({}),
   },
   useFateClient: vi.fn(),
-  useLiveView: vi.fn(),
   useRequest: vi.fn(),
+  useView: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({
   signIn: { social: vi.fn() },
@@ -37,8 +38,9 @@ vi.mock('@nkzw/codiff-service/react', () => ({
 }));
 vi.mock('react-fate', () => ({
   useFateClient: fate.useFateClient,
-  useLiveView: fate.useLiveView,
+  useRefetch: () => fate.client.request,
   useRequest: fate.useRequest,
+  useView: fate.useView,
   view: () => (selection: unknown) => selection,
 }));
 vi.mock('void/client/react', () => ({ auth }));
@@ -48,6 +50,9 @@ vi.mock('./ShareComments.tsx', () => ({
   ShareCommentThreadConnectionView: { items: { node: {} } },
   ShareCommentThreadView: {},
 }));
+
+const room = vi.hoisted(() => ({ close: vi.fn(), on: vi.fn() }));
+vi.mock('void/ws', () => ({ connect: () => room }));
 
 import PlanPage from './PlanPage.tsx';
 
@@ -68,7 +73,7 @@ beforeEach(() => {
   fate.useRequest.mockReset().mockReturnValue({
     planBySlug: { __typename: 'Plan', id: 'plan-id' },
   });
-  fate.useLiveView.mockReset().mockReturnValue({
+  fate.useView.mockReset().mockReturnValue({
     canDelete: false,
     canResolveComments: true,
     commentThreads: {},
@@ -139,4 +144,30 @@ test('optimistically adds plan replies to the existing thread', async () => {
     },
     view: {},
   });
+});
+
+test('reconciles on room open, on changes and after returning from a hidden tab', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  room.on.mockClear();
+  await act(async () => {
+    root.render(
+      <Suspense fallback={null}>
+        <PlanPage slug="optimistic-plan" />
+      </Suspense>,
+    );
+  });
+  const listener = (type: string) =>
+    room.on.mock.calls.find(([event]) => event === type)![1] as () => Promise<void>;
+  fate.client.request.mockClear();
+  await act(listener('open'));
+  await act(listener('message'));
+  expect(fate.client.request).toHaveBeenCalledTimes(2);
+  hidden.mockReturnValue(true);
+  await act(listener('message'));
+  expect(fate.client.request).toHaveBeenCalledTimes(2);
+  hidden.mockReturnValue(false);
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(fate.client.request).toHaveBeenCalledTimes(3);
 });

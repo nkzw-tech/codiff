@@ -2,7 +2,7 @@ import { Thinking } from '@nkzw/codiff-core/react';
 import type { UploadIntent } from '@nkzw/codiff-service/views';
 import { useEffect, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { type ViewRef, useFateClient, useLiveView, useRequest, view } from 'react-fate';
+import { type ViewRef, useFateClient, useView, useRequest, view } from 'react-fate';
 import { auth } from 'void/client/react';
 import { routeUrl } from 'void/routes';
 import { errorMessage, signInWithGitHub, usePageTitle } from './utils.ts';
@@ -48,7 +48,7 @@ const IntentStatus = ({
   uploadIntent: ViewRef<'UploadIntent'>;
 }) => {
   const fate = useFateClient();
-  const intent = useLiveView(UploadIntentView, uploadIntentRef);
+  const intent = useView(UploadIntentView, uploadIntentRef);
   const expiresAt = new Date(intent.expiresAt).getTime();
   const [expired, setExpired] = useState(() => expiresAt <= Date.now());
 
@@ -66,13 +66,34 @@ const IntentStatus = ({
     if (intent.status === 'uploaded' || expired) {
       return;
     }
-    const timeout = window.setTimeout(() => setExpired(true), Math.max(0, expiresAt - Date.now()));
-    const interval = window.setInterval(() => {
-      void fate.request(requestFor(code), { mode: 'network-only' }).catch(() => {});
-    }, 5000);
+    const controller = new AbortController();
+    let timer: number;
+    const schedule = () => {
+      timer = window.setTimeout(poll, Math.max(0, Math.min(5000, expiresAt - Date.now())));
+    };
+    const poll = async () => {
+      // Read once at expiry as an upload can finish between the last poll and the deadline.
+      const finalRead = Date.now() >= expiresAt;
+      await fate
+        .request(requestFor(code), {
+          mode: 'network-only',
+          signal: controller.signal,
+          timeout: 10_000,
+        })
+        .catch(() => {});
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (finalRead) {
+        setExpired(true);
+      } else {
+        schedule();
+      }
+    };
+    schedule();
     return () => {
-      window.clearInterval(interval);
-      window.clearTimeout(timeout);
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, [code, expired, expiresAt, fate, intent.status]);
 

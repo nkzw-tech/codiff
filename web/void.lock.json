@@ -21,6 +21,11 @@
         "deleted_classes": ["FateLiveDurableObject"],
         "new_sqlite_classes": ["VoidLiveStreamDurableObject"],
         "tag": "live-v1"
+      },
+      {
+        "deleted_classes": ["VoidLiveStreamDurableObject"],
+        "new_sqlite_classes": ["ReviewUpdatesKindShareIdWs"],
+        "tag": "void-ws-v1"
       }
     ],
     "name": "codiff",
@@ -50,6 +55,7 @@
   },
   "resolved": {
     "compatibility_date": "2026-07-16",
+    "compatibility_flags": ["new_module_registry"],
     "d1_databases": [
       {
         "binding": "DB",
@@ -68,6 +74,11 @@
         "deleted_classes": ["FateLiveDurableObject"],
         "new_sqlite_classes": ["VoidLiveStreamDurableObject"],
         "tag": "live-v1"
+      },
+      {
+        "deleted_classes": ["VoidLiveStreamDurableObject"],
+        "new_sqlite_classes": ["ReviewUpdatesKindShareIdWs"],
+        "tag": "void-ws-v1"
       }
     ],
     "name": "codiff",
@@ -95,7 +106,14 @@
     },
     "workers_dev": false,
     "account_id": "004b3cabb810ff98895ea3a690f6ba00",
-    "compatibility_flags": ["new_module_registry"]
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "ReviewUpdatesKindShareIdWs",
+          "class_name": "ReviewUpdatesKindShareIdWs"
+        }
+      ]
+    }
   },
-  "text": "{\n  \"compatibility_date\": \"2026-07-16\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"codiff-public\",\n      \"migrations_dir\": \"./db/migrations\",\n      \"database_id\": \"14903089-ad88-4cce-808a-415dea31d4ac\"\n    }\n  ],\n  \"keep_vars\": true,\n  \"migrations\": [\n    {\n      \"new_sqlite_classes\": [\n        \"FateLiveDurableObject\"\n      ],\n      \"tag\": \"fate-live-v1\"\n    },\n    {\n      \"deleted_classes\": [\n        \"FateLiveDurableObject\"\n      ],\n      \"new_sqlite_classes\": [\n        \"VoidLiveStreamDurableObject\"\n      ],\n      \"tag\": \"live-v1\"\n    }\n  ],\n  \"name\": \"codiff\",\n  \"observability\": {\n    \"logs\": {\n      \"enabled\": true,\n      \"invocation_logs\": true\n    }\n  },\n  \"preview_urls\": false,\n  \"r2_buckets\": [\n    {\n      \"binding\": \"WALKTHROUGH_BUCKET\",\n      \"bucket_name\": \"codiff-public-shares\"\n    }\n  ],\n  \"routes\": [\n    {\n      \"pattern\": \"codiff.dev\",\n      \"custom_domain\": true\n    }\n  ],\n  \"vars\": {\n    \"PUBLIC_ORIGIN\": \"https://codiff.dev\"\n  },\n  \"workers_dev\": false,\n  \"account_id\": \"004b3cabb810ff98895ea3a690f6ba00\",\n  \"compatibility_flags\": [\n    \"new_module_registry\"\n  ]\n}\n"
+  "text": "{\n  \"compatibility_date\": \"2026-07-16\",\n  \"compatibility_flags\": [\n    \"new_module_registry\"\n  ],\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"codiff-public\",\n      \"migrations_dir\": \"./db/migrations\",\n      \"database_id\": \"14903089-ad88-4cce-808a-415dea31d4ac\"\n    }\n  ],\n  \"keep_vars\": true,\n  \"migrations\": [\n    {\n      \"new_sqlite_classes\": [\n        \"FateLiveDurableObject\"\n      ],\n      \"tag\": \"fate-live-v1\"\n    },\n    {\n      \"deleted_classes\": [\n        \"FateLiveDurableObject\"\n      ],\n      \"new_sqlite_classes\": [\n        \"VoidLiveStreamDurableObject\"\n      ],\n      \"tag\": \"live-v1\"\n    },\n    {\n      \"deleted_classes\": [\n        \"VoidLiveStreamDurableObject\"\n      ],\n      \"new_sqlite_classes\": [\n        \"ReviewUpdatesKindShareIdWs\"\n      ],\n      \"tag\": \"void-ws-v1\"\n    }\n  ],\n  \"name\": \"codiff\",\n  \"observability\": {\n    \"logs\": {\n      \"enabled\": true,\n      \"invocation_logs\": true\n    }\n  },\n  \"preview_urls\": false,\n  \"r2_buckets\": [\n    {\n      \"binding\": \"WALKTHROUGH_BUCKET\",\n      \"bucket_name\": \"codiff-public-shares\"\n    }\n  ],\n  \"routes\": [\n    {\n      \"pattern\": \"codiff.dev\",\n      \"custom_domain\": true\n    }\n  ],\n  \"vars\": {\n    \"PUBLIC_ORIGIN\": \"https://codiff.dev\"\n  },\n  \"workers_dev\": false,\n  \"account_id\": \"004b3cabb810ff98895ea3a690f6ba00\",\n  \"durable_objects\": {\n    \"bindings\": [\n      {\n        \"name\": \"ReviewUpdatesKindShareIdWs\",\n        \"class_name\": \"ReviewUpdatesKindShareIdWs\"\n      }\n    ]\n  }\n}\n"
 }
