@@ -1807,9 +1807,10 @@ test('recycled Markdown previews retain their measured height during layout-only
   using _geometry = vi
     .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {
-      return this.hasAttribute('data-line-annotation')
-        ? new DOMRect(0, 0, 900, 5000)
-        : getRect.call(this);
+      if (this.hasAttribute('data-line-annotation')) {
+        return new DOMRect(0, 0, 900, 5000);
+      }
+      return this.hasAttribute('data-line') ? new DOMRect(0, 0, 900, 20) : getRect.call(this);
     });
   const container = document.createElement('div');
   container.className = 'code-view';

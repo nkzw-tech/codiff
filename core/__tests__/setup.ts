@@ -61,6 +61,16 @@ if (typeof HTMLElement !== 'undefined' && !HTMLElement.prototype.scrollTo) {
 }
 
 if (typeof HTMLElement !== 'undefined') {
+  const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!.get!;
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains('code-view')
+        ? this.getBoundingClientRect().height
+        : clientHeight.call(this);
+    },
+  });
+
   const getBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function getTestBoundingClientRect() {
     const rect = getBoundingClientRect.call(this);

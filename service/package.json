@@ -68,7 +68,7 @@
   },
   "dependencies": {
     "@nkzw/codiff-core": "workspace:*",
-    "@nkzw/fate": "^2.2.4",
+    "@nkzw/fate": "^2.4.0",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"
   },

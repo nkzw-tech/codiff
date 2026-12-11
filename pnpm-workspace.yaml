@@ -27,9 +27,9 @@ minimumReleaseAgeExclude:
   - '@pierre/*'
   - '@cloudflare/workers-types@5.20261117.1'
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8000
-  vite-plus: 1.7.0
-  vitest: 5.1.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite-plus: 1.10.0
+  vitest: 5.1.2
 nodeLinker: hoisted
 onlyBuiltDependencies:
   - '@nkzw/mdx-editor'
@@ -38,15 +38,12 @@ onlyBuiltDependencies:
   - electron-winstaller
   - unrs-resolver
 overrides:
-  extract-zip>yauzl: ^3.4.0
   vite@*: 'catalog:'
+# Perfectionist uses typescript-eslint, which still requires the TypeScript 6 API.
+packageExtensions:
+  eslint-plugin-perfectionist@5:
+    dependencies:
+      typescript: ^6.0.3
 patchedDependencies:
-  '@pierre/diffs@1.6.4': patches/@pierre__diffs@1.6.4.patch
-  native-keymap@3.3.9: patches/native-keymap@3.3.9.patch
-peerDependencyRules:
-  allowAny:
-    - vite
-    - vitest
-  allowedVersions:
-    vite: '*'
-    vitest: '*'
+  '@pierre/diffs@1.7.3': patches/@pierre__diffs@1.7.3.patch
+  native-keymap@3.5.0: patches/native-keymap@3.5.0.patch

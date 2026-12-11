@@ -1,6 +1,5 @@
 /** @vitest-environment jsdom */
 import {
-  cloneFileDiffMetadata,
   DiffHunksRenderer,
   getSharedHighlighter,
   parseDiffFromFile,
@@ -28,6 +27,7 @@ const createFixture = async () => {
   const result = { options, result: renderDiffWithHighlighter(diff, highlighter, options) };
   const cache = new Map([[diff.cacheKey, result]]);
   const worker = {
+    cancelLocalThemeRender: vi.fn(),
     cleanUpTasks: vi.fn(),
     evictDiffFromCache: vi.fn((key: string) => cache.delete(key)),
     getDiffRenderOptions: () => result.options,
@@ -51,9 +51,7 @@ const createFixture = async () => {
 test('highlighting an accepted edit uses its new worker cache key and preserves the original cache', async () => {
   const { cache, diff, renderer, result, worker } = await createFixture();
   renderer.hydrate(diff);
-  const session = cloneFileDiffMetadata(diff);
-  delete session.cacheKey;
-  renderer.beginEditSession(session, diff);
+  const session = renderer.startEditSession(diff);
   renderer.endEditSession();
   session.cacheKey = 'completed-edit';
   const localHighlight = vi.spyOn(renderer, 'asyncHighlight');
@@ -78,11 +76,9 @@ test('re-entering editing reuses the highlighted replacement diff', async () => 
   const next = { ...diff, cacheKey: 'next' };
   cache.set(next.cacheKey, result);
   renderer.renderDiff(next);
-  const session = cloneFileDiffMetadata(next);
-  delete session.cacheKey;
   const localHighlight = vi.spyOn(renderer, 'renderDiffWithHighlighter');
   try {
-    renderer.beginEditSession(session, next);
+    const session = renderer.startEditSession(next);
     expect(renderer.editorRenderReady()).toBe(true);
     renderer.renderDiff(session);
     expect(localHighlight).not.toHaveBeenCalled();

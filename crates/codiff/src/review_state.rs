@@ -1,5 +1,6 @@
 //! The same SQLite operations and patch identities are used by Electron.
 use std::collections::HashSet;
+use std::fmt::Write;
 use std::path::Path;
 use std::time::Duration;
 
@@ -14,7 +15,11 @@ pub fn digest(parts: &[&str]) -> String {
         hash.update((part.len() as u64).to_be_bytes());
         hash.update(part.as_bytes());
     }
-    format!("{:x}", hash.finalize())
+    let mut hex = String::with_capacity(64);
+    for byte in hash.finalize() {
+        write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    hex
 }
 
 /// Only share files for which both readers can identify every section's reviewed content.

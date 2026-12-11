@@ -1,6 +1,6 @@
 import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
-import nkzw from '@nkzw/oxlint-config/with-sorting';
+import nkzw from '@nkzw/oxlint-config/vite-plus/with-sorting';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite-plus';
 
@@ -35,6 +35,7 @@ export default defineConfig({
     singleQuote: true,
   },
   lint: {
+    env: nkzw.env,
     extends: [nkzw],
     ignorePatterns: [
       'bin/',
