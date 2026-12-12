@@ -150,6 +150,12 @@
           "default": "system",
           "description": "Application color theme. 'system' follows OS preference."
         },
+        "walkthroughCompletion": {
+          "type": "string",
+          "enum": ["automatic", "manual"],
+          "default": "automatic",
+          "description": "In the desktop app, mark walkthrough steps reviewed on visit or only when explicitly toggled."
+        },
         "walkthroughPrompt": {
           "type": "string",
           "default": "",

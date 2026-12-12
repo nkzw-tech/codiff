@@ -361,6 +361,10 @@ const mergeConfig = (raw) => {
           ? rawSettings.showWhitespace
           : defaults.settings.showWhitespace,
       theme: normalizeTheme(rawSettings.theme),
+      walkthroughCompletion:
+        rawSettings.walkthroughCompletion === 'manual'
+          ? 'manual'
+          : defaults.settings.walkthroughCompletion,
       walkthroughPrompt:
         typeof rawSettings.walkthroughPrompt === 'string'
           ? rawSettings.walkthroughPrompt

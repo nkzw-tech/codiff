@@ -210,6 +210,7 @@ counts; when it is `false`, Codiff hides those changes from the working-tree rev
     "sidebarPosition": "left",
     "showWhitespace": false,
     "theme": "system",
+    "walkthroughCompletion": "automatic",
     "walkthroughPrompt": "",
     "wordWrap": false,
   },
@@ -352,6 +353,11 @@ account. When Codiff launches OpenCode for walkthroughs or review assistance and
 is unavailable, it retries with OpenCode's configured default and persists that fallback. The
 managed `/codiff` command runs directly in OpenCode, so OpenCode reports access errors for its
 selected model; choose `opencode-default` when portability is more important than pinning.
+
+By default, visiting a walkthrough step marks it reviewed. In the desktop app, set
+`settings.walkthroughCompletion` to `"manual"` to browse without changing the checkmarks.
+Click **Reviewed** or press `v` to toggle the current step, including Support. This leaves
+file-level Viewed marks independent. A new walkthrough starts with fresh progress.
 
 Set `settings.walkthroughPrompt` to add custom instructions to generated walkthrough prompts. Use it
 to request a specific language, tone, or level of detail while Codiff keeps its walkthrough guide,

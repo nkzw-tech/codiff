@@ -23,6 +23,7 @@
     "showOutdated": false,
     "showWhitespace": false,
     "theme": "system",
+    "walkthroughCompletion": "automatic",
     "walkthroughPrompt": "",
     "wordWrap": false
   },

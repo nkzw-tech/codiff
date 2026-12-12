@@ -382,6 +382,7 @@ export default function App({
     walkthroughSharing,
     walkthroughUnread,
   } = useAppWalkthrough({
+    manualCompletion: preferences.walkthroughCompletion === 'manual',
     preferencesRef,
     state,
     stateGenerationRef,

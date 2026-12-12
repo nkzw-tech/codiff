@@ -201,6 +201,18 @@ test('old configurations retain automatic reasoning and custom values survive sa
   }
 });
 
+test('walkthrough completion is automatic unless explicitly set to manual', () => {
+  expect(createDefaultConfig().settings.walkthroughCompletion).toBe('automatic');
+  expect(
+    readElectronConfig({ settings: { walkthroughCompletion: 'manual' } }).settings
+      .walkthroughCompletion,
+  ).toBe('manual');
+  expect(
+    readElectronConfig({ settings: { walkthroughCompletion: true } }).settings
+      .walkthroughCompletion,
+  ).toBe('automatic');
+});
+
 test('electron config keeps custom walkthrough prompt text only when it is a string', () => {
   expect(
     readElectronConfig({

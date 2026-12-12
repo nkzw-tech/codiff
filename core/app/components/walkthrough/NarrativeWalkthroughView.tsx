@@ -9,6 +9,7 @@ import { ShareNetworkIcon as ShareNetwork } from '@phosphor-icons/react/ShareNet
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ReviewIdentity } from '../../../lib/app-types.ts';
 import type { ReviewScrollBehavior } from '../../../lib/app-types.ts';
+import { isNativeInputTarget } from '../../../lib/keyboard.ts';
 import {
   buildCommitModel,
   focusChangedFileForHunks,
@@ -312,6 +313,10 @@ function Arc({
       : navigation.mode === 'support'
         ? walkthroughView.sequence.length
         : -1;
+  const reviewed =
+    navigation.mode === 'support'
+      ? navigation.supportVisited
+      : navigation.visited.has(walkthroughView.sequence[currentIndex]?.id ?? '');
   const trackRef = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState({ end: false, start: false });
   const goArcNext = useCallback(() => {
@@ -510,6 +515,21 @@ function Arc({
       <button className="wt-arc-nav" disabled={!canGoNext} onClick={goArcNext} type="button">
         <CaretRight size={16} />
       </button>
+      {navigation.toggleReviewed ? (
+        <button
+          aria-keyshortcuts="v"
+          aria-pressed={reviewed}
+          className={`codiff-viewed-button${reviewed ? ' active' : ''}`}
+          onClick={navigation.toggleReviewed}
+          title="Toggle reviewed for this step (V)"
+          type="button"
+        >
+          <span aria-hidden className="codiff-viewed-checkbox">
+            {reviewed ? <Check className="codiff-viewed-check" size={10} weight="bold" /> : null}
+          </span>
+          Reviewed
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -613,14 +633,22 @@ export function NarrativeWalkthroughView({
   // hunk navigation. Ignore while typing into a comment or input.
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.isContentEditable || /^(input|textarea|select)$/i.test(target.tagName))
-      ) {
+      if (hasStatus || !walkthroughView || isNativeInputTarget(event.target)) {
         return;
       }
-      if (hasStatus || !walkthroughView) {
+      if (
+        navigation.toggleReviewed &&
+        event.key === 'v' &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        !event.repeat &&
+        !event.defaultPrevented &&
+        !event.isComposing
+      ) {
+        event.preventDefault();
+        navigation.toggleReviewed();
         return;
       }
       const direction = getWalkthroughNavigationKeyDirection(event);

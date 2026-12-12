@@ -25,6 +25,7 @@ import type { WalkthroughFileError } from '../components/WalkthroughFileError.ts
 type MainMode = 'commit' | 'review';
 
 type UseAppWalkthroughOptions = {
+  manualCompletion?: boolean;
   preferencesRef: RefObject<CodiffPreferences>;
   state: RepositoryState | null;
   stateGenerationRef: RefObject<number>;
@@ -34,6 +35,7 @@ type UseAppWalkthroughOptions = {
 const emptyFiles: ReadonlyArray<ChangedFile> = [];
 
 export function useAppWalkthrough({
+  manualCompletion,
   preferencesRef,
   state,
   stateGenerationRef,
@@ -68,6 +70,7 @@ export function useAppWalkthrough({
     narrativeWalkthrough,
     state?.files ?? emptyFiles,
     navigationResetKey,
+    manualCompletion,
   );
 
   useEffect(() => {

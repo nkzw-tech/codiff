@@ -20,6 +20,7 @@ export const useNarrativeNavigation = (
   walkthrough: NarrativeWalkthrough | null,
   files: ReadonlyArray<ChangedFile>,
   resetKey = '',
+  manualCompletion = false,
 ) => {
   const walkthroughView = useMemo(
     () => (walkthrough ? buildWalkthroughView(walkthrough) : null),
@@ -45,10 +46,7 @@ export const useNarrativeNavigation = (
     nonce: 0,
   });
   const [supportVisited, setSupportVisited] = useState(false);
-  const [visited, setVisited] = useState<ReadonlySet<string>>(() => {
-    const stopId = firstStopId(walkthrough);
-    return new Set(stopId ? [stopId] : []);
-  });
+  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set());
 
   const [commitSelected, setCommitSelected] = useState<ReadonlySet<string>>(
     () => new Set(commitPaths),
@@ -83,9 +81,18 @@ export const useNarrativeNavigation = (
   // Reset navigation when a new walkthrough arrives, adjusting state during
   // render rather than in an effect (see
   // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes).
-  const [seededFor, setSeededFor] = useState<NarrativeWalkthrough | null>(null);
-  if (walkthrough && seededFor !== walkthrough) {
-    setSeededFor(walkthrough);
+  const [seededFor, setSeededFor] = useState({
+    manualCompletion,
+    walkthrough: null as NarrativeWalkthrough | null,
+  });
+  if (
+    walkthrough &&
+    (seededFor.walkthrough !== walkthrough || seededFor.manualCompletion !== manualCompletion)
+  ) {
+    setSeededFor({ manualCompletion, walkthrough });
+    const stopId = manualCompletion ? undefined : firstStopId(walkthrough);
+    setSupportVisited(false);
+    setVisited(new Set(stopId ? [stopId] : []));
     // A refresh can land while the reviewer is on the commit screen — e.g.
     // a failed commit attempt stages files, which regenerates the
     // walkthrough. Don't yank them back to the first stop (that would also
@@ -94,9 +101,6 @@ export const useNarrativeNavigation = (
       setMode('stop');
       setIndex(0);
       setScrollTarget({ index: 0, kind: 'stop', nonce: 0 });
-      setSupportVisited(false);
-      const stopId = firstStopId(walkthrough);
-      setVisited(new Set(stopId ? [stopId] : []));
     }
   }
 
@@ -145,19 +149,39 @@ export const useNarrativeNavigation = (
     }
   }, [commitPaths, resetKey, walkthrough]);
 
-  const markVisited = useCallback((stopId: string | undefined) => {
-    if (!stopId) {
+  const markVisited = useCallback(
+    (stopId: string | undefined) => {
+      if (manualCompletion || !stopId) {
+        return;
+      }
+      setVisited((current) => {
+        if (current.has(stopId)) {
+          return current;
+        }
+        const next = new Set(current);
+        next.add(stopId);
+        return next;
+      });
+    },
+    [manualCompletion],
+  );
+
+  const toggleReviewed = () => {
+    if (mode === 'support') {
+      setSupportVisited((current) => !current);
       return;
     }
-    setVisited((current) => {
-      if (current.has(stopId)) {
-        return current;
-      }
-      const next = new Set(current);
-      next.add(stopId);
-      return next;
-    });
-  }, []);
+    const stopId = walkthroughView?.sequence[index]?.id;
+    if (mode === 'stop' && stopId) {
+      setVisited((current) => {
+        const next = new Set(current);
+        if (!next.delete(stopId)) {
+          next.add(stopId);
+        }
+        return next;
+      });
+    }
+  };
 
   const goStop = useCallback(
     (target: number) => {
@@ -225,8 +249,10 @@ export const useNarrativeNavigation = (
     setMode('support');
     pendingSupportScrollRef.current = { walkthrough };
     setScrollTarget((current) => ({ ...current, kind: 'support', nonce: current.nonce + 1 }));
-    setSupportVisited(true);
-  }, [walkthrough, walkthroughView, leaveStopMode]);
+    if (!manualCompletion) {
+      setSupportVisited(true);
+    }
+  }, [walkthrough, walkthroughView, leaveStopMode, manualCompletion]);
 
   // Scrolling across a support block while a clicked stop is still being
   // scrolled to must not hijack the flight into support mode; the lock is
@@ -241,8 +267,10 @@ export const useNarrativeNavigation = (
     }
     pendingSupportScrollRef.current = null;
     setMode('support');
-    setSupportVisited(true);
-  }, [walkthrough]);
+    if (!manualCompletion) {
+      setSupportVisited(true);
+    }
+  }, [walkthrough, manualCompletion]);
 
   const enterCommit = useCallback(() => {
     leaveStopMode();
@@ -296,6 +324,7 @@ export const useNarrativeNavigation = (
     syncSupportFromScroll,
     toggleCommitFile,
     toggleCommitGroup,
+    toggleReviewed: manualCompletion && mode !== 'commit' ? toggleReviewed : undefined,
     visited,
     walkthroughView,
   };

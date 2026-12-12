@@ -42,14 +42,36 @@ const walkthrough: NarrativeWalkthrough = {
 };
 
 function NavigationHarness({
+  manual = false,
   onNavigation,
 }: {
+  manual?: boolean;
   onNavigation: (navigation: NarrativeNavigation) => void;
 }) {
-  const navigation = useNarrativeNavigation(walkthrough, []);
+  const navigation = useNarrativeNavigation(walkthrough, [], '', manual);
   onNavigation(navigation);
   return null;
 }
+
+test.each([false, true])(
+  'navigation and scrolling respect manual completion = %s',
+  async (manual) => {
+    let navigation!: NarrativeNavigation;
+    await using _view = await renderReact(
+      <NavigationHarness manual={manual} onNavigation={(next) => (navigation = next)} />,
+    );
+    expect([...navigation.visited]).toEqual(manual ? [] : ['first']);
+    await act(async () => navigation.goNext());
+    await act(async () => navigation.releaseStopScrollLock());
+    await act(async () => navigation.syncIndexFromScroll(2));
+    expect(navigation.index).toBe(2);
+    expect([...navigation.visited]).toEqual(manual ? [] : ['first', 'second', 'third']);
+    await act(async () => navigation.syncSupportFromScroll());
+    expect(navigation.supportVisited).toBe(!manual);
+    await act(async () => navigation.openSupport());
+    expect(navigation.supportVisited).toBe(!manual);
+  },
+);
 
 test('clicked walkthrough stops hold selection until target reached or user scroll input releases it', async () => {
   const navigationRef: { current: NarrativeNavigation | null } = {

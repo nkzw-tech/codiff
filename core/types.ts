@@ -907,6 +907,7 @@ export type CodiffPreferences = {
   showWhitespace: boolean;
   sidebarPosition: 'left' | 'right';
   theme: CodiffTheme;
+  walkthroughCompletion: 'automatic' | 'manual';
   walkthroughPrompt: string;
   wordWrap: boolean;
 };

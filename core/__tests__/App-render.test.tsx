@@ -224,6 +224,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
     showWhitespace: false,
     sidebarPosition: defaultSettings.sidebarPosition,
     theme: 'system' as const,
+    walkthroughCompletion: defaultSettings.walkthroughCompletion,
     walkthroughPrompt: defaultSettings.walkthroughPrompt,
     wordWrap: false,
   })),
@@ -1296,6 +1297,54 @@ test('repository reload colors only git status glyphs for files changed after re
       ),
     ).toBeTruthy();
   });
+});
+
+test('manual walkthrough completion toggles the current stop and Support independently', async () => {
+  let notifyConfig: ((config: ReturnType<typeof createDefaultConfig>) => void) | undefined;
+  const walkthrough = createNarrativeWalkthroughFixture([
+    { added: 1, path: 'src/app.ts', status: 'modified' },
+  ]);
+  window.codiff = createCodiffMock({
+    getLaunchOptions: vi.fn(async () => ({ repositoryPathProvided: true, walkthrough: true })),
+    getNarrativeWalkthrough: vi.fn(async () => ({ status: 'ready' as const, walkthrough })),
+    getRepositoryState: vi.fn(async () => ({
+      ...repositoryState,
+      files: [createChangedFile('src/app.ts'), createChangedFile('src/extra.ts')],
+    })),
+    onConfigChanged: (callback) => {
+      notifyConfig = callback;
+      return () => {};
+    },
+  });
+  await using app = await renderReact(<App />);
+  const button = () => app.container.querySelector<HTMLButtonElement>('.wt-arc [aria-pressed]');
+  await waitFor(() => expect(app.container.querySelector('.wt-stop-block')).not.toBeNull());
+  expect(button()).toBeNull();
+  const config = createDefaultConfig();
+  config.settings.walkthroughCompletion = 'manual';
+  await act(async () => notifyConfig?.(config));
+  expect(button()?.getAttribute('aria-pressed')).toBe('false');
+  await act(async () => button()?.click());
+  expect(button()?.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => app.container.querySelector<HTMLButtonElement>('.wt-arc-bundle')?.click());
+  expect(button()?.getAttribute('aria-pressed')).toBe('false');
+  expect(app.container.querySelector('.wt-arc-node.visited')).not.toBeNull();
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', repeat: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, key: 'v' }));
+    const input = document.createElement('textarea');
+    app.container.append(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'v' }));
+    input.remove();
+  });
+  expect(button()?.getAttribute('aria-pressed')).toBe('false');
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' }));
+  });
+  expect(app.container.querySelector('.wt-upnext.complete')).not.toBeNull();
+  await act(async () => button()?.click());
+  expect(app.container.querySelector('.wt-upnext.complete')).toBeNull();
+  expect(app.container.querySelector('.wt-arc-node.visited')).not.toBeNull();
 });
 
 test('walkthrough file reload keeps uncovered files in support', async () => {
