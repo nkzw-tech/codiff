@@ -1,5 +1,5 @@
 import type { MarkdownAnnotationAnchor } from '@nkzw/mdx-editor';
-import type { CodiffAgentBackend, CodiffDiffStyle } from './config/types.ts';
+import type { CodiffAgentBackend, CodiffDiffStyle, WalkthroughCompletion } from './config/types.ts';
 
 export type DiffSection = {
   binary: boolean;
@@ -907,7 +907,7 @@ export type CodiffPreferences = {
   showWhitespace: boolean;
   sidebarPosition: 'left' | 'right';
   theme: CodiffTheme;
-  walkthroughCompletion: 'automatic' | 'manual';
+  walkthroughCompletion: WalkthroughCompletion;
   walkthroughPrompt: string;
   wordWrap: boolean;
 };

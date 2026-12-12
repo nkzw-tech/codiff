@@ -124,11 +124,13 @@ type WalkthroughNavigationKeyEvent = Pick<
   'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'
 >;
 
+const hasModifier = (event: WalkthroughNavigationKeyEvent) =>
+  event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+
 export const getWalkthroughNavigationKeyDirection = (
   event: WalkthroughNavigationKeyEvent,
 ): -1 | 0 | 1 => {
-  const hasAnyModifier = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
-  if (!hasAnyModifier) {
+  if (!hasModifier(event)) {
     if (event.key === 'j') {
       return 1;
     }
@@ -313,10 +315,6 @@ function Arc({
       : navigation.mode === 'support'
         ? walkthroughView.sequence.length
         : -1;
-  const reviewed =
-    navigation.mode === 'support'
-      ? navigation.supportVisited
-      : navigation.visited.has(walkthroughView.sequence[currentIndex]?.id ?? '');
   const trackRef = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState({ end: false, start: false });
   const goArcNext = useCallback(() => {
@@ -518,14 +516,16 @@ function Arc({
       {navigation.toggleReviewed ? (
         <button
           aria-keyshortcuts="v"
-          aria-pressed={reviewed}
-          className={`codiff-viewed-button${reviewed ? ' active' : ''}`}
+          aria-pressed={navigation.reviewed}
+          className={`codiff-viewed-button${navigation.reviewed ? ' active' : ''}`}
           onClick={navigation.toggleReviewed}
           title="Toggle reviewed for this step (V)"
           type="button"
         >
           <span aria-hidden className="codiff-viewed-checkbox">
-            {reviewed ? <Check className="codiff-viewed-check" size={10} weight="bold" /> : null}
+            {navigation.reviewed ? (
+              <Check className="codiff-viewed-check" size={10} weight="bold" />
+            ) : null}
           </span>
           Reviewed
         </button>
@@ -639,10 +639,7 @@ export function NarrativeWalkthroughView({
       if (
         navigation.toggleReviewed &&
         event.key === 'v' &&
-        !event.altKey &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.shiftKey &&
+        !hasModifier(event) &&
         !event.repeat &&
         !event.defaultPrevented &&
         !event.isComposing

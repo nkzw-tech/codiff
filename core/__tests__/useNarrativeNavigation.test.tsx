@@ -73,6 +73,25 @@ test.each([false, true])(
   },
 );
 
+test('switching to manual keeps the reading position and clears automatic checks', async () => {
+  let navigation!: NarrativeNavigation;
+  const render = (manual: boolean) => (
+    <NavigationHarness manual={manual} onNavigation={(next) => (navigation = next)} />
+  );
+  await using view = await renderReact(render(false));
+  await act(async () => navigation.goStop(2));
+  await view.rerender(render(true));
+  expect(navigation.index).toBe(2);
+  expect(navigation.visited.size).toBe(0);
+  await act(async () => navigation.toggleReviewed?.());
+  expect([...navigation.visited]).toEqual(['third']);
+  await act(async () => navigation.goPrev());
+  expect([...navigation.visited]).toEqual(['third']);
+  await view.rerender(render(false));
+  expect(navigation.index).toBe(1);
+  expect([...navigation.visited]).toEqual(['second']);
+});
+
 test('clicked walkthrough stops hold selection until target reached or user scroll input releases it', async () => {
   const navigationRef: { current: NarrativeNavigation | null } = {
     current: null,

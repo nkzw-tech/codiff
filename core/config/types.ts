@@ -3,6 +3,7 @@ import type { DiffsTheme } from '@pierre/diffs';
 export type CodeTheme = NonNullable<DiffsTheme['zed']>;
 export type CodeThemeSetting = string | { dark?: string; light?: string };
 
+export type WalkthroughCompletion = 'automatic' | 'manual';
 export type CodiffDiffStyle = 'split' | 'unified';
 export type CodiffTheme = 'system' | 'light' | 'dark';
 export type CodiffAgentBackend = 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
@@ -32,7 +33,7 @@ export type CodiffSettings = {
   showWhitespace: boolean;
   sidebarPosition: 'left' | 'right';
   theme: CodiffTheme;
-  walkthroughCompletion: 'automatic' | 'manual';
+  walkthroughCompletion: WalkthroughCompletion;
   walkthroughPrompt: string;
   wordWrap: boolean;
 };

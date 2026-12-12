@@ -9,9 +9,6 @@ export type NarrativeViewMode = 'stop' | 'support' | 'commit';
 
 export type NarrativeNavigation = ReturnType<typeof useNarrativeNavigation>;
 
-const firstStopId = (walkthrough: NarrativeWalkthrough | null): string | undefined =>
-  walkthrough?.chapters[0]?.stops[0]?.id;
-
 /**
  * Shared navigation state for the narrative walkthrough, owned by App and passed
  * to both the sidebar table-of-contents and the main hybrid view.
@@ -81,27 +78,27 @@ export const useNarrativeNavigation = (
   // Reset navigation when a new walkthrough arrives, adjusting state during
   // render rather than in an effect (see
   // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes).
-  const [seededFor, setSeededFor] = useState({
-    manualCompletion,
-    walkthrough: null as NarrativeWalkthrough | null,
-  });
-  if (
-    walkthrough &&
-    (seededFor.walkthrough !== walkthrough || seededFor.manualCompletion !== manualCompletion)
-  ) {
-    setSeededFor({ manualCompletion, walkthrough });
-    const stopId = manualCompletion ? undefined : firstStopId(walkthrough);
+  const [seededFor, setSeededFor] = useState<NarrativeWalkthrough | null>(null);
+  const [wasManual, setWasManual] = useState(manualCompletion);
+  const currentStopId = mode === 'stop' ? walkthroughView?.sequence[index]?.id : undefined;
+
+  if (walkthrough && seededFor !== walkthrough) {
+    setSeededFor(walkthrough);
+    setWasManual(manualCompletion);
+    const firstStop = walkthroughView?.sequence[0];
+    setVisited(new Set(!manualCompletion && firstStop ? [firstStop.id] : []));
     setSupportVisited(false);
-    setVisited(new Set(stopId ? [stopId] : []));
-    // A refresh can land while the reviewer is on the commit screen — e.g.
-    // a failed commit attempt stages files, which regenerates the
-    // walkthrough. Don't yank them back to the first stop (that would also
-    // discard the visible commit error).
+    // Keep an in-progress commit and any visible error on screen during a refresh.
     if (mode !== 'commit') {
       setMode('stop');
       setIndex(0);
       setScrollTarget({ index: 0, kind: 'stop', nonce: 0 });
     }
+  } else if (wasManual !== manualCompletion) {
+    // Switching modes resets the checks without moving the reader.
+    setWasManual(manualCompletion);
+    setVisited(new Set(!manualCompletion && currentStopId ? [currentStopId] : []));
+    setSupportVisited(!manualCompletion && mode === 'support');
   }
 
   useEffect(() => {
@@ -151,17 +148,9 @@ export const useNarrativeNavigation = (
 
   const markVisited = useCallback(
     (stopId: string | undefined) => {
-      if (manualCompletion || !stopId) {
-        return;
+      if (!manualCompletion && stopId) {
+        setVisited((current) => (current.has(stopId) ? current : new Set(current).add(stopId)));
       }
-      setVisited((current) => {
-        if (current.has(stopId)) {
-          return current;
-        }
-        const next = new Set(current);
-        next.add(stopId);
-        return next;
-      });
     },
     [manualCompletion],
   );
@@ -169,14 +158,13 @@ export const useNarrativeNavigation = (
   const toggleReviewed = () => {
     if (mode === 'support') {
       setSupportVisited((current) => !current);
-      return;
-    }
-    const stopId = walkthroughView?.sequence[index]?.id;
-    if (mode === 'stop' && stopId) {
+    } else if (currentStopId) {
       setVisited((current) => {
         const next = new Set(current);
-        if (!next.delete(stopId)) {
-          next.add(stopId);
+        if (next.has(currentStopId)) {
+          next.delete(currentStopId);
+        } else {
+          next.add(currentStopId);
         }
         return next;
       });
@@ -316,6 +304,7 @@ export const useNarrativeNavigation = (
     mode,
     openSupport,
     releaseStopScrollLock,
+    reviewed: currentStopId ? visited.has(currentStopId) : supportVisited,
     scrollTarget,
     setCommitBody,
     setCommitSubject,
@@ -324,7 +313,8 @@ export const useNarrativeNavigation = (
     syncSupportFromScroll,
     toggleCommitFile,
     toggleCommitGroup,
-    toggleReviewed: manualCompletion && mode !== 'commit' ? toggleReviewed : undefined,
+    toggleReviewed:
+      manualCompletion && (currentStopId || mode === 'support') ? toggleReviewed : undefined,
     visited,
     walkthroughView,
   };

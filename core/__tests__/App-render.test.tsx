@@ -1329,18 +1329,19 @@ test('manual walkthrough completion toggles the current stop and Support indepen
   await act(async () => app.container.querySelector<HTMLButtonElement>('.wt-arc-bundle')?.click());
   expect(button()?.getAttribute('aria-pressed')).toBe('false');
   expect(app.container.querySelector('.wt-arc-node.visited')).not.toBeNull();
-  await act(async () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', repeat: true }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, key: 'v' }));
-    const input = document.createElement('textarea');
-    app.container.append(input);
-    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'v' }));
-    input.remove();
-  });
-  expect(button()?.getAttribute('aria-pressed')).toBe('false');
-  await act(async () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' }));
-  });
+  const input = document.createElement('textarea');
+  app.container.append(input);
+  const pressV = async (options: KeyboardEventInit = {}, target: EventTarget = window) => {
+    await act(async () => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'v', ...options }));
+    });
+    return button()?.getAttribute('aria-pressed');
+  };
+  expect(await pressV({ repeat: true })).toBe('false');
+  expect(await pressV({ ctrlKey: true })).toBe('false');
+  expect(await pressV({ metaKey: true })).toBe('false');
+  expect(await pressV({}, input)).toBe('false');
+  expect(await pressV()).toBe('true');
   expect(app.container.querySelector('.wt-upnext.complete')).not.toBeNull();
   await act(async () => button()?.click());
   expect(app.container.querySelector('.wt-upnext.complete')).toBeNull();
