@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 
+import type { Editor } from '@tiptap/core';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { expect, test, vi } from 'vite-plus/test';
@@ -214,7 +215,7 @@ test('keeps the merge request header interactive through walkthrough generation 
   await waitFor(() => {
     expect(main.querySelector('.source-description-edit-shell.ready')).not.toBeNull();
   });
-  const description = main.querySelector<HTMLElement>(
+  const description = main.querySelector<HTMLElement & { editor: Editor }>(
     '[contenteditable="true"][aria-label="Edit source description"]',
   )!;
   expect(description).not.toBeNull();
@@ -229,9 +230,7 @@ test('keeps the merge request header interactive through walkthrough generation 
   )!;
   await waitFor(() => expect(saveDescription.disabled).toBe(false));
   await act(async () => {
-    const text = description.querySelector('p')!.firstChild!;
-    window.getSelection()!.setBaseAndExtent(text, 3, text, 9);
-    document.dispatchEvent(new Event('selectionchange'));
+    description.editor.commands.setTextSelection({ from: 4, to: 10 });
   });
   expect(window.getSelection()?.toString()).toBe('unsave');
   await view.rerender(renderSurface('ready'));

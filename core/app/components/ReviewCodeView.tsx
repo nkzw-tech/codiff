@@ -845,32 +845,21 @@ function SourceDescriptionBody({
     () => sanitizeMarkdownImages(stripHtmlComments(displayedDescription)),
     [displayedDescription],
   );
-  const editorRef = useRef<MarkdownEditorHandle | null>(null);
   const canSaveEdit =
     editing && !editSubmitting && editDraft.trim() !== displayedDescription.trim();
 
   const setEditorRef = useCallback(
     (editor: MarkdownEditorHandle | null) => {
-      editorRef.current = editor;
-      if (editor && editing) {
-        requestAnimationFrame(() => {
+      if (editor && editing && !editEditorReady) {
+        const frame = requestAnimationFrame(() => {
           setEditEditorReady(true);
           editor.focus({ defaultSelection: 'rootEnd', preventScroll: true });
         });
+        return () => cancelAnimationFrame(frame);
       }
     },
-    [editing],
+    [editEditorReady, editing],
   );
-
-  useEffect(() => {
-    if (!editing) {
-      return;
-    }
-
-    requestAnimationFrame(() => {
-      editorRef.current?.focus({ defaultSelection: 'rootEnd', preventScroll: true });
-    });
-  }, [editing]);
 
   const startEdit = useCallback(() => {
     if (!canEditDescription || editSubmitting) {

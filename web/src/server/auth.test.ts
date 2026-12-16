@@ -1,6 +1,6 @@
 import { getAuthenticatedShareUser } from '@nkzw/codiff-service/api';
 import { expect, test, vi } from 'vite-plus/test';
-import { authContext, type AuthState } from 'void/auth';
+import type { AuthState } from 'void/auth';
 import { getRequestAuth } from './auth.ts';
 
 const request = new Request('https://codiff.dev/api/upload-intents');
@@ -29,14 +29,12 @@ test('reuses the authenticated middleware session in the sharing service', async
   const getSession = vi.fn(() => {
     throw new Error('Session must not be fetched again.');
   });
-  await authContext.run({ state, user }, async () => {
-    const auth = getRequestAuth({ api: { getSession } });
-    expect(await getAuthenticatedShareUser(request, auth)).toMatchObject({
-      id: user.id,
-      name: user.name,
-    });
-    expect(await getAuthenticatedShareUser(request, auth)).toMatchObject({ id: user.id });
+  const auth = getRequestAuth({ api: { getSession } }, state);
+  expect(await getAuthenticatedShareUser(request, auth)).toMatchObject({
+    id: user.id,
+    name: user.name,
   });
+  expect(await getAuthenticatedShareUser(request, auth)).toMatchObject({ id: user.id });
   expect(getSession).not.toHaveBeenCalled();
 });
 
@@ -44,12 +42,10 @@ test('reuses an anonymous middleware result instead of looking up a session', as
   const getSession = vi.fn(() => {
     throw new Error('Session must not be fetched again.');
   });
-  await authContext.run({ state: null, user: null }, async () => {
-    expect(
-      await getAuthenticatedShareUser(request, getRequestAuth({ api: { getSession } })),
-    ).toBeNull();
-    expect(getRequestAuth(null)).toBeNull();
-  });
+  expect(
+    await getAuthenticatedShareUser(request, getRequestAuth({ api: { getSession } }, null)),
+  ).toBeNull();
+  expect(getRequestAuth(null, null)).toBeNull();
   expect(getSession).not.toHaveBeenCalled();
 });
 

@@ -6,7 +6,7 @@
     "test": "vp test"
   },
   "devDependencies": {
-    "miniflare": "5.20261207.1",
+    "miniflare": "5.20261208.1",
     "vitest": "catalog:"
   }
 }

@@ -35,14 +35,14 @@ jobs:
       url: https://codiff.dev
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Install native-keymap dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes libx11-dev libxkbfile-dev
 
-      - uses: voidzero-dev/setup-vp@v1.21.1
+      - uses: voidzero-dev/setup-vp@v1.23.1
         with:
           node-version: 24
           cache: true

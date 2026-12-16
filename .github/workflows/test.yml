@@ -22,12 +22,12 @@ jobs:
       matrix:
         node-version: [24]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Install native-keymap dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes libx11-dev libxkbfile-dev
-      - uses: voidzero-dev/setup-vp@v1.21.1
+      - uses: voidzero-dev/setup-vp@v1.23.1
         with:
           node-version: ${{ matrix.node-version }}
           cache: true
@@ -47,14 +47,14 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-2022]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       # Installs the toolchain and components rust-toolchain.toml names.
       - run: |
           rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
       # Formatting and lints are the same on each system.
       - if: matrix.os == 'ubuntu-latest'
         run: |

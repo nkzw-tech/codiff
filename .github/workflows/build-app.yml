@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ env.BUILD_REF }}
 
@@ -78,14 +78,14 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ env.BUILD_REF }}
 
-      - name: Use Node.js 24.21.0
-        uses: actions/setup-node@v4
+      - name: Use Node.js 24.24.0
+        uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24.21.0
+          node-version: 24.24.0
 
       - name: Install Dependencies
         run: |
@@ -93,13 +93,13 @@ jobs:
           sudo apt install -y cpio fakeroot rpm rpm2cpio libx11-dev libxkbfile-dev
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6.1.1
         id: pnpm-install
         with:
           run_install: false
 
       - name: Cache Electron Downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/electron-cache
           key: ${{ runner.os }}-electron-${{ hashFiles('pnpm-lock.yaml') }}
@@ -172,23 +172,23 @@ jobs:
       CODIFF_SKIP_SQUIRREL: '1'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ env.BUILD_REF }}
 
-      - name: Use Node.js 24.21.0
-        uses: actions/setup-node@v4
+      - name: Use Node.js 24.24.0
+        uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24.21.0
+          node-version: 24.24.0
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6.1.1
         id: pnpm-install
         with:
           run_install: false
 
       - name: Cache Electron Downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: ${{ runner.temp }}/electron-cache
           key: ${{ runner.os }}-electron-${{ hashFiles('pnpm-lock.yaml') }}

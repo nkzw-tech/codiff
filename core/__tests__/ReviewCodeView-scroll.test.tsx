@@ -2149,13 +2149,6 @@ function StatefulReviewCommentHarness({
 }
 
 test('pointer-driven comment blurs preserve each newly focused editor across repeated moves', async () => {
-  // Keep jsdom's animation-frame scheduler alive across this timeout-only test.
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  using _timers = {
-    [Symbol.dispose]() {
-      vi.useRealTimers();
-    },
-  };
   const randomUUID = vi
     .spyOn(crypto, 'randomUUID')
     .mockReturnValueOnce('00000000-0000-4000-8000-000000000002')
@@ -2228,8 +2221,8 @@ test('pointer-driven comment blurs preserve each newly focused editor across rep
         },
         { item },
       );
+      expect(onUpdateComment).toHaveBeenCalledTimes(updateCountBeforeBlur);
     });
-    expect(onUpdateComment).toHaveBeenCalledTimes(updateCountBeforeBlur);
 
     const destinationEditor = view.container.querySelector<HTMLTextAreaElement>(
       `[aria-label="Comment on src/comment.ts New line ${lineNumber}"]`,
@@ -2241,7 +2234,9 @@ test('pointer-driven comment blurs preserve each newly focused editor across rep
       id: expectedCommentId,
     });
 
-    await act(async () => vi.advanceTimersByTime(0));
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    });
 
     // The deferred blur belongs to the previous editor. It must not clear the
     // destination editor's active draft after that editor has received focus.

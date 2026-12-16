@@ -63,15 +63,15 @@
     "@electron-forge/maker-squirrel": "^8.0.1",
     "@electron-forge/maker-zip": "^8.0.1",
     "@nkzw/eslint-plugin": "^3.0.0",
-    "@nkzw/oxlint-config": "^4.1.2",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@nkzw/oxlint-config": "^4.2.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.7.0",
     "eslint-plugin-perfectionist": "^5.14.0",
     "ghostty-web": "^0.4.0",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "oxc-transform-react": "^0.156.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -80,7 +80,7 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": ">=24.21.0",
+    "node": "^24.22.0 || >=26.12.0",
     "pnpm": ">=12.0.0"
   },
   "packageManager": "pnpm@12.29.0",

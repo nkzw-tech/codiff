@@ -377,7 +377,7 @@ shim while the walkthrough sees the original conversation context without a loss
 
 ## Development
 
-Use Node.js 24.21.0 or later.
+Use Node.js 24.22.0 or later on the 24.x line, or 26.12.0 or later.
 
 ```bash
 vp install
