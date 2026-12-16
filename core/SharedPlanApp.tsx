@@ -1,11 +1,3 @@
-import {
-  MarkdownEditor,
-  type MarkdownAnnotation,
-  type MarkdownAnnotationLayout,
-  type MarkdownCommentTarget,
-  type MarkdownEditorHandle,
-} from '@nkzw/mdx-editor';
-import { frontmatterPlugin, imagePlugin } from '@nkzw/mdx-editor/core';
 import { DownloadSimpleIcon as DownloadSimple } from '@phosphor-icons/react/DownloadSimple';
 import { Trash2, X } from 'lucide-react';
 import {
@@ -19,8 +11,14 @@ import {
 } from 'react';
 import { Avatar } from './app/components/Avatar.tsx';
 import { Button } from './app/components/Button.tsx';
+import { MarkdownEditor, type MarkdownEditorHandle } from './app/components/MarkdownEditor.tsx';
 import { PlanCommentButton } from './app/components/PlanCommentButton.tsx';
 import { ReadOnlyMarkdownView } from './app/components/ReadOnlyMarkdownView.tsx';
+import type {
+  MarkdownAnnotation,
+  MarkdownAnnotationLayout,
+  MarkdownCommentTarget,
+} from './lib/markdown-annotations.ts';
 import type {
   GitIdentity,
   PlanCommentAuthor,
@@ -28,14 +26,6 @@ import type {
   PlanCommentThread,
   SharedPlanSnapshot,
 } from './types.ts';
-
-const markdownPlugins = [
-  frontmatterPlugin(),
-  imagePlugin({
-    disableImageResize: true,
-    disableImageSettingsButton: true,
-  }),
-];
 
 const planCommentColorCount = 8;
 const pendingPlanCommentId = 'pending-plan-comment';
@@ -855,10 +845,14 @@ export function PlanReviewSurface({
       return;
     }
     const elements = workspace.querySelectorAll<HTMLElement>(
-      '[data-mdx-annotation-ids], [data-mdx-annotation-block]',
+      '[data-markdown-annotation-ids], [data-markdown-annotation-block]',
     );
     for (const element of elements) {
-      const ids = (element.dataset.mdxAnnotationIds ?? element.dataset.mdxAnnotationBlock ?? '')
+      const ids = (
+        element.dataset.markdownAnnotationIds ??
+        element.dataset.markdownAnnotationBlock ??
+        ''
+      )
         .split(' ')
         .filter(Boolean);
       const threadId =
@@ -868,17 +862,17 @@ export function PlanReviewSurface({
       const colorIndex = threadId ? annotationColorById.get(threadId) : undefined;
       if (colorIndex === undefined) {
         element.removeAttribute('data-plan-comment-color');
-        element.style.removeProperty('--mdx-editor-annotation-active-bg');
-        element.style.removeProperty('--mdx-editor-annotation-bg');
+        element.style.removeProperty('--markdown-editor-annotation-active-bg');
+        element.style.removeProperty('--markdown-editor-annotation-bg');
         continue;
       }
       element.dataset.planCommentColor = String(colorIndex);
       element.style.setProperty(
-        '--mdx-editor-annotation-active-bg',
+        '--markdown-editor-annotation-active-bg',
         `var(--plan-comment-highlight-${colorIndex}-active)`,
       );
       element.style.setProperty(
-        '--mdx-editor-annotation-bg',
+        '--markdown-editor-annotation-bg',
         `var(--plan-comment-highlight-${colorIndex})`,
       );
     }
@@ -918,7 +912,7 @@ export function PlanReviewSurface({
         return;
       }
       const workspaceRect = workspace.getBoundingClientRect();
-      const contentElement = workspace.querySelector<HTMLElement>('.mdx-editor-content');
+      const contentElement = workspace.querySelector<HTMLElement>('.codiff-markdown-content');
       const contentRect = contentElement?.getBoundingClientRect();
       const contentPaddingRight = contentElement
         ? Number.parseFloat(window.getComputedStyle(contentElement).paddingRight) || 0
@@ -981,9 +975,10 @@ export function PlanReviewSurface({
           onClickCapture={(event) => {
             const element = event.target as HTMLElement;
             const ids =
-              element.closest<HTMLElement>('[data-mdx-annotation-ids]')?.dataset.mdxAnnotationIds ??
-              element.closest<HTMLElement>('[data-mdx-annotation-block]')?.dataset
-                .mdxAnnotationBlock;
+              element.closest<HTMLElement>('[data-markdown-annotation-ids]')?.dataset
+                .markdownAnnotationIds ??
+              element.closest<HTMLElement>('[data-markdown-annotation-block]')?.dataset
+                .markdownAnnotationBlock;
             const id = ids?.split(' ')[0];
             if (id) {
               setActiveThreadId(id);
@@ -1029,11 +1024,9 @@ export function PlanReviewSurface({
               </div>
               <MarkdownEditor
                 activeAnnotationId={pendingTarget ? pendingPlanCommentId : activeThreadId}
-                additionalPlugins={markdownPlugins}
                 annotations={annotations}
                 ariaLabel={`Read ${snapshot.document.title}`}
                 className="codiff-plan-editor"
-                colorScheme="inherit"
                 density="document"
                 onAnnotationLayoutChange={setLayouts}
                 onCommentTargetChange={commenting ? handleCommentTargetChange : undefined}

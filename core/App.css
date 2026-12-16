@@ -1,4 +1,4 @@
-@import '@nkzw/mdx-editor/styles.css';
+@import './MarkdownEditor.css';
 @import './walkthrough.css';
 
 @layer base {
@@ -389,11 +389,11 @@ html[data-codiff-platform='darwin'] .workspace-top-bar {
 }
 
 .codiff-plan-editor {
-  --mdx-editor-annotation-active-bg: color-mix(in srgb, var(--sidebar-ref) 32%, transparent);
-  --mdx-editor-annotation-bg: color-mix(in srgb, var(--sidebar-ref) 22%, transparent);
-  --mdx-editor-font-size: 14px;
-  --mdx-editor-line-height: 1.55;
-  --mdx-editor-padding: 8px 12px;
+  --markdown-editor-annotation-active-bg: color-mix(in srgb, var(--sidebar-ref) 32%, transparent);
+  --markdown-editor-annotation-bg: color-mix(in srgb, var(--sidebar-ref) 22%, transparent);
+  --markdown-editor-font-size: 14px;
+  --markdown-editor-line-height: 1.55;
+  --markdown-editor-padding: 8px 12px;
   --plan-comment-highlight-0: light-dark(rgb(198 125 0 / 0.24), rgb(245 190 66 / 0.24));
   --plan-comment-highlight-0-active: light-dark(rgb(198 125 0 / 0.4), rgb(245 190 66 / 0.4));
   --plan-comment-highlight-1: light-dark(rgb(40 112 205 / 0.22), rgb(91 166 255 / 0.24));
@@ -413,15 +413,15 @@ html[data-codiff-platform='darwin'] .workspace-top-bar {
   display: block;
 }
 
-.codiff-plan-editor .mdx-editor-content {
+.codiff-plan-editor .codiff-markdown-content {
   background: var(--code-bg);
   border: 0;
   border-radius: 0 0 var(--codiff-diff-radius) var(--codiff-diff-radius);
 }
 
-.codiff-plan-editor .mdx-editor-content::selection,
-.codiff-plan-editor .mdx-editor-content *::selection {
-  background-color: var(--plan-comment-selection, var(--mdx-editor-selection));
+.codiff-plan-editor .codiff-markdown-content::selection,
+.codiff-plan-editor .codiff-markdown-content *::selection {
+  background-color: var(--plan-comment-selection, var(--markdown-editor-selection));
 }
 
 .plan-comment-affordance {
@@ -2272,7 +2272,7 @@ html[data-codiff-platform='darwin'] .sidebar {
 }
 
 .source-description-markdown.codiff-markdown-preview:not(.editable) {
-  --mdx-editor-font-size: 14px;
+  --markdown-editor-font-size: 14px;
 
   padding: 0;
 }
@@ -2285,8 +2285,8 @@ html[data-codiff-platform='darwin'] .sidebar {
 }
 
 .source-description-markdown-editor {
-  --mdx-editor-font-size: 14px;
-  --mdx-editor-line-height: 1.55;
+  --markdown-editor-font-size: 14px;
+  --markdown-editor-line-height: 1.55;
 }
 
 .source-description-markdown-editor .review-comment-input {
@@ -2302,7 +2302,7 @@ html[data-codiff-platform='darwin'] .sidebar {
   pointer-events: none;
 }
 
-.source-description-markdown-editor .mdx-editor-content > :last-child {
+.source-description-markdown-editor .codiff-markdown-content > :last-child {
   margin-bottom: 0;
 }
 
@@ -2550,7 +2550,7 @@ html[data-codiff-platform='darwin'] .sidebar {
   min-height: 0;
 }
 
-.general-comment-markdown-editor.review-comment-markdown-editor .mdx-editor-content {
+.general-comment-markdown-editor.review-comment-markdown-editor .codiff-markdown-content {
   min-height: 0;
 }
 
@@ -2562,7 +2562,7 @@ html[data-codiff-platform='darwin'] .sidebar {
   min-height: 0;
 }
 
-.codiff-safe-markdown-view .codiff-safe-markdown-segment .mdx-editor-content {
+.codiff-safe-markdown-view .codiff-safe-markdown-segment .codiff-markdown-content {
   min-height: 0;
 }
 
@@ -2948,25 +2948,25 @@ html[data-codiff-platform='darwin'] .sidebar {
 .codiff-readonly-markdown-editor,
 .codiff-markdown-snapshot-editor,
 .codiff-plan-editor {
-  --mdx-editor-accent: var(--tree-selection-focus);
-  --mdx-editor-accent-contrast: #fff;
-  --mdx-editor-accent-soft: var(--tree-selection-bg);
-  --mdx-editor-bg: transparent;
-  --mdx-editor-border: var(--file-border);
-  --mdx-editor-code-bg: var(--inline-code-bg);
-  --mdx-editor-font: var(--codiff-font-sans);
-  --mdx-editor-hover: var(--hover-wash);
-  --mdx-editor-mono-font: var(--codiff-font-mono);
-  --mdx-editor-muted: var(--muted);
-  --mdx-editor-selection: var(--tree-selection-bg);
-  --mdx-editor-text: var(--text);
+  --markdown-editor-accent: var(--tree-selection-focus);
+  --markdown-editor-accent-contrast: #fff;
+  --markdown-editor-accent-soft: var(--tree-selection-bg);
+  --markdown-editor-bg: transparent;
+  --markdown-editor-border: var(--file-border);
+  --markdown-editor-code-bg: var(--inline-code-bg);
+  --markdown-editor-font: var(--codiff-font-sans);
+  --markdown-editor-hover: var(--hover-wash);
+  --markdown-editor-mono-font: var(--codiff-font-mono);
+  --markdown-editor-muted: var(--muted);
+  --markdown-editor-selection: var(--tree-selection-bg);
+  --markdown-editor-text: var(--text);
 }
 
 .codiff-markdown-document-editor,
 .codiff-markdown-snapshot-editor {
-  --mdx-editor-font-size: 14px;
-  --mdx-editor-line-height: 1.55;
-  --mdx-editor-padding: 8px 12px;
+  --markdown-editor-font-size: 14px;
+  --markdown-editor-line-height: 1.55;
+  --markdown-editor-padding: 8px 12px;
 }
 
 :is(
@@ -2976,8 +2976,8 @@ html[data-codiff-platform='darwin'] .sidebar {
   .codiff-plan-editor,
   .codiff-readonly-markdown-editor,
   .review-comment-markdown-editor
-):is(.mdx-editor, .mdx-editor-persistent, .mdx-editor-shell) {
-  --mdx-editor-padding: 8px 12px;
+):is(.codiff-markdown-editor) {
+  --markdown-editor-padding: 8px 12px;
 }
 
 .codiff-mermaid-viewer {
@@ -3048,8 +3048,8 @@ html[data-codiff-platform='darwin'] .sidebar {
 
 .codiff-mermaid-block .codiff-mermaid-control {
   align-items: center;
-  background: color-mix(in srgb, var(--mdx-editor-code-bg) 88%, transparent);
-  border: 1px solid var(--mdx-editor-border);
+  background: color-mix(in srgb, var(--markdown-editor-code-bg) 88%, transparent);
+  border: 1px solid var(--markdown-editor-border);
   border-radius: 8px;
   color: var(--copy-icon);
   corner-shape: squircle;
@@ -3063,7 +3063,7 @@ html[data-codiff-platform='darwin'] .sidebar {
 }
 
 .codiff-mermaid-block .codiff-mermaid-control:hover {
-  background: color-mix(in srgb, var(--mdx-editor-code-bg) 80%, rgb(127 127 127));
+  background: color-mix(in srgb, var(--markdown-editor-code-bg) 80%, rgb(127 127 127));
 }
 
 .codiff-mermaid-block .codiff-mermaid-control.copied {
@@ -3104,16 +3104,6 @@ html[data-codiff-platform='darwin'] .sidebar {
   margin: -12px 0 18px;
 }
 
-.codiff-markdown-document-editor
-  .mdx-editor-content
-  li[role='checkbox'][aria-checked='true']::after,
-.codiff-plan-editor .mdx-editor-content li[role='checkbox'][aria-checked='true']::after,
-.review-comment-markdown-editor
-  .mdx-editor-content
-  li[role='checkbox'][aria-checked='true']::after {
-  border-color: var(--mdx-editor-accent-contrast);
-}
-
 .codiff-markdown-editor-message {
   align-items: center;
   color: var(--muted);
@@ -3129,13 +3119,10 @@ html[data-codiff-platform='darwin'] .sidebar {
   font-style: normal;
 }
 
-.codiff-markdown-editor-unsupported {
-  min-block-size: 180px;
-}
-
-.codiff-markdown-editor-unsupported .codiff-markdown-editor-message {
+.codiff-markdown-editor-message.error:has(button) {
+  flex-wrap: wrap;
+  gap: 8px;
   min-height: auto;
-  padding-bottom: 12px;
 }
 
 .codiff-markdown-editor-source {
@@ -4232,30 +4219,30 @@ diffs-container .review-comment-thread {
 }
 
 .review-comment-markdown-editor {
-  --mdx-editor-accent: var(--tree-selection-focus);
-  --mdx-editor-accent-contrast: #fff;
-  --mdx-editor-accent-soft: var(--tree-selection-bg);
-  --mdx-editor-bg: transparent;
-  --mdx-editor-border: transparent;
-  --mdx-editor-code-bg: var(--inline-code-bg);
-  --mdx-editor-font: var(--codiff-font-sans);
-  --mdx-editor-font-size: 13px;
-  --mdx-editor-hover: var(--hover-wash);
-  --mdx-editor-line-height: 1.45;
-  --mdx-editor-muted: var(--muted);
-  --mdx-editor-padding: 8px 12px;
-  --mdx-editor-selection: var(--tree-selection-bg);
-  --mdx-editor-text: var(--text);
+  --markdown-editor-accent: var(--tree-selection-focus);
+  --markdown-editor-accent-contrast: #fff;
+  --markdown-editor-accent-soft: var(--tree-selection-bg);
+  --markdown-editor-bg: transparent;
+  --markdown-editor-border: transparent;
+  --markdown-editor-code-bg: var(--inline-code-bg);
+  --markdown-editor-font: var(--codiff-font-sans);
+  --markdown-editor-font-size: 13px;
+  --markdown-editor-hover: var(--hover-wash);
+  --markdown-editor-line-height: 1.45;
+  --markdown-editor-muted: var(--muted);
+  --markdown-editor-padding: 8px 12px;
+  --markdown-editor-selection: var(--tree-selection-bg);
+  --markdown-editor-text: var(--text);
   display: block;
   min-height: 76px;
 }
 
 .source-description-markdown-editor.review-comment-markdown-editor {
-  --mdx-editor-font-size: 14px;
-  --mdx-editor-line-height: 1.55;
+  --markdown-editor-font-size: 14px;
+  --markdown-editor-line-height: 1.55;
 }
 
-.review-comment-markdown-editor .mdx-editor-content {
+.review-comment-markdown-editor .codiff-markdown-content {
   min-height: 76px;
 }
 
@@ -4280,38 +4267,34 @@ diffs-container .review-comment-thread {
   pointer-events: none;
 }
 
-.review-comment-markdown-editor [class*='_placeholder_'] {
-  color: var(--mdx-editor-muted);
-}
-
-.review-comment-markdown-editor .mdx-editor-content h1 {
+.review-comment-markdown-editor .codiff-markdown-content h1 {
   font-size: 1.6em;
   line-height: 1.15;
 }
 
-.review-comment-markdown-editor .mdx-editor-content h2 {
+.review-comment-markdown-editor .codiff-markdown-content h2 {
   font-size: 1.35em;
   line-height: 1.2;
 }
 
-.review-comment-markdown-editor .mdx-editor-content h3 {
+.review-comment-markdown-editor .codiff-markdown-content h3 {
   font-size: 1.15em;
   line-height: 1.3;
 }
 
-.review-comment-markdown-editor .mdx-editor-content > h1:first-child {
+.review-comment-markdown-editor .codiff-markdown-content > h1:first-child {
   margin-top: 0;
 }
 
-.review-comment-markdown-editor .mdx-editor-content ul {
+.review-comment-markdown-editor .codiff-markdown-content ul {
   list-style: disc;
 }
 
-.review-comment-markdown-editor .mdx-editor-content ol {
+.review-comment-markdown-editor .codiff-markdown-content ol {
   list-style: decimal;
 }
 
-.review-comment-markdown-editor .mdx-editor-content li::marker {
+.review-comment-markdown-editor .codiff-markdown-content li::marker {
   color: var(--tree-selection-focus);
 }
 
@@ -4559,7 +4542,7 @@ diffs-container .review-comment-thread {
 }
 
 .review-submit-popover-editor.review-comment-markdown-editor,
-.review-submit-popover-editor.review-comment-markdown-editor .mdx-editor-content {
+.review-submit-popover-editor.review-comment-markdown-editor .codiff-markdown-content {
   min-height: 116px;
 }
 

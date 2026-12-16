@@ -6,7 +6,6 @@ packages:
 
 allowBuilds:
   '@google/genai': false
-  '@nkzw/mdx-editor': true
   '@swc/core': true
   better-sqlite3: true
   electron: true
@@ -32,7 +31,6 @@ catalog:
   vitest: 5.1.2
 nodeLinker: hoisted
 onlyBuiltDependencies:
-  - '@nkzw/mdx-editor'
   - '@swc/core'
   - electron
   - electron-winstaller

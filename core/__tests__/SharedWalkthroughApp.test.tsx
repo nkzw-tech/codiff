@@ -220,16 +220,20 @@ test('keeps the merge request header interactive through walkthrough generation 
   expect(description).not.toBeNull();
   await act(async () => {
     description.focus();
-    const text = description.querySelector('p span')!.firstChild!;
+    const text = description.querySelector('p')!.firstChild!;
     text.textContent = 'An unsaved description edit';
-    const selection = window.getSelection()!;
-    selection.setBaseAndExtent(text, 3, text, 9);
     description.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
   });
   const saveDescription = [...main.querySelectorAll('button')].find(
     (button) => button.textContent === 'Save',
   )!;
   await waitFor(() => expect(saveDescription.disabled).toBe(false));
+  await act(async () => {
+    const text = description.querySelector('p')!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 3, text, 9);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  expect(window.getSelection()?.toString()).toBe('unsave');
   await view.rerender(renderSurface('ready'));
   await waitFor(() => expect(main.querySelector('.wt-arc')).not.toBeNull());
   expect(main.querySelector('textarea[aria-label="Edit title"]')).toBe(title);

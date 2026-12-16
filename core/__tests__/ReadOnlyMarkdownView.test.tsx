@@ -193,7 +193,9 @@ test('ReadOnlyMarkdownView does not render empty paragraph break blocks', async 
   });
   expect(
     [
-      ...view.container.querySelectorAll<HTMLElement>('[data-mdx-comment-block-type="paragraph"]'),
+      ...view.container.querySelectorAll<HTMLElement>(
+        '[data-markdown-comment-block-type="paragraph"]',
+      ),
     ].some((paragraph) => !paragraph.textContent?.trim() && paragraph.querySelector('br')),
   ).toBe(false);
 });
@@ -259,7 +261,7 @@ test('ReadOnlyMarkdownView renders mermaid fences as diagram images', async () =
     expect(image?.getAttribute('width')).toBe('200');
     expect(image?.getAttribute('height')).toBe('100');
   });
-  expect(view.container.querySelector('.cm-content')?.textContent).toContain('const a = 1;');
+  expect(view.container.querySelector('pre code')?.textContent).toContain('const a = 1;');
   expect(view.container.textContent).not.toContain('flowchart TD');
 });
 
@@ -297,7 +299,7 @@ test('ReadOnlyMarkdownView shows the code and an error note when a diagram fails
       'Unable to render Mermaid diagram',
     );
   });
-  expect(view.container.querySelector('.cm-content')?.textContent).toContain('broken-->');
+  expect(view.container.querySelector('pre code')?.textContent).toContain('broken-->');
   expect(view.container.querySelector('img.codiff-mermaid-diagram')).toBe(null);
   expect(view.container.querySelector('.codiff-mermaid-control')).toBe(null);
 });
@@ -312,7 +314,7 @@ test('ReadOnlyMarkdownView falls back to source when the SVG image cannot be dec
       'Unable to render Mermaid diagram',
     );
   });
-  expect(view.container.querySelector('.cm-content')?.textContent).toContain('decode-->failure');
+  expect(view.container.querySelector('pre code')?.textContent).toContain('decode-->failure');
   expect(view.container.querySelector('img.codiff-mermaid-diagram')).toBe(null);
 
   // A cached result must not replace the fallback, and another diagram must still work.
@@ -342,7 +344,7 @@ test('editable Markdown editors keep mermaid fences as code', async () => {
   );
 
   await waitFor(() => {
-    expect(view.container.querySelector('.cm-content')?.textContent).toContain('editable-->code');
+    expect(view.container.querySelector('pre code')?.textContent).toContain('editable-->code');
   });
   expect(view.container.querySelector('img.codiff-mermaid-diagram')).toBe(null);
   expect(mermaid.render).not.toHaveBeenCalled();
@@ -456,7 +458,7 @@ test('diagrams copy their Mermaid code and toggle to the source', async () => {
 
   await click(getButton(container, 'Show source'));
   await waitFor(() => {
-    expect(container.querySelector('.codiff-mermaid-source .cm-content')?.textContent).toContain(
+    expect(container.querySelector('.codiff-mermaid-source pre code')?.textContent).toContain(
       'copy-->source',
     );
   });

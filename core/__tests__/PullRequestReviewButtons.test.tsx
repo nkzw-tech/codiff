@@ -7,7 +7,7 @@ import { expect, test, vi } from 'vite-plus/test';
 import { PullRequestReviewButtons } from '../app/components/Panels.tsx';
 import { renderReact, setInputValue, waitFor } from './helpers/react.tsx';
 
-vi.mock('@nkzw/mdx-editor', async () => {
+vi.mock('../app/components/MarkdownEditor.tsx', async () => {
   const { forwardRef, useImperativeHandle } = await import('react');
   return {
     MarkdownEditor: forwardRef(function MockMarkdownEditor(

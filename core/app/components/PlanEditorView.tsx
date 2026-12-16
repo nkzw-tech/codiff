@@ -1,10 +1,3 @@
-import {
-  MarkdownEditor,
-  type MarkdownAnnotation,
-  type MarkdownAnnotationLayout,
-  type MarkdownCommentTarget,
-  type MarkdownEditorHandle,
-} from '@nkzw/mdx-editor';
 import { ShareNetworkIcon as ShareNetwork } from '@phosphor-icons/react/ShareNetwork';
 import { XIcon as X } from '@phosphor-icons/react/X';
 import {
@@ -17,6 +10,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
+import type {
+  MarkdownAnnotation,
+  MarkdownAnnotationLayout,
+  MarkdownCommentTarget,
+} from '../../lib/markdown-annotations.ts';
 import type {
   CodiffMarkdownDocument,
   GitIdentity,
@@ -31,6 +29,7 @@ import {
   MarkdownDocumentEditor,
   type MarkdownDocumentEditorHandle,
 } from './MarkdownDocumentEditor.tsx';
+import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor.tsx';
 import { PlanCommentButton } from './PlanCommentButton.tsx';
 
 const saveDebounceMs = 50;
@@ -185,7 +184,6 @@ export function PlanCommentCard({
           <MarkdownEditor
             ariaLabel="Edit plan comment"
             className="review-comment-markdown-editor"
-            colorScheme="inherit"
             contentClassName="review-comment-input"
             density="compact"
             onBlur={() => {
@@ -796,7 +794,7 @@ export function PlanEditorView({
         return;
       }
       const workspaceRect = workspace.getBoundingClientRect();
-      const contentElement = workspace.querySelector<HTMLElement>('.mdx-editor-content');
+      const contentElement = workspace.querySelector<HTMLElement>('.codiff-markdown-content');
       const contentRect = contentElement?.getBoundingClientRect();
       const contentPaddingRight = contentElement
         ? Number.parseFloat(window.getComputedStyle(contentElement).paddingRight) || 0
@@ -863,9 +861,10 @@ export function PlanEditorView({
           onClickCapture={(event) => {
             const element = event.target as HTMLElement;
             const ids =
-              element.closest<HTMLElement>('[data-mdx-annotation-ids]')?.dataset.mdxAnnotationIds ??
-              element.closest<HTMLElement>('[data-mdx-annotation-block]')?.dataset
-                .mdxAnnotationBlock;
+              element.closest<HTMLElement>('[data-markdown-annotation-ids]')?.dataset
+                .markdownAnnotationIds ??
+              element.closest<HTMLElement>('[data-markdown-annotation-block]')?.dataset
+                .markdownAnnotationBlock;
             const id = ids?.split(' ')[0];
             if (id) {
               const thread = review.threads.find((candidate) => candidate.id === id);

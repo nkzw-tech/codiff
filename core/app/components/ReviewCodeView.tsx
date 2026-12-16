@@ -1,4 +1,3 @@
-import type { MarkdownEditorHandle } from '@nkzw/mdx-editor';
 import { ArrowSquareOutIcon as ArrowSquareOut } from '@phosphor-icons/react/ArrowSquareOut';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
@@ -146,6 +145,7 @@ import { DiffLineCountBadge } from './DiffLineCountBadge.tsx';
 import { MarkdownEditor, preloadMarkdownEditor } from './LazyMarkdownEditor.tsx';
 import { MarkdownDiffView } from './MarkdownDiffView.tsx';
 import type { MarkdownDocumentEditorHandle } from './MarkdownDocumentEditor.tsx';
+import type { MarkdownEditorHandle } from './MarkdownEditor.tsx';
 import { ReadOnlyMarkdownView } from './ReadOnlyMarkdownView.tsx';
 import { ResolvedThreadDisclosure } from './ResolvedThreadDisclosure.tsx';
 import { useCopiedState } from './useCopiedState.ts';
@@ -1012,7 +1012,6 @@ function SourceDescriptionBody({
                     <SourceDescriptionEditor
                       ariaLabel="Edit source description"
                       className="review-comment-markdown-editor general-comment-markdown-editor source-description-markdown-editor"
-                      colorScheme="inherit"
                       contentClassName="review-comment-input general-comment-input"
                       density="compact"
                       onChange={setEditDraft}
@@ -1867,7 +1866,6 @@ function ReviewCommentEditor({
                         comment,
                       )}`}
                       className="review-comment-markdown-editor"
-                      colorScheme="inherit"
                       contentClassName="review-comment-input"
                       density="compact"
                       onChange={handleEditDraftChange}
@@ -1897,7 +1895,6 @@ function ReviewCommentEditor({
               <MarkdownEditor
                 ariaLabel={`Comment on ${comment.filePath} ${getReviewCommentLineLabel(comment)}`}
                 className="review-comment-markdown-editor"
-                colorScheme="inherit"
                 contentClassName="review-comment-input"
                 density="compact"
                 onBlur={handleBlur}

@@ -1,11 +1,11 @@
 import { lazy, Suspense, type ComponentProps } from 'react';
 
 let modulePromise:
-  | Promise<{ default: typeof import('./MarkdownImageSource.tsx').ImageSourceMarkdownEditor }>
+  | Promise<{ default: typeof import('./MarkdownEditor.tsx').MarkdownEditor }>
   | undefined;
 export const preloadMarkdownEditor = () =>
-  (modulePromise ??= import('./MarkdownImageSource.tsx').then(({ ImageSourceMarkdownEditor }) => ({
-    default: ImageSourceMarkdownEditor,
+  (modulePromise ??= import('./MarkdownEditor.tsx').then(({ MarkdownEditor }) => ({
+    default: MarkdownEditor,
   })));
 
 const Editor = lazy(preloadMarkdownEditor);

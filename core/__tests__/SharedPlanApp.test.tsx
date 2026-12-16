@@ -174,7 +174,7 @@ test('shared plans render Markdown and comments read-only', async () => {
     root.render(<PlanReviewSurface onDeleteShare={onDeleteShare} snapshot={snapshot} />);
   });
   await waitFor(() => {
-    expect(container.querySelector('.mdx-editor-content h1')?.textContent).toBe(
+    expect(container.querySelector('.codiff-markdown-content h1')?.textContent).toBe(
       'Ship plan sharing',
     );
     expect(container.querySelector('.plan-comment-thread')?.textContent).toContain(
@@ -281,7 +281,7 @@ test('shared plans collapse resolved comments without rendering their annotation
   expect(resolvedSection?.querySelector('.plan-comment-thread.resolved')?.textContent).toContain(
     'Resolved after target removal',
   );
-  expect(container.querySelector('[data-mdx-annotation-block~="resolved-thread"]')).toBeNull();
+  expect(container.querySelector('[data-markdown-annotation-block~="resolved-thread"]')).toBeNull();
 });
 
 test('shared plans do not render active HTML from documents or comments', async () => {
@@ -347,7 +347,7 @@ test('shared plans do not render active HTML from documents or comments', async 
     root.render(<PlanReviewSurface snapshot={snapshot} />);
   });
   await waitFor(() => {
-    expect(container.querySelector('.mdx-editor-content h1')?.textContent).toBe('Safe plan');
+    expect(container.querySelector('.codiff-markdown-content h1')?.textContent).toBe('Safe plan');
   });
   expect(container.querySelector('button[onclick]')).toBeNull();
   expect(container.querySelector('iframe')).toBeNull();

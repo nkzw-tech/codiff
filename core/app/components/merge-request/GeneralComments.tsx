@@ -1,4 +1,3 @@
-import { MarkdownEditor, type MarkdownEditorHandle } from '@nkzw/mdx-editor';
 import useRelativeTime from '@nkzw/use-relative-time';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { X } from 'lucide-react';
@@ -23,6 +22,7 @@ import type {
 } from '../../../types.ts';
 import { Avatar } from '../Avatar.tsx';
 import { Button } from '../Button.tsx';
+import { MarkdownEditor, type MarkdownEditorHandle } from '../MarkdownEditor.tsx';
 import { ReadOnlyMarkdownView } from '../ReadOnlyMarkdownView.tsx';
 import { ResolvedThreadDisclosure } from '../ResolvedThreadDisclosure.tsx';
 
@@ -267,7 +267,6 @@ function GeneralCommentCard({
               <MarkdownEditor
                 ariaLabel={`Edit comment by ${displayName}`}
                 className="review-comment-markdown-editor general-comment-markdown-editor"
-                colorScheme="inherit"
                 contentClassName="review-comment-input general-comment-input"
                 density="compact"
                 onChange={onChangeEditDraft}
@@ -558,7 +557,6 @@ function GeneralCommentComposer({
             <MarkdownEditor
               ariaLabel="Add comment"
               className="review-comment-markdown-editor"
-              colorScheme="inherit"
               contentClassName="review-comment-input"
               density="compact"
               onChange={onChangeDraft}

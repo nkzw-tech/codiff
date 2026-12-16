@@ -2496,13 +2496,13 @@ test('plan mode opens the Markdown editor without loading repository state', asy
   await waitFor(() => {
     expect(container.querySelector('[data-editor-type="frontmatter"]')).not.toBeNull();
   });
-  expect(container.querySelector('.mdx-editor-content h2')).toBeNull();
-  expect(container.querySelectorAll('.mdx-editor-content ul > li')).toHaveLength(2);
+  expect(container.querySelector('.codiff-markdown-content h2')).toBeNull();
+  expect(container.querySelectorAll('.codiff-markdown-content ul > li')).toHaveLength(2);
   await waitFor(() => {
-    expect(container.querySelector('.cm-content')).not.toBeNull();
+    expect(container.querySelector('pre code')).not.toBeNull();
   });
   expect(container.querySelector('.cm-gutters')).toBeNull();
-  expect(container.querySelector('.cm-content')?.textContent).toContain('vp test');
+  expect(container.querySelector('pre code')?.textContent).toContain('vp test');
   await waitFor(() => {
     expect(container.querySelector('.plan-comment-thread')?.textContent).toContain(
       'Keep the rollout steps explicit.',
@@ -2522,12 +2522,14 @@ test('plan mode opens the Markdown editor without loading repository state', asy
     block: 'center',
   });
   scrollIntoView.mockClear();
-  expect(container.querySelector('[data-mdx-annotation-block~="thread-1"]')).not.toBeNull();
-  expect(container.querySelectorAll('li[data-mdx-comment-block-type="listitem"]')).toHaveLength(2);
+  expect(container.querySelector('[data-markdown-annotation-block~="thread-1"]')).not.toBeNull();
+  expect(
+    container.querySelectorAll('li[data-markdown-comment-block-type="listitem"]'),
+  ).toHaveLength(2);
   const planWorkspace = container.querySelector<HTMLElement>('.plan-workspace');
-  const editorContent = container.querySelector<HTMLElement>('.mdx-editor-content');
+  const editorContent = container.querySelector<HTMLElement>('.codiff-markdown-content');
   const commentBlock = container.querySelectorAll<HTMLElement>(
-    'li[data-mdx-comment-block-type="listitem"]',
+    'li[data-markdown-comment-block-type="listitem"]',
   )[1];
   expect(planWorkspace).not.toBeNull();
   expect(editorContent).not.toBeNull();
@@ -2573,7 +2575,7 @@ test('plan mode opens the Markdown editor without loading repository state', asy
     expect(container.querySelector('.plan-comment-affordance')).not.toBeNull();
   });
   const commentAffordance = container.querySelector<HTMLElement>('.plan-comment-affordance')!;
-  expect(commentAffordance.dataset.mdxCommentButton).toBe('');
+  expect(commentAffordance.dataset.markdownCommentButton).toBe('');
   expect(commentAffordance.style.getPropertyValue('--plan-comment-left')).toBe('896px');
   expect(commentAffordance.style.getPropertyValue('--plan-comment-width')).toBe('48px');
   expect(commentAffordance.querySelector(':scope > .plan-comment-add')).not.toBeNull();
@@ -2622,7 +2624,7 @@ test('plan mode opens the Markdown editor without loading repository state', asy
   const commentRail = container.querySelector<HTMLElement>('.plan-comment-rail-scroll');
   const commentPosition = container.querySelector<HTMLElement>('.plan-comment-position');
   const annotatedBlock = container.querySelector<HTMLElement>(
-    '[data-mdx-annotation-block~="thread-1"]',
+    '[data-markdown-annotation-block~="thread-1"]',
   );
   expect(commentRail).not.toBeNull();
   expect(commentPosition).not.toBeNull();
@@ -2807,7 +2809,7 @@ test('plan mode resolves stored comments whose anchors were already removed', as
   expect(container.querySelector('.plan-comment-thread.resolved')?.textContent).toContain(
     'Resolved after target removal',
   );
-  expect(container.querySelector('[data-mdx-annotation-block~="detached-thread"]')).toBeNull();
+  expect(container.querySelector('[data-markdown-annotation-block~="detached-thread"]')).toBeNull();
   await act(async () => {
     resolvedSection!.open = true;
     resolvedSection!.dispatchEvent(new Event('toggle'));
@@ -2921,7 +2923,9 @@ test('plan mode keeps comments open when their anchors are removed during the cu
     root.render(<App />);
   });
   await waitFor(() => {
-    expect(container.querySelector('[data-mdx-annotation-block~="live-thread"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-markdown-annotation-block~="live-thread"]'),
+    ).not.toBeNull();
     expect(publishMarkdownChange).not.toBeNull();
   });
   savePlanReview.mockClear();
@@ -2939,7 +2943,7 @@ test('plan mode keeps comments open when their anchors are removed during the cu
     });
   });
   await waitFor(() => {
-    expect(container.querySelector('[data-mdx-annotation-block~="live-thread"]')).toBeNull();
+    expect(container.querySelector('[data-markdown-annotation-block~="live-thread"]')).toBeNull();
   });
   expect(container.querySelector('.plan-resolved-comments')).toBeNull();
   expect(container.querySelector('.plan-comment-position .plan-comment-thread')).not.toBeNull();

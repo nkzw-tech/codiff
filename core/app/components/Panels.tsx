@@ -1,4 +1,3 @@
-import type { MarkdownEditorHandle } from '@nkzw/mdx-editor';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { CaretUpIcon as CaretUp } from '@phosphor-icons/react/CaretUp';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
@@ -37,6 +36,7 @@ import type {
 } from '../../types.ts';
 import { Button, buttonVariants } from './Button.tsx';
 import { MarkdownEditor } from './LazyMarkdownEditor.tsx';
+import type { MarkdownEditorHandle } from './MarkdownEditor.tsx';
 import { useCopiedState } from './useCopiedState.ts';
 
 export function ReviewSourceLoading() {
@@ -722,7 +722,6 @@ function PullRequestReviewAction({
             ariaLabel={commentLabel}
             autoFocus
             className="review-comment-markdown-editor review-submit-popover-editor"
-            colorScheme="inherit"
             contentClassName="review-comment-input general-comment-input"
             density="compact"
             onChange={changeBody}

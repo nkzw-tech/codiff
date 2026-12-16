@@ -1,0 +1,179 @@
+.codiff-markdown-content {
+  caret-color: var(--markdown-editor-accent, var(--tree-selection-focus));
+  color: var(--markdown-editor-text, var(--text));
+  font: var(--markdown-editor-font-size, 14px) / var(--markdown-editor-line-height, 1.55)
+    var(--markdown-editor-font, var(--font-sans));
+  min-width: 0;
+  outline: none;
+  overflow-wrap: anywhere;
+  padding: var(--markdown-editor-padding, 8px 12px);
+  white-space: pre-wrap;
+}
+
+.codiff-markdown-content ::selection {
+  background: var(--markdown-editor-selection, var(--tree-selection-bg));
+}
+
+.codiff-markdown-content :is(p, ul, ol) {
+  margin-block: 0.375em;
+}
+
+.codiff-markdown-editor[data-density='compact'] .codiff-markdown-content p {
+  margin-block: 0;
+}
+
+.codiff-markdown-content > :first-child {
+  margin-block-start: 0;
+}
+
+.codiff-markdown-content > :last-child {
+  margin-block-end: 0;
+}
+
+.codiff-markdown-content :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.2;
+  margin: 0.8em 0 0.35em;
+}
+
+.codiff-markdown-content h1 {
+  font-size: 2em;
+}
+
+.codiff-markdown-content h2 {
+  font-size: 1.6em;
+}
+
+.codiff-markdown-content h3 {
+  font-size: 1.25em;
+}
+
+.codiff-markdown-editor[data-density='compact'] .codiff-markdown-content :is(h1, h2, h3) {
+  font-size: 1.05em;
+}
+
+.codiff-markdown-content ul {
+  list-style: outside disc;
+}
+
+.codiff-markdown-content ol {
+  list-style: outside decimal;
+}
+
+.codiff-markdown-content :is(ul, ol) {
+  padding-inline-start: 22px;
+}
+
+.codiff-markdown-content li > p {
+  margin-block: 0;
+}
+
+.codiff-markdown-content li::marker {
+  color: var(--markdown-editor-accent, var(--tree-selection-focus));
+}
+
+.codiff-markdown-editor .codiff-markdown-content ul[data-type='taskList'] {
+  list-style: none;
+  padding-inline-start: 2px;
+}
+
+.codiff-markdown-content li[data-type='taskItem'] {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+}
+
+.codiff-markdown-content li[data-type='taskItem'] > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.codiff-markdown-content input[type='checkbox'] {
+  accent-color: var(--markdown-editor-accent, var(--tree-selection-focus));
+  margin: 0;
+}
+
+.codiff-markdown-content a {
+  color: var(--markdown-editor-accent, var(--tree-selection-focus));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.codiff-markdown-content :is(code, pre, .codiff-markdown-source) {
+  font-family: var(--markdown-editor-mono-font, var(--font-mono));
+}
+
+.codiff-markdown-content :not(pre) > code {
+  background: var(--markdown-editor-code-bg, var(--inline-code-bg));
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.codiff-markdown-content pre {
+  background: var(--markdown-editor-code-bg, var(--inline-code-bg));
+  border: 1px solid var(--markdown-editor-border, var(--file-border));
+  border-radius: 10px;
+  font-size: 0.9em;
+  overflow: auto;
+  padding: 10px 12px;
+  white-space: pre;
+}
+
+.codiff-markdown-content blockquote {
+  border-inline-start: 3px solid var(--markdown-editor-accent, var(--tree-selection-focus));
+  margin-inline: 0;
+  padding-inline: 12px;
+}
+
+.codiff-markdown-content hr {
+  border: 0;
+  border-top: 1px solid var(--markdown-editor-border, var(--file-border));
+  margin-block: 12px;
+}
+
+.codiff-markdown-content .tableWrapper {
+  overflow: auto;
+}
+
+.codiff-markdown-content table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.codiff-markdown-content :is(th, td) {
+  border-bottom: 1px solid var(--markdown-editor-border, var(--file-border));
+  padding: 5px 9px;
+  text-align: start;
+  vertical-align: top;
+}
+
+.codiff-markdown-content :is(th, .selectedCell) {
+  background: var(--markdown-editor-code-bg, var(--inline-code-bg));
+}
+
+.codiff-markdown-content :is(img, video) {
+  height: auto;
+  max-width: 100%;
+}
+
+.codiff-markdown-content .ProseMirror-selectednode {
+  outline: 1px solid var(--markdown-editor-accent, var(--tree-selection-focus));
+}
+
+.codiff-markdown-editor[data-empty] .codiff-markdown-content::before {
+  color: var(--markdown-editor-muted, var(--muted));
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.codiff-markdown-content [data-markdown-annotation-block],
+.codiff-markdown-content mark[data-markdown-annotation-ids] {
+  background: var(--markdown-editor-annotation-bg, var(--tree-selection-bg));
+  border-radius: 4px;
+  color: inherit;
+}
+
+.codiff-markdown-content [data-markdown-annotation-active] {
+  background: var(--markdown-editor-annotation-active-bg, var(--tree-selection-bg));
+}

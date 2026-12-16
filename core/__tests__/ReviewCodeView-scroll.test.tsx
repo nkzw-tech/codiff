@@ -68,7 +68,7 @@ vi.mock('../app/components/MarkdownDocumentEditor.tsx', async () => {
   };
 });
 
-vi.mock('@nkzw/mdx-editor', async () => {
+vi.mock('../app/components/MarkdownEditor.tsx', async () => {
   const React = await import('react');
   type MockEditorProps = {
     ariaLabel?: string;

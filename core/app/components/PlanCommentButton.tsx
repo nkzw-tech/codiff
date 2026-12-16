@@ -19,10 +19,10 @@ export function PlanCommentButton({
   return (
     <div
       className="plan-comment-affordance"
-      data-mdx-comment-button=""
+      data-markdown-comment-button=""
       onPointerLeave={(event) => {
-        const editor = workspace?.querySelector('.codiff-plan-editor .mdx-editor-content');
-        const destination = event.relatedTarget;
+        const editor = workspace?.querySelector('.codiff-plan-editor .codiff-markdown-content');
+        const destination = event.nativeEvent.relatedTarget;
         if (
           editor &&
           !(destination && 'nodeType' in destination && editor.contains(destination as Node))

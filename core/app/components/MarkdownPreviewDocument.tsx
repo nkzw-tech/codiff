@@ -1,4 +1,3 @@
-import { frontmatterPlugin, imagePlugin } from '@nkzw/mdx-editor/core';
 import { useCallback, useContext } from 'react';
 import { embedGitHubAttachments, getGitHubAttachmentId } from '../../lib/github-attachments.ts';
 import {
@@ -6,11 +5,6 @@ import {
   MarkdownImageSourceProvider,
 } from '../../lib/markdownImageSource.ts';
 import { ReadOnlyMarkdownView } from './ReadOnlyMarkdownView.tsx';
-
-const plugins = [
-  frontmatterPlugin(),
-  imagePlugin({ disableImageResize: true, disableImageSettingsButton: true }),
-];
 
 export default function MarkdownPreviewDocument({
   ariaLabel,
@@ -44,7 +38,6 @@ export default function MarkdownPreviewDocument({
   );
   const preview = (
     <ReadOnlyMarkdownView
-      additionalPlugins={plugins}
       ariaLabel={ariaLabel}
       className={className}
       density={density}

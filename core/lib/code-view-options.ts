@@ -167,8 +167,7 @@ export const codeViewUnsafeCSS = `
   :host(.codiff-walkthrough-header-item) [data-column-number],
   :host(.codiff-walkthrough-header-item) [data-line-number],
   :host(.codiff-walkthrough-header-item) [data-gutter],
-  :host(.codiff-walkthrough-header-item) [data-gutter-buffer],
-  :host(.codiff-walkthrough-header-item) [data-content] > [data-line] {
+  :host(.codiff-walkthrough-header-item) [data-gutter-buffer] {
     display: none;
   }
 
@@ -192,7 +191,6 @@ export const codeViewUnsafeCSS = `
     grid-column: 1 / -1;
   }
 
-  :host(.codiff-markdown-preview-item) [data-file] [data-line="1"][data-line-index="0"][data-line-type="context"],
   :host(.codiff-markdown-preview-item) [data-file] [data-column-number="1"][data-line-index="0"][data-line-type="context"],
   :host(.codiff-markdown-preview-item) [data-gutter] > [data-gutter-utility-slot] {
     display: none;
@@ -212,10 +210,19 @@ export const codeViewUnsafeCSS = `
     grid-column: 1;
   }
 
-  :host(.codiff-image-preview-item) [data-file] [data-gutter],
-  :host(.codiff-image-preview-item) [data-file] [data-line="1"][data-line-index="0"][data-line-type="context"] {
+  :host(.codiff-image-preview-item) [data-file] [data-gutter] {
     display: none;
     pointer-events: none;
+  }
+
+  /* CodeView treats a zero-height source row as unmeasured and skips the annotation below it. */
+  :host(:is(.codiff-walkthrough-header-item, .codiff-markdown-preview-item, .codiff-image-preview-item))
+    [data-file] [data-line="1"][data-line-index="0"][data-line-type="context"] {
+    height: 1px;
+    line-height: 1px;
+    padding-block: 0;
+    pointer-events: none;
+    visibility: hidden;
   }
 
   :host(.codiff-loadable-summary-item) [data-file] [data-line],

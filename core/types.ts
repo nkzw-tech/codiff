@@ -1,5 +1,5 @@
-import type { MarkdownAnnotationAnchor } from '@nkzw/mdx-editor';
 import type { CodiffAgentBackend, CodiffDiffStyle } from './config/types.ts';
+import type { MarkdownAnnotationAnchor } from './lib/markdown-annotations.ts';
 
 export type DiffSection = {
   binary: boolean;
