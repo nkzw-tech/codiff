@@ -1,3 +1,5 @@
+-- void:allow-destructive
+
 -- Copy both sides of the cascading foreign key before replacing the thread table.
 CREATE TABLE saved_threads AS
   SELECT createdAt, filePath, id, kind, lineNumber, resolvedAt, side, sourceThreadId, startLineNumber, startSide, status, updatedAt, sectionId, walkthroughId
