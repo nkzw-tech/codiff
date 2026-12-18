@@ -33,6 +33,8 @@ vi.mock('./sharing/WalkthroughPage.tsx', () => ({
   },
 }));
 
+import ErrorPage from '../pages/_error.tsx';
+import MissingPage from '../pages/_not-found.tsx';
 import ConnectRoute from '../pages/connect/[code].tsx';
 import StatsRoute from '../pages/stats.tsx';
 import WalkthroughRoute from '../pages/w/[slug].tsx';
@@ -89,6 +91,21 @@ test.each([WalkthroughRoute, ConnectRoute])(
     expect(loading?.parentElement?.className).toBe('codiff-web-page-thinking');
   },
 );
+
+test('shows a recovery link and a reference for unexpected page failures', async () => {
+  const error = {
+    id: 'ref-123',
+    message: 'Internal Server Error',
+    origin: 'server' as const,
+    status: 500,
+  };
+  await act(async () => root.render(<ErrorPage error={error} />));
+  expect(container.textContent).toContain('ref-123');
+  expect(container.querySelector('a')?.getAttribute('href')).toBe('/');
+  await act(async () => root.render(<MissingPage error={{ ...error, status: 404 }} />));
+  expect(container.querySelector('h1')?.textContent).toBe('Page not found');
+  expect(container.textContent).not.toContain('ref-123');
+});
 
 test('renders stats inside the standard public shell and header', async () => {
   auth.useSession.mockReturnValue({ data: null, isPending: false });

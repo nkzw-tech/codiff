@@ -1,5 +1,6 @@
-import { Thinking } from '@nkzw/codiff-core/react';
 import { Suspense, type ReactNode } from 'react';
+// The shared layout also renders on the Worker, where the viewer's WASM is unavailable.
+import { Thinking } from '../../core/app/components/Thinking.tsx';
 
 export default function PageSuspense({ children }: { children: ReactNode }) {
   return (

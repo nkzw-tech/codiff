@@ -118,6 +118,9 @@ test.each(['/', '/stats', '/w/shared-walkthrough', '/connect/share-code'])(
 test('returns 404 for unknown pages instead of rendering the home page', async () => {
   const response = await SELF.fetch(`${origin}/statss`);
   expect(response.status).toBe(404);
+  const page = await response.text();
+  expect(page).toContain('Page not found');
+  expect(page).toContain('Back to Codiff');
 });
 
 const walkthroughSnapshot = {

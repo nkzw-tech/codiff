@@ -327,7 +327,7 @@ body {
   min-height: 100dvh;
 }
 
-.codiff-connect-page {
+.codiff-status-page {
   align-items: center;
   display: flex;
   justify-content: center;
@@ -335,22 +335,24 @@ body {
   padding: 32px;
 }
 
-.codiff-connect-status {
+.codiff-status {
   display: grid;
   gap: 14px;
   max-width: 520px;
   text-align: center;
 }
 
-.codiff-connect-status strong {
+.codiff-status h1,
+.codiff-status strong {
+  font-weight: 700;
   font-size: 20px;
 }
 
-.codiff-connect-status p {
+.codiff-status p {
   color: var(--sidebar-text);
 }
 
-.codiff-share-sign-in {
+.codiff-status-action {
   background: var(--text);
   border-radius: 6px;
   color: var(--app-bg);

@@ -1,10 +1,11 @@
 import { Thinking } from '@nkzw/codiff-core/react';
 import type { UploadIntent } from '@nkzw/codiff-service/views';
-import { useEffect, useState } from 'react';
+import { useRouter } from '@void/react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { type ViewRef, useFateClient, useView, useRequest, view } from 'react-fate';
+import { FateClient, type ViewRef, useFateClient, useView, useRequest, view } from 'react-fate';
+import { createFateClient } from 'react-fate/client';
 import { auth } from 'void/client/react';
-import { routeUrl } from 'void/routes';
 import { errorMessage, signInWithGitHub, usePageTitle } from './utils.ts';
 
 const UploadIntentView = view<UploadIntent>()({
@@ -30,8 +31,8 @@ const Status = ({
   detail?: string;
   title?: string;
 }) => (
-  <main className="codiff-connect-page">
-    <section className="codiff-connect-status">
+  <main className="codiff-status-page">
+    <section className="codiff-status">
       {title ? <strong>{title}</strong> : <Thinking />}
       {detail ? <p>{detail}</p> : null}
       {action}
@@ -46,6 +47,7 @@ const IntentStatus = ({
   code: string;
   uploadIntent: ViewRef<'UploadIntent'>;
 }) => {
+  const router = useRouter();
   const fate = useFateClient();
   const intent = useView(UploadIntentView, uploadIntentRef);
   const expiresAt = new Date(intent.expiresAt).getTime();
@@ -53,13 +55,12 @@ const IntentStatus = ({
 
   useEffect(() => {
     if (intent.status === 'uploaded' && intent.walkthroughSlug) {
-      window.location.replace(
-        routeUrl('/w/[slug]', {
-          params: { slug: intent.walkthroughSlug },
-        }),
+      void router.visit(
+        { params: { slug: intent.walkthroughSlug }, pathname: '/w/[slug]' },
+        { replace: true },
       );
     }
-  }, [intent.status, intent.walkthroughSlug]);
+  }, [intent.status, intent.walkthroughSlug, router]);
 
   useEffect(() => {
     if (intent.status === 'uploaded' || expired) {
@@ -75,7 +76,6 @@ const IntentStatus = ({
       const finalRead = Date.now() >= expiresAt;
       await fate
         .request(requestFor(code), {
-          mode: 'network-only',
           signal: controller.signal,
           timeout: 10_000,
         })
@@ -104,7 +104,7 @@ const IntentStatus = ({
 };
 
 const Screen = ({ code }: { code: string }) => {
-  const { uploadIntentByCode } = useRequest(requestFor(code), { mode: 'network-only' });
+  const { uploadIntentByCode } = useRequest(requestFor(code));
   return uploadIntentByCode ? (
     <IntentStatus code={code} uploadIntent={uploadIntentByCode} />
   ) : (
@@ -114,10 +114,21 @@ const Screen = ({ code }: { code: string }) => {
 
 export default function ConnectPage({ code }: { code: string }) {
   usePageTitle('Authorize share');
-  const secret = new URLSearchParams(window.location.search).get('secret');
+  const secret = useRouter().query.get('secret');
+  // Keep the upload header and cached intent out of subsequent client-side navigations.
+  const uploadClient = useMemo(
+    () =>
+      secret
+        ? createFateClient({
+            headers: { 'x-codiff-upload-secret': secret },
+            requestMode: 'network-only',
+          })
+        : null,
+    [secret],
+  );
   const { data: session, isPending } = auth.useSession();
 
-  if (!secret) {
+  if (!uploadClient) {
     return (
       <Status detail="This share link is missing its secret." title="Unable to authorize upload" />
     );
@@ -129,7 +140,7 @@ export default function ConnectPage({ code }: { code: string }) {
     return (
       <Status
         action={
-          <button className="codiff-share-sign-in" onClick={signInWithGitHub} type="button">
+          <button className="codiff-status-action" onClick={signInWithGitHub} type="button">
             Sign in with GitHub
           </button>
         }
@@ -146,7 +157,11 @@ export default function ConnectPage({ code }: { code: string }) {
       )}
       resetKeys={[code, secret, session.user.id]}
     >
-      <Screen code={code} />
+      <FateClient client={uploadClient}>
+        <Suspense fallback={<Status />}>
+          <Screen code={code} />
+        </Suspense>
+      </FateClient>
     </ErrorBoundary>
   );
 }

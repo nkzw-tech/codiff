@@ -22,6 +22,8 @@ const fate = vi.hoisted(() => ({
   useRequest: vi.fn(),
   useView: vi.fn(),
 }));
+const router = vi.hoisted(() => ({ visit: vi.fn() }));
+vi.mock('@void/react', () => ({ useRouter: () => router }));
 const auth = vi.hoisted(() => ({
   signIn: { social: vi.fn() },
   useSession: vi.fn(),
@@ -263,4 +265,28 @@ test('preserves snapshot defaults for missing device-local preferences', async (
     theme: 'light',
     wordWrap: true,
   });
+});
+
+test('returns home after removing the shared walkthrough', async () => {
+  fate.useView.mockReturnValue({
+    canDelete: true,
+    canResolveComments: true,
+    commentThreads: {},
+    id: 'owned-id',
+    slug: 'owned',
+  });
+  fate.client.mutations.walkthrough.delete.mockResolvedValue({ error: null });
+  await act(async () =>
+    root.render(
+      <Suspense fallback={null}>
+        <WalkthroughPage slug="owned" />
+      </Suspense>,
+    ),
+  );
+  const remove = rendered.props?.onDeleteShare as () => Promise<void>;
+  await remove();
+  expect(fate.client.mutations.walkthrough.delete).toHaveBeenCalledWith(
+    expect.objectContaining({ input: { id: 'owned-id' } }),
+  );
+  expect(router.visit).toHaveBeenCalledWith('/', { replace: true });
 });

@@ -6,14 +6,6 @@ import { createFateClient } from 'react-fate/client';
 import PageSuspense from '../src/PageSuspense.tsx';
 
 const fate = createFateClient({
-  headers: () => {
-    const headers = new Headers();
-    const secret = new URLSearchParams(window.location.search).get('secret');
-    if (secret) {
-      headers.set('x-codiff-upload-secret', secret);
-    }
-    return headers;
-  },
   requestMode: { staleAfter: 30_000 },
 });
 

@@ -11,6 +11,7 @@ import {
   type SharedWalkthroughCommenting,
 } from '@nkzw/codiff-service/react';
 import type { Walkthrough } from '@nkzw/codiff-service/views';
+import { useRouter } from '@void/react';
 import { use } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { type ViewRef, useFateClient, useView, useRefetch, useRequest, view } from 'react-fate';
@@ -154,6 +155,7 @@ const commentTarget = (comment: PullRequestReviewComment) => {
 };
 
 const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthrough'> }) => {
+  const router = useRouter();
   const fate = useFateClient();
   const walkthrough = useView(WalkthroughPageView, walkthroughRef);
   const refetch = useRefetch(requestFor(walkthrough.slug));
@@ -173,7 +175,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
           throw new Error(errorMessage(response.error));
         }
         manifests.delete(walkthrough.slug);
-        window.location.replace('/');
+        await router.visit('/', { replace: true });
       }
     : undefined;
   const deleteComment = async (id: string) => {
