@@ -335,7 +335,7 @@ const fateOperation = async (
     version: number;
   }>(
     await SELF.fetch(`${origin}/fate`, {
-      body: JSON.stringify({ operations: [operation], version: 1 }),
+      body: JSON.stringify({ operations: [operation], version: 4 }),
       headers: {
         'content-type': 'application/json',
         ...(options.cookie ? { cookie: options.cookie } : {}),

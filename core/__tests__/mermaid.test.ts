@@ -1,6 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import {
-  getSvgSize,
   getWheelZoomFactor,
   initialMermaidView,
   renderMermaidDiagram,
@@ -10,38 +9,20 @@ import {
 
 const renderSvg = async (id: string, code: string) => ({
   diagramType: 'flowchart',
+  height: 80,
   svg: `<svg id="${id}" viewBox="0 0 120.4 80"><text>${code}</text></svg>`,
+  width: 120.4,
 });
 
 const mermaid = vi.hoisted(() => ({
-  initialize: vi.fn(),
-  mermaidAPI: {
-    defaultConfig: { maxTextSize: 50_000, secure: ['securityLevel', 'maxTextSize'] },
-    getDiagramFromText: vi.fn(async () => ({ db: {} })),
-    reset: vi.fn(),
-  },
-  render: vi.fn<(id: string, code: string) => Promise<{ diagramType: string; svg: string }>>(),
+  render: vi.fn<typeof renderSvg>(),
 }));
 
 vi.mock('mermaid', () => ({ default: mermaid }));
 
 beforeEach(() => {
-  mermaid.initialize.mockClear();
   mermaid.render.mockReset();
   mermaid.render.mockImplementation(renderSvg);
-});
-
-test('getSvgSize reads the viewBox and rounds up', () => {
-  expect(getSvgSize('<svg width="100%" viewBox="0 0 120.4 80"></svg>')).toEqual({
-    height: 80,
-    width: 121,
-  });
-  expect(getSvgSize('<svg viewBox=\'-8 -8 200,100\' style="max-width: 200px">')).toEqual({
-    height: 100,
-    width: 200,
-  });
-  expect(getSvgSize('<svg width="100%"></svg>')).toBe(undefined);
-  expect(getSvgSize('<svg viewBox="0 0 0 10"></svg>')).toBe(undefined);
 });
 
 test('toSvgDataUrl encodes the SVG into an image data URL', () => {
@@ -57,16 +38,18 @@ test('toSvgDataUrl encodes the SVG into an image data URL', () => {
 test('renderMermaidDiagram renders with strict security, dagre layout, and the theme', async () => {
   const diagram = await renderMermaidDiagram('flowchart TD\nconfig-->dark', 'dark');
 
-  expect(mermaid.initialize).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      htmlLabels: false,
-      layout: 'dagre',
-      secure: ['securityLevel', 'maxTextSize', 'htmlLabels'],
-      securityLevel: 'strict',
-      startOnLoad: false,
-      suppressErrorRendering: true,
-      theme: 'dark',
-    }),
+  expect(mermaid.render).toHaveBeenLastCalledWith(
+    expect.any(String),
+    'flowchart TD\nconfig-->dark',
+    {
+      config: {
+        deterministic: true,
+        imageLabels: false,
+        layout: 'dagre',
+        securityLevel: 'strict',
+        theme: 'dark',
+      },
+    },
   );
   expect(diagram).toEqual({
     height: 80,
@@ -75,8 +58,12 @@ test('renderMermaidDiagram renders with strict security, dagre layout, and the t
   });
 
   await renderMermaidDiagram('flowchart TD\nconfig-->light', 'default');
-  expect(mermaid.initialize).toHaveBeenLastCalledWith(
-    expect.objectContaining({ theme: 'default' }),
+  expect(mermaid.render).toHaveBeenLastCalledWith(
+    expect.any(String),
+    'flowchart TD\nconfig-->light',
+    {
+      config: expect.objectContaining({ theme: 'default' }),
+    },
   );
 });
 
@@ -100,7 +87,7 @@ test('renderMermaidDiagram never runs two renders at once', async () => {
     maxActive = Math.max(maxActive, active);
     await new Promise((resolve) => setTimeout(resolve, 5));
     active -= 1;
-    return { diagramType: 'flowchart', svg: `<svg id="${id}"><text>${code}</text></svg>` };
+    return renderSvg(id, code);
   });
 
   await Promise.all([
@@ -125,11 +112,9 @@ test('renderMermaidDiagram does not cache failed renders', async () => {
 });
 
 test('renderMermaidDiagram rejects oversized input before parsing', async () => {
-  mermaid.mermaidAPI.getDiagramFromText.mockClear();
   await expect(renderMermaidDiagram('x'.repeat(50_001), 'default')).rejects.toThrow(
     'Mermaid diagram is too large',
   );
-  expect(mermaid.mermaidAPI.getDiagramFromText).not.toHaveBeenCalled();
   expect(mermaid.render).not.toHaveBeenCalled();
 });
 

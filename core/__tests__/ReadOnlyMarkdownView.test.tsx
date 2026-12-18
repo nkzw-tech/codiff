@@ -14,15 +14,11 @@ import { MarkdownImageSourceProvider } from '../lib/markdownImageSource.ts';
 import { renderReact, waitFor } from './helpers/react.tsx';
 
 const mermaid = vi.hoisted(() => ({
-  initialize: vi.fn(),
-  mermaidAPI: {
-    defaultConfig: { secure: [] },
-    getDiagramFromText: vi.fn(async () => ({ db: {} })),
-    reset: vi.fn(),
-  },
   render: vi.fn(async (id: string, code: string) => ({
     diagramType: 'flowchart',
+    height: 100,
     svg: `<svg id="${id}" viewBox="0 0 200 100"><text>${code}</text></svg>`,
+    width: 200,
   })),
 }));
 

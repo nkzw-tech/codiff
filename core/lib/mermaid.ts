@@ -46,7 +46,6 @@ const cacheLimit = 50;
 const cache = new Map<string, MermaidDiagram>();
 
 let mermaidModule: Promise<Mermaid> | undefined;
-let initializedTheme: MermaidTheme | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 let renderCount = 0;
 
@@ -61,18 +60,6 @@ const loadMermaid = () =>
     },
   ));
 
-export const getSvgSize = (svg: string): { height: number; width: number } | undefined => {
-  const viewBox = /<svg\b[^>]*?\sviewBox\s*=\s*["']([^"']+)["']/i.exec(svg)?.[1];
-  const [, , width, height] =
-    viewBox
-      ?.trim()
-      .split(/[\s,]+/)
-      .map(Number) ?? [];
-  return width && height && Number.isFinite(width) && Number.isFinite(height)
-    ? { height: Math.ceil(height), width: Math.ceil(width) }
-    : undefined;
-};
-
 export const toSvgDataUrl = (svg: string) =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
@@ -86,7 +73,7 @@ export const getCachedMermaidDiagram = (code: string, theme: MermaidTheme) => {
   return diagram ?? null;
 };
 
-// Renders run one at a time: Mermaid's config is global and each render mounts a temporary node.
+// Serialize expensive renders and share the result across queued requests for the same diagram.
 export const renderMermaidDiagram = (code: string, theme: MermaidTheme) => {
   const cached = getCachedMermaidDiagram(code, theme);
   if (cached) {
@@ -100,35 +87,28 @@ export const renderMermaidDiagram = (code: string, theme: MermaidTheme) => {
       return queued;
     }
 
-    const mermaid = await loadMermaid();
-    if (initializedTheme !== theme) {
-      mermaid.initialize({
-        htmlLabels: false,
-        layout: 'dagre',
-        secure: [...(mermaid.mermaidAPI.defaultConfig.secure ?? []), 'htmlLabels'],
-        securityLevel: 'strict',
-        startOnLoad: false,
-        suppressErrorRendering: true,
-        theme,
-      });
-      initializedTheme = theme;
-    }
-
-    // Inspect the parsed nodes, rather than matching source text: image metadata is YAML.
-    // Mermaid waits for image downloads even in strict mode, before returning its SVG.
-    // Reject image nodes before rendering so an untrusted URL can't stall the shared queue.
-    if (code.length > (mermaid.mermaidAPI.defaultConfig.maxTextSize ?? 50_000)) {
+    if (code.length > 50_000) {
       throw new Error('Mermaid diagram is too large');
     }
-    mermaid.mermaidAPI.reset();
-    const parsed = await mermaid.mermaidAPI.getDiagramFromText(code);
-    const db = parsed.db as { getVertices?: () => Map<string, { img?: string }> };
-    if (db.getVertices && [...db.getVertices().values()].some((node) => node.img)) {
+    const mermaid = await loadMermaid();
+    const { height, svg, width } = await mermaid.render(`codiff-mermaid-${++renderCount}`, code, {
+      config: {
+        deterministic: true,
+        imageLabels: false,
+        layout: 'dagre',
+        securityLevel: 'strict',
+        theme,
+      },
+    });
+    // Mermaid renders without a DOM. Reject image references before giving the SVG to the browser.
+    if (/<image\b/i.test(svg)) {
       throw new Error('Images are not supported in Mermaid diagrams');
     }
-
-    const { svg } = await mermaid.render(`codiff-mermaid-${++renderCount}`, code);
-    const diagram: MermaidDiagram = { ...getSvgSize(svg), src: toSvgDataUrl(svg) };
+    const diagram: MermaidDiagram = {
+      height: Math.ceil(height),
+      src: toSvgDataUrl(svg),
+      width: Math.ceil(width),
+    };
     cache.set(key, diagram);
     if (cache.size > cacheLimit) {
       cache.delete(cache.keys().next().value!);
