@@ -9,6 +9,9 @@ import { hashUploadIntentSecret } from '../service/upload-intent.ts';
 const origin = 'https://test.codiff.local';
 
 const workerDir = fileURLToPath(new URL('../web/dist/ssr/', import.meta.url));
+const manifest = JSON.parse(
+  readFileSync(join(workerDir, '../client/.vite/manifest.json'), 'utf8'),
+) as Record<string, { file: string }>;
 const migrationDir = fileURLToPath(new URL('../web/db/migrations/', import.meta.url));
 const config = JSON.parse(readFileSync(join(workerDir, 'wrangler.json'), 'utf8')) as {
   compatibility_date: string;
@@ -57,7 +60,12 @@ const server = new Miniflare(
     r2Buckets: Object.fromEntries(
       config.r2_buckets.map(({ binding, bucket_name }) => [binding, bucket_name]),
     ),
-    serviceBindings: { ASSETS: () => new Response('Not Found', { status: 404 }) },
+    serviceBindings: {
+      ASSETS: (request) =>
+        new URL(request.url).pathname === '/.vite/manifest.json'
+          ? Response.json(manifest)
+          : new Response('Not Found', { status: 404 }),
+    },
   }),
 );
 let env: { DB: D1Database; WALKTHROUGH_BUCKET: R2Bucket };
@@ -103,15 +111,30 @@ afterAll(async () => {
   await server.dispose();
 });
 
-test.each(['/', '/stats', '/w/shared-walkthrough', '/connect/share-code'])(
-  'serves the client-rendered page and shared head at %s',
-  async (path) => {
+const pages = [
+  ['/', 'pages/index.tsx'],
+  ['/stats', 'pages/stats.tsx'],
+  ['/w/shared-walkthrough', 'pages/w/[slug].tsx'],
+  ['/connect/share-code', 'pages/connect/[code].tsx'],
+];
+
+test.each(pages)(
+  'serves the shared head and preloads only the active page at %s',
+  async (path, page) => {
     const response = await SELF.fetch(`${origin}${path}`);
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain('<title>Codiff</title>');
     expect(html).toContain('lang="en"');
     expect(html).toContain('/apple-touch-icon.png');
+    const preloads = Array.from(
+      html.matchAll(/rel="modulepreload" href="\/([^"]+)"/g),
+      ([, file]) => file,
+    );
+    expect(preloads).toContain(manifest['pages/layout.tsx'].file);
+    for (const [, route] of pages) {
+      expect(preloads.includes(manifest[route].file)).toBe(route === page);
+    }
   },
 );
 
