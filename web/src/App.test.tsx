@@ -24,11 +24,6 @@ vi.mock('./sharing/ConnectPage.tsx', () => ({
     throw suspendedPage;
   },
 }));
-vi.mock('./sharing/PlanPage.tsx', () => ({
-  default: () => {
-    throw suspendedPage;
-  },
-}));
 vi.mock('./sharing/StatsPage.tsx', () => ({
   default: () => <main className="codiff-web-stats">Stats</main>,
 }));
@@ -39,7 +34,6 @@ vi.mock('./sharing/WalkthroughPage.tsx', () => ({
 }));
 
 import ConnectRoute from '../pages/connect/[code].tsx';
-import PlanRoute from '../pages/p/[slug].tsx';
 import StatsRoute from '../pages/stats.tsx';
 import WalkthroughRoute from '../pages/w/[slug].tsx';
 import App from './App.tsx';
@@ -76,7 +70,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-test.each([PlanRoute, WalkthroughRoute, ConnectRoute])(
+test.each([WalkthroughRoute, ConnectRoute])(
   'uses the shared Thinking state while loading %s',
   async (Page) => {
     auth.useSession.mockReturnValue({ data: null, isPending: false });
@@ -112,7 +106,6 @@ test('shows the aligned public guide and starts GitHub sign-in from the header',
   await act(async () => root.render(<App />));
 
   expect(container.textContent).toContain('Review code in the desktop app or your terminal.');
-  expect(container.textContent).toContain('$codiff plan');
   expect(container.textContent).toContain('$codiff share');
   expect(container.textContent).toContain('$codiff share pr 131');
   expect(container.textContent).toContain('codiff --share pr 232');

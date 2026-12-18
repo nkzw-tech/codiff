@@ -36,56 +36,6 @@ const initRepository = async (path: string) => {
   await git(path, ['commit', '--allow-empty', '-m', 'initial']);
 };
 
-test(
-  'plan window identities do not invoke Git outside repositories',
-  { concurrent: false },
-  async () => {
-    await using directory = await createTemporaryDirectory('codiff-plan-window-identity-');
-    const fakeBin = join(directory.path, 'bin');
-    const gitMarker = join(directory.path, 'git-invoked');
-    const planFile = join(directory.path, 'plan.md');
-    await using _environment = createTemporaryEnvironment({
-      PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
-    });
-
-    await mkdir(fakeBin);
-    await writeFile(join(fakeBin, 'git'), `#!/bin/sh\nprintf invoked > "${gitMarker}"\nexit 99\n`);
-    await chmod(join(fakeBin, 'git'), 0o755);
-    await writeFile(planFile, '# Plan\n');
-    const realDirectory = await realpath(directory.path);
-    const realPlanFile = await realpath(planFile);
-
-    expect(
-      await getWindowIdentity(directory.path, {
-        planFile,
-        planResultFile: join(directory.path, 'result.json'),
-      }),
-    ).toMatchObject({
-      repositoryRoot: realDirectory,
-      sourceKey: `plan:${realPlanFile}`,
-    });
-    expect(await readFile(gitMarker, 'utf8').catch(() => null)).toBeNull();
-  },
-);
-
-test('desktop plan shares use the invoking repository identity for an external plan file', async () => {
-  const { readGitIdentity } = require('../git-state.cjs') as typeof import('../git-state.cjs');
-  const { resolvePlanShareTarget } =
-    require('../walkthrough-sharing.cjs') as typeof import('../walkthrough-sharing.cjs');
-  await using repo = await createTemporaryDirectory('codiff-plan-repo-');
-  await using docs = await createTemporaryDirectory('codiff-plan-files-');
-  await initRepository(repo.path);
-  await git(repo.path, ['config', 'user.email', 'reviewer@cloudflare.com']);
-  const planFile = join(docs.path, 'plan.md');
-  await writeFile(planFile, '# Plan');
-  const identity = (await getWindowIdentity(repo.path, { planFile }))!;
-  expect(identity.planDirectory).toBe(await realpath(docs.path));
-  expect(resolvePlanShareTarget(await readGitIdentity(identity.repositoryRoot))).toMatchObject({
-    internal: true,
-    serviceUrl: 'https://codiff.cloudflare.dev',
-  });
-});
-
 test('a range handoff matches the loaded review and distinguishes two-dot and three-dot ranges', async () => {
   await using repo = await createTemporaryDirectory('codiff-range-window-');
   await initRepository(repo.path);

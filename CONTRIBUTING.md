@@ -76,7 +76,7 @@ The public service is a Cloudflare Worker backed by D1, R2, and a Durable
 Object. Wrangler provides local versions of these bindings, so ordinary web
 development does not require a Cloudflare account.
 
-Public plan and walkthrough shares are unlisted. Creating a share requires a
+Public walkthrough shares are unlisted. Creating a share requires a
 GitHub-authenticated account, while reading a share only requires its
 unguessable URL.
 
@@ -148,13 +148,6 @@ CODIFF_SHARE_SERVER_URL=http://localhost:6002 \
 
 The command opens the GitHub sign-in and claim page, uploads the walkthrough
 after authentication, and prints the local share URL.
-
-To test a plan:
-
-```bash
-CODIFF_SHARE_SERVER_URL=http://localhost:6002 \
-  node ./bin/codiff.js --plan ./plan.md --share --public
-```
 
 Use `--public` for this workflow even if your Git email would normally route to
 another Codiff service.

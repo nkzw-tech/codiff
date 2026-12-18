@@ -37,7 +37,6 @@ for (const [name, fileCount, lineCount] of [
   ['large', 100, 200],
   ['empty', 0, 0],
   ['markdown', 0, 0],
-  ['plan', 0, 0],
   ['error', 0, 0],
 ]) {
   if (values.case && values.case !== name) {
@@ -64,7 +63,7 @@ for (const [name, fileCount, lineCount] of [
     await writeFile(path, (await readFile(path, 'utf8')).replaceAll(' = ', ' = 1 + '));
   }
   const markdownPath = join(repository, 'review.md');
-  if (name === 'markdown' || name === 'plan') {
+  if (name === 'markdown') {
     await writeFile(
       markdownPath,
       '# Startup review\n\nA complete first view.\n\n## Changes\n\n- Prepare the renderer.\n- Show the window.\n',
@@ -93,7 +92,6 @@ for (const [name, fileCount, lineCount] of [
       CODIFF_BENCHMARK_ORIGIN: String(Date.now()),
       CODIFF_BENCHMARK_OUTPUT: output,
       CODIFF_CONFIG_DIR: join(home, '.codiff'),
-      CODIFF_PLAN_FILE: name === 'plan' ? markdownPath : '',
       CODIFF_REPOSITORY_PATH: name === 'error' ? home : repository,
       ELECTRON_RENDERER_URL: '',
     };

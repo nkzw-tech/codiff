@@ -24,7 +24,6 @@ import {
   resolvePullRequestTargetUrl,
   resolvePullRequestUrl,
 } from '../../bin/arguments.js';
-import type { PlanReview } from '../types.ts';
 import { createFakeCommandLogger, createFakeOpenLogger } from './helpers/cli.ts';
 import { removeGitTestDirectory } from './helpers/git.ts';
 import { getGitTestEnvironment } from './helpers/git.ts';
@@ -230,37 +229,6 @@ test('parseArguments keeps existing hash-like paths as repository paths', async 
   });
 });
 
-test(
-  'parseArguments does not inspect Git refs for plan working directories',
-  { concurrent: false },
-  async () => {
-    await using directory = await createTemporaryDirectory('codiff-plan-arguments-');
-    const fakeBin = join(directory.path, 'bin');
-    const gitMarker = join(directory.path, 'git-invoked');
-    const planFile = join(directory.path, 'plan.md');
-    const workspace = join(directory.path, 'workspace');
-
-    await mkdir(fakeBin);
-    await mkdir(workspace);
-    await writeFile(planFile, '# Plan\n');
-    await writeFile(join(fakeBin, 'git'), `#!/bin/sh\nprintf invoked > "${gitMarker}"\nexit 99\n`);
-    await chmod(join(fakeBin, 'git'), 0o755);
-    using _environment = createTemporaryEnvironment({
-      PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
-    });
-    const realWorkspace = await realpath(workspace);
-
-    await withCwd(directory.path, () => {
-      expect(parseArguments(['--plan', planFile, 'workspace'])).toMatchObject({
-        commitRef: null,
-        planFilePath: planFile,
-        requestedPath: realWorkspace,
-      });
-    });
-    expect(await readFile(gitMarker, 'utf8').catch(() => null)).toBeNull();
-  },
-);
-
 test('parseArguments treats GitHub pull request URLs as review sources', () => {
   const pullRequestUrl = 'https://github.com/nkzw-tech/codiff/pull/3';
 
@@ -337,14 +305,6 @@ test('parseArguments recognizes a pre-authored walkthrough file', () => {
   expect(parseArguments(['-w', '--walkthrough-file', '.codiff/walkthrough.json'])).toMatchObject({
     walkthrough: true,
     walkthroughFilePath: resolve('.codiff/walkthrough.json'),
-  });
-});
-
-test('parseArguments recognizes a blocking Markdown plan', () => {
-  expect(parseArguments(['--plan', 'plan.md'])).toMatchObject({
-    planFilePath: resolve('plan.md'),
-    requestedPath: resolve(process.cwd()),
-    walkthrough: false,
   });
 });
 
@@ -926,7 +886,7 @@ for (const executableName of ['codiff.exe', 'codiff']) {
   });
 }
 
-test('Antigravity skill opens a packaged walkthrough and waits for the packaged plan result', async () => {
+test('Antigravity skill opens a packaged walkthrough', async () => {
   const executableName = process.platform === 'win32' ? 'codiff.exe' : 'codiff';
   await using install = await createPackagedInstall(executableName, '');
   const executable = join(install.directory, executableName);
@@ -944,11 +904,7 @@ test('Antigravity skill opens a packaged walkthrough and waits for the packaged 
     const fs = require('node:fs');
     if (process.env.CODIFF_AGENT_BACKEND === 'agy') {
       if (process.argv.length !== 1) process.exit(1);
-      if (process.env.CODIFF_PLAN_RESULT_FILE) {
-        fs.writeFileSync(process.env.CODIFF_PLAN_RESULT_FILE, '{"status":"done"}');
-      } else {
         fs.writeFileSync(process.env.CODIFF_WALKTHROUGH_RESULT_FILE, 'ready');
-      }
       process.exit(0);
     }
   `,
@@ -964,25 +920,17 @@ test('Antigravity skill opens a packaged walkthrough and waits for the packaged 
   await mkdir(join(root, 'dist'));
   await writeFile(join(root, 'dist/index.html'), '');
   const launcher = join(root, 'agy/skills/codiff/scripts/open-codiff.mjs');
-  for (const [flag, name] of [
-    ['--file', 'walkthrough.json'],
-    ['--plan', 'plan.md'],
-  ]) {
-    const file = join(install.directory, name);
-    await writeFile(file, '');
-    const result = await execFileAsync(process.execPath, [launcher, flag, file], {
-      cwd: install.directory,
-      env: {
-        ...install.env,
-        CODIFF_AGENT_BACKEND: undefined,
-        CODIFF_COMMAND: undefined,
-        NODE_OPTIONS: `--require "${entry}"`,
-      },
-    });
-    if (flag === '--plan') {
-      expect(result.stdout).toContain('CODIFF_PLAN_RESULT {"status":"done"}');
-    }
-  }
+  const file = join(install.directory, 'walkthrough.json');
+  await writeFile(file, '');
+  await execFileAsync(process.execPath, [launcher, '--file', file], {
+    cwd: install.directory,
+    env: {
+      ...install.env,
+      CODIFF_AGENT_BACKEND: undefined,
+      CODIFF_COMMAND: undefined,
+      NODE_OPTIONS: `--require "${entry}"`,
+    },
+  });
 });
 
 test('Antigravity resolves walkthrough paths from the invoking skill directory', async () => {
@@ -1023,33 +971,12 @@ test('Antigravity resolves walkthrough paths from the invoking skill directory',
   }
 });
 
-test('Antigravity plan sharing from the skill directory requires the invoking repository', async () => {
-  await using logger = await createFakeCommandLogger('codiff-agy-plan-share-', 'share');
-  const planPath = join(logger.directory, 'plan.md');
-  await writeFile(planPath, '# Plan');
-  const args = ['scripts/open-codiff.mjs', '--plan', planPath, '--share'];
-  const options = {
-    cwd: resolve('agy/skills/codiff'),
-    env: { ...logger.env, CODIFF_SHARE_COMMAND: logger.commandPath },
-  };
-
-  await expect(execFileAsync(process.execPath, args, options)).rejects.toMatchObject({
-    code: 1,
-    stderr: expect.stringContaining('pass the repository directory'),
-  });
-  await expect(logger.readArgs()).rejects.toMatchObject({ code: 'ENOENT' });
-  await execFileAsync(process.execPath, [...args, refRepositoryPath], options);
-  expect(await logger.readArgs()).toContain(refRepositoryPath);
-});
-
 test.skipIf(process.platform === 'win32')(
   'Antigravity reports interrupted desktop and share handoffs',
   async () => {
     await using logger = await createFakeCommandLogger('codiff-agy-interrupted-', 'interrupt');
     await writeFile(logger.commandPath, '#!/bin/sh\nkill -TERM $$\n');
-    const plan = join(logger.directory, 'plan.md');
     const walkthrough = join(logger.directory, 'walkthrough.json');
-    await writeFile(plan, '# Plan');
     await writeFile(walkthrough, '{}');
     const launcher = resolve('agy/skills/codiff/scripts/open-codiff.mjs');
     const options = {
@@ -1061,8 +988,6 @@ test.skipIf(process.platform === 'win32')(
       },
     };
     for (const args of [
-      ['--plan', plan],
-      ['--plan', plan, '--share'],
       ['--file', walkthrough],
       ['--file', walkthrough, '--share'],
     ]) {
@@ -1100,50 +1025,6 @@ test('packaged terminal helper launches with a cached update notice', async () =
     'ELECTRON_NO_ATTACH_CONSOLE=',
     install.directory,
   ]);
-});
-
-test('packaged terminal helper checks the plan app PID with tasklist in Git Bash', async () => {
-  // The app reports a Windows PID that the MSYS `kill` cannot see.
-  const windowsPid = '999999';
-  await using install = await createPackagedInstall(
-    'codiff.exe',
-    `#!/bin/sh
-result_file=""
-previous=""
-for arg in "$@"; do
-  if [ "$previous" = "--plan-result-file" ]; then
-    result_file="$arg"
-  fi
-  previous="$arg"
-done
-printf '{"pid":${windowsPid},"status":"open"}\n' > "$result_file"
-sleep 0.2
-printf '{"documentChanged":true,"status":"closed"}\n' > "$result_file"
-`,
-  );
-  const fakeBin = join(install.directory, 'fake-bin');
-  const repositoryPath = join(install.directory, 'repo');
-  const planFile = join(install.directory, 'plan.md');
-  const resultFile = join(install.directory, 'result.json');
-
-  await mkdir(fakeBin);
-  await mkdir(repositoryPath);
-  await writeFile(planFile, '# Plan\n');
-  await writeFile(join(fakeBin, 'uname'), '#!/bin/sh\nprintf "MINGW64_NT-10.0-26200\n"\n');
-  await writeFile(
-    join(fakeBin, 'tasklist'),
-    `#!/bin/sh\ncase "$*" in *"PID eq ${windowsPid}"*) printf "codiff.exe ${windowsPid} Console 1 100 K\n" ;; esac\n`,
-  );
-  await chmod(join(fakeBin, 'uname'), 0o755);
-  await chmod(join(fakeBin, 'tasklist'), 0o755);
-
-  const { stdout } = await execFileAsync(
-    install.helperPath,
-    ['--plan-file', planFile, '--plan-result-file', resultFile, repositoryPath],
-    { env: { ...install.env, PATH: `${fakeBin}:${process.env.PATH}` } },
-  );
-
-  expect(stdout).toBe('CODIFF_PLAN_RESULT {"documentChanged":true,"status":"closed"}\n');
 });
 
 test('packaged terminal helper forwards pre-authored walkthrough files', async () => {
@@ -1212,89 +1093,6 @@ test('packaged terminal helper fails when the app cannot apply the walkthrough f
   ).rejects.toMatchObject({ code: 1, stderr: 'Unresolved hunk ids: README.md:.1.\n' });
 });
 
-test('packaged terminal helper forwards a plan handoff and result file', async () => {
-  await using logger = await createFakeOpenLogger();
-  const repositoryPath = join(logger.directory, 'repo');
-  const planFile = join(logger.directory, 'plan.md');
-  const resultFile = join(logger.directory, 'result.json');
-
-  await mkdir(repositoryPath);
-  await writeFile(planFile, '# Plan\n');
-  await writeFile(resultFile, '{"status":"done"}\n');
-
-  const { stdout } = await execFileAsync(
-    resolve('bin/codiff-app'),
-    ['--plan-file', planFile, '--plan-result-file', resultFile, repositoryPath],
-    {
-      env: logger.env,
-    },
-  );
-
-  expect(await logger.readArgs()).toEqual([
-    '-n',
-    resolve('bin/../../../..'),
-    '--args',
-    '--plan-file',
-    planFile,
-    '--plan-result-file',
-    resultFile,
-    repositoryPath,
-  ]);
-  expect(stdout).toBe('CODIFF_PLAN_RESULT {"status":"done"}\n');
-});
-
-test('packaged terminal helper waits for an open plan to finish', async () => {
-  await using logger = await createFakeOpenLogger();
-  const repositoryPath = join(logger.directory, 'repo');
-  const planFile = join(logger.directory, 'plan.md');
-  const resultFile = join(logger.directory, 'result.json');
-  const openPath = join(logger.directory, 'bin', 'open');
-
-  await mkdir(repositoryPath);
-  await writeFile(planFile, '# Plan\n');
-  await writeFile(
-    openPath,
-    `#!/bin/sh
-result_file=""
-previous=""
-for arg in "$@"; do
-  printf "%s\\n" "$arg" >> "$OPEN_ARGS_FILE"
-  if [ "$previous" = "--plan-result-file" ]; then
-  result_file="$arg"
-  fi
-  previous="$arg"
-done
-(
-  sleep 0.05
-  printf '{"documentChanged":true,"status":"closed"}\\n' > "$result_file"
-) &
-app_pid=$!
-printf '{"pid":%s,"status":"open"}\\n' "$app_pid" > "$result_file"
-`,
-  );
-  await chmod(openPath, 0o755);
-
-  const { stdout } = await execFileAsync(
-    resolve('bin/codiff-app'),
-    ['--plan-file', planFile, '--plan-result-file', resultFile, repositoryPath],
-    {
-      env: logger.env,
-    },
-  );
-
-  expect(await logger.readArgs()).toEqual([
-    '-n',
-    resolve('bin/../../../..'),
-    '--args',
-    '--plan-file',
-    planFile,
-    '--plan-result-file',
-    resultFile,
-    repositoryPath,
-  ]);
-  expect(stdout).toBe('CODIFF_PLAN_RESULT {"documentChanged":true,"status":"closed"}\n');
-});
-
 test('Codex skill launcher uses the session cwd as the repository target', async () => {
   await using logger = await createFakeCommandLogger('codiff-skill-launcher-', 'codiff');
   const home = join(logger.directory, 'home');
@@ -1342,137 +1140,6 @@ test('Codex skill launcher uses the session cwd as the repository target', async
     sessionId,
     'HEAD',
     repositoryPath,
-  ]);
-});
-
-test('Codex skill launcher opens a blocking plan handoff', async () => {
-  await using logger = await createFakeCommandLogger('codiff-plan-launcher-', 'codiff');
-  const repositoryPath = join(logger.directory, 'repo');
-  const planFile = join(logger.directory, 'plan.md');
-
-  await mkdir(repositoryPath, { recursive: true });
-  await writeFile(planFile, '# Plan\n');
-
-  await execFileAsync(
-    process.execPath,
-    [resolve('codex/skills/codiff/scripts/open-codiff.mjs'), '--plan', planFile],
-    {
-      cwd: resolve('codex/skills/codiff'),
-      env: {
-        ...logger.env,
-        CODEX_SESSION_CWD: repositoryPath,
-        CODEX_THREAD_ID: '',
-        CODIFF_COMMAND: logger.commandPath,
-      },
-    },
-  );
-
-  expect(await logger.readArgs()).toEqual(['--plan', planFile, '--agent', 'codex']);
-});
-
-test('Codex skill launcher resolves handled plan comments', async () => {
-  await using directory = await createTemporaryDirectory('codiff-plan-comments-');
-  const reviewPath = join(directory.path, 'review.json');
-  const author = {
-    email: 'reviewer@example.com',
-    id: 'reviewer@example.com',
-    name: 'Reviewer',
-  };
-  const review = {
-    document: {
-      id: 'plan:/tmp/plan.md',
-      path: '/tmp/plan.md',
-      version: 'plan-version',
-    },
-    threads: ['thread-1', 'thread-2'].map((id) => ({
-      anchor: {
-        block: {
-          fingerprint: `${id}-fingerprint`,
-          path: [0],
-          text: 'Execute the plan',
-          type: 'heading',
-        },
-        kind: 'block' as const,
-        version: 1 as const,
-      },
-      createdAt: '2026-06-24T00:00:00.000Z',
-      createdBy: author,
-      id,
-      messages: [
-        {
-          author,
-          body: `Handle ${id}.`,
-          createdAt: '2026-06-24T00:00:00.000Z',
-          id: `${id}-message`,
-          updatedAt: '2026-06-24T00:00:00.000Z',
-        },
-      ],
-      status: 'open' as const,
-      updatedAt: '2026-06-24T00:00:00.000Z',
-    })),
-    version: 1 as const,
-  } satisfies PlanReview;
-
-  await writeFile(reviewPath, `${JSON.stringify(review)}\n`);
-  const { stdout } = await execFileAsync(
-    process.execPath,
-    [
-      resolve('codex/skills/codiff/scripts/open-codiff.mjs'),
-      '--resolve-plan-comments',
-      reviewPath,
-      'thread-1',
-      'missing-thread',
-    ],
-    { cwd: resolve('codex/skills/codiff') },
-  );
-
-  expect(stdout).toBe(
-    'CODIFF_PLAN_COMMENTS_RESOLVED {"missingIds":["missing-thread"],"resolvedIds":["thread-1"]}\n',
-  );
-  const savedReview = JSON.parse(await readFile(reviewPath, 'utf8')) as PlanReview;
-  expect(savedReview.threads).toEqual([
-    expect.objectContaining({
-      id: 'thread-1',
-      resolution: expect.objectContaining({
-        reason: 'agent-handled',
-        resolvedAt: expect.any(String),
-      }),
-      status: 'resolved',
-    }),
-    review.threads[1],
-  ]);
-});
-
-test('Codex skill launcher delegates plan shares without opening Electron', async () => {
-  await using logger = await createFakeCommandLogger('codiff-plan-share-launcher-', 'share-codiff');
-  const repositoryPath = join(logger.directory, 'repo');
-  const planFile = join(logger.directory, 'plan.md');
-  const sessionId = '019e5e57-e7d6-7392-9ad1-ad959319d2fb';
-
-  await mkdir(repositoryPath, { recursive: true });
-  await writeFile(planFile, '# Plan\n');
-
-  await execFileAsync(
-    process.execPath,
-    [resolve('codex/skills/codiff/scripts/open-codiff.mjs'), '--plan', planFile, '--share'],
-    {
-      cwd: resolve('codex/skills/codiff'),
-      env: {
-        ...logger.env,
-        CODEX_SESSION_CWD: repositoryPath,
-        CODEX_THREAD_ID: sessionId,
-        CODIFF_SHARE_COMMAND: logger.commandPath,
-      },
-    },
-  );
-
-  expect(await logger.readArgs()).toEqual([
-    '--plan',
-    planFile,
-    '--agent',
-    'codex',
-    '--codex-session',
-    sessionId,
   ]);
 });
 
@@ -2000,7 +1667,6 @@ test('formatHelpText includes version and all flags', () => {
   expect(text).toContain('--commit');
   expect(text).toContain('--codex-session');
   expect(text).toContain('--opencode-session');
-  expect(text).toContain('--plan');
   expect(text).toContain('--share');
   expect(text).toContain('--walkthrough');
   expect(text).toContain('--walkthrough-context');

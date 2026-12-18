@@ -82,12 +82,12 @@ const {
 
 const execFileAsync = promisify(execFile);
 const largeTestFileSize = 8 * 1024 * 1024;
-const planVersion = '1234567890abcdef'.padEnd(64, '0');
-const planSignature = ['docs/plan.md', 'file', '33188', '5', '1000'].join('\0');
+const notesVersion = '1234567890abcdef'.padEnd(64, '0');
+const notesSignature = ['docs/notes.md', 'file', '33188', '5', '1000'].join('\0');
 const baseline: Snapshot = {
   head: 'head',
   pathSignatures: {
-    'docs/plan.md': 'old-plan',
+    'docs/notes.md': 'old-notes',
     'src/app.ts': 'old-app',
   },
   root: '/repo',
@@ -104,8 +104,8 @@ const git = async (repository: string, args: ReadonlyArray<string>) => {
 };
 
 test('normalizes repository watcher paths', () => {
-  expect(normalizeRepositoryWatcherPath('docs\\plan.md', '\\')).toBe('docs/plan.md');
-  expect(normalizeRepositoryWatcherPath('docs\\plan.md', '/')).toBe('docs\\plan.md');
+  expect(normalizeRepositoryWatcherPath('docs\\notes.md', '\\')).toBe('docs/notes.md');
+  expect(normalizeRepositoryWatcherPath('docs\\notes.md', '/')).toBe('docs\\notes.md');
 });
 
 test('parses porcelain-v2 branch information and dirty paths', () => {
@@ -135,13 +135,13 @@ test('ignores only expected app-written paths', () => {
         ...baseline,
         pathSignatures: {
           ...baseline.pathSignatures,
-          'docs/plan.md': planSignature,
+          'docs/notes.md': notesSignature,
         },
         pathVersions: {
-          'docs/plan.md': planVersion.slice(0, 16),
+          'docs/notes.md': notesVersion.slice(0, 16),
         },
       },
-      new Map([['docs/plan.md', planVersion]]),
+      new Map([['docs/notes.md', notesVersion]]),
     ),
   ).toBe(true);
 
@@ -151,14 +151,14 @@ test('ignores only expected app-written paths', () => {
       {
         ...baseline,
         pathSignatures: {
-          'docs/plan.md': planSignature,
+          'docs/notes.md': notesSignature,
           'src/app.ts': 'new-app',
         },
         pathVersions: {
-          'docs/plan.md': planVersion.slice(0, 16),
+          'docs/notes.md': notesVersion.slice(0, 16),
         },
       },
-      new Map([['docs/plan.md', planVersion]]),
+      new Map([['docs/notes.md', notesVersion]]),
     ),
   ).toBe(false);
 });
@@ -171,13 +171,13 @@ test('does not ignore a different write to the expected path', () => {
         ...baseline,
         pathSignatures: {
           ...baseline.pathSignatures,
-          'docs/plan.md': planSignature,
+          'docs/notes.md': notesSignature,
         },
         pathVersions: {
-          'docs/plan.md': 'external-change',
+          'docs/notes.md': 'external-change',
         },
       },
-      new Map([['docs/plan.md', planVersion]]),
+      new Map([['docs/notes.md', notesVersion]]),
     ),
   ).toBe(false);
 });
@@ -191,13 +191,13 @@ test('never ignores repository HEAD changes', () => {
         head: 'new-head',
         pathSignatures: {
           ...baseline.pathSignatures,
-          'docs/plan.md': planSignature,
+          'docs/notes.md': notesSignature,
         },
         pathVersions: {
-          'docs/plan.md': planVersion.slice(0, 16),
+          'docs/notes.md': notesVersion.slice(0, 16),
         },
       },
-      new Map([['docs/plan.md', planVersion]]),
+      new Map([['docs/notes.md', notesVersion]]),
     ),
   ).toBe(false);
 });
@@ -321,8 +321,8 @@ test('uses exact hashes while suppressing Codiff-authored writes only for their 
       knownDirtyPathReads.push([...knownDirtyPaths]);
       return {
         ...current,
-        pathVersions: paths.includes('docs/plan.md')
-          ? { 'docs/plan.md': planVersion.slice(0, 16) }
+        pathVersions: paths.includes('docs/notes.md')
+          ? { 'docs/notes.md': notesVersion.slice(0, 16) }
           : {},
       };
     },
@@ -340,19 +340,19 @@ test('uses exact hashes while suppressing Codiff-authored writes only for their 
     root: '/repo',
   });
 
-  const token = coordinator.beginWrite(1, 'docs/plan.md');
+  const token = coordinator.beginWrite(1, 'docs/notes.md');
   current = {
     ...baseline,
     pathSignatures: {
       ...baseline.pathSignatures,
-      'docs/plan.md': planSignature,
+      'docs/notes.md': notesSignature,
     },
   };
-  coordinator.finishWrite(token, planVersion);
+  coordinator.finishWrite(token, notesVersion);
   await coordinator.checkNow(1);
 
-  expect(exactPathReads.at(-1)).toEqual(['docs/plan.md']);
-  expect(knownDirtyPathReads.at(-1)).toEqual(['docs/plan.md', 'src/app.ts']);
+  expect(exactPathReads.at(-1)).toEqual(['docs/notes.md']);
+  expect(knownDirtyPathReads.at(-1)).toEqual(['docs/notes.md', 'src/app.ts']);
   expect(notifications).toEqual([2]);
 
   current = {

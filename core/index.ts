@@ -1,10 +1,4 @@
 export { defaultReviewPreferences } from './defaults.ts';
-export {
-  parsePlanShareManifest,
-  parsePlanShareUpload,
-  type PlanShareManifestV1,
-  type ShareUploader,
-} from './share.ts';
 export type {
   ChangedFile,
   CodiffFeatureFlags,
@@ -17,7 +11,6 @@ export type {
   GitIdentity,
   HistoryEntry,
   NarrativeWalkthrough,
-  PlanCommentThread,
   PullRequestCodeQualityFinding,
   PullRequestGeneralComment,
   PullRequestGeneralCommentThread,
@@ -31,9 +24,7 @@ export type {
   ReviewPreferences,
   RepositoryState,
   ReviewSource,
-  SharePlanResult,
   ShareWalkthroughResult,
-  SharedPlanSnapshot,
   SharedWalkthroughSnapshot,
   WalkthroughShareManifestV1,
   WalkthroughHunk,

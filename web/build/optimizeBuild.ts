@@ -32,7 +32,7 @@ export const optimizeBuild = async (root: string, assetsDir: string) => {
   await writeFile(workerConfigPath, `${JSON.stringify(worker)}\n`);
 
   // Preload the shared layout alongside the entry. Pages have their own chunks; preloading
-  // all of them would download the plan and walkthrough viewers even on the home page.
+  // all of them would download the walkthrough viewer even on the home page.
   const manifest: Record<string, ManifestEntry> = JSON.parse(await readFile(manifestPath, 'utf8'));
   const entryId = 'virtual:void-pages-client';
   const entry = manifest[entryId];

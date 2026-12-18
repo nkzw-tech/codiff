@@ -7,7 +7,6 @@ import { usePageTitle } from './utils.ts';
 const ShareStatsDayView = view<ShareStatsDay>()({
   date: true,
   id: true,
-  plans: true,
   walkthroughs: true,
 });
 
@@ -15,7 +14,6 @@ const ShareStatsView = view<ShareStats>()({
   days: ShareStatsDayView,
   id: true,
   maxDailyShares: true,
-  totalPlans: true,
   totalWalkthroughs: true,
 });
 
@@ -57,38 +55,20 @@ const StatsChartDay = ({
   const day = useView(ShareStatsDayView, dayRef);
   const previous = useView(ShareStatsDayView, previousRef);
   const x = chartX(index, length);
-  const plansY = chartY(day.plans, maximum);
   const walkthroughsY = chartY(day.walkthroughs, maximum);
   const previousX = chartX(index - 1, length);
 
   return (
     <g>
       {previous ? (
-        <>
-          <line
-            className="codiff-web-stats-line codiff-web-stats-line-plans"
-            x1={previousX}
-            x2={x}
-            y1={chartY(previous.plans, maximum)}
-            y2={plansY}
-          />
-          <line
-            className="codiff-web-stats-line codiff-web-stats-line-walkthroughs"
-            x1={previousX}
-            x2={x}
-            y1={chartY(previous.walkthroughs, maximum)}
-            y2={walkthroughsY}
-          />
-        </>
+        <line
+          className="codiff-web-stats-line codiff-web-stats-line-walkthroughs"
+          x1={previousX}
+          x2={x}
+          y1={chartY(previous.walkthroughs, maximum)}
+          y2={walkthroughsY}
+        />
       ) : null}
-      <circle
-        className="codiff-web-stats-point codiff-web-stats-point-plans"
-        cx={x}
-        cy={plansY}
-        r="4"
-      >
-        <title>{`${formatDate(day.date)}: ${day.plans} plans`}</title>
-      </circle>
       <circle
         className="codiff-web-stats-point codiff-web-stats-point-walkthroughs"
         cx={x}
@@ -115,13 +95,12 @@ const StatsChart = ({
     <header>
       <h2>Activity over the last 7 days</h2>
       <div aria-label="Chart legend" className="codiff-web-stats-legend">
-        <span data-series="plans">Plans</span>
         <span data-series="walkthroughs">Walkthrough Shares</span>
       </div>
     </header>
     <div className="codiff-web-stats-chart-scroll">
       <svg
-        aria-label="Daily plans and walkthrough shares over the last seven days"
+        aria-label="Daily walkthrough shares over the last seven days"
         className="codiff-web-stats-chart"
         role="img"
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
@@ -191,10 +170,6 @@ const StatsContent = ({ stats: statsRef }: { stats: ViewRef<'ShareStats'> }) => 
         <section>
           <strong>{number.format(stats.totalWalkthroughs)}</strong>
           <span>Walkthrough Shares</span>
-        </section>
-        <section>
-          <strong>{number.format(stats.totalPlans)}</strong>
-          <span>Plans</span>
         </section>
       </div>
       <StatsChart days={stats.days} maximum={Math.max(1, stats.maxDailyShares)} />

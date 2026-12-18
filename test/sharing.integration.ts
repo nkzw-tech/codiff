@@ -103,7 +103,7 @@ afterAll(async () => {
   await server.dispose();
 });
 
-test.each(['/', '/stats', '/p/shared-plan', '/w/shared-walkthrough', '/connect/share-code'])(
+test.each(['/', '/stats', '/w/shared-walkthrough', '/connect/share-code'])(
   'serves the client-rendered page and shared head at %s',
   async (path) => {
     const response = await SELF.fetch(`${origin}${path}`);
@@ -119,58 +119,6 @@ test('returns 404 for unknown pages instead of rendering the home page', async (
   const response = await SELF.fetch(`${origin}/statss`);
   expect(response.status).toBe(404);
 });
-
-const planSnapshot = {
-  codiffVersion: '1.8.0',
-  document: {
-    content: '# Ship public sharing\n\n- Keep uploads authenticated\n',
-    name: 'plan.md',
-    title: 'Ship public sharing',
-  },
-  exportedAt: '2026-07-16T00:00:00.000Z',
-  kind: 'codiff-plan-share',
-  preferences: { theme: 'system' },
-  review: {
-    threads: [
-      {
-        anchor: {
-          block: {
-            fingerprint: 'ship-public-sharing',
-            path: [0],
-            text: 'Ship public sharing',
-            type: 'heading',
-          },
-          kind: 'block',
-          version: 1,
-        },
-        createdAt: '2026-07-15T00:00:00.000Z',
-        createdBy: { id: 'reviewer', name: 'Reviewer' },
-        id: 'imported-plan-thread',
-        messages: [
-          {
-            author: { id: 'reviewer', name: 'Reviewer', username: 'reviewer' },
-            body: 'This imported comment should remain read-only.',
-            createdAt: '2026-07-15T00:00:00.000Z',
-            id: 'imported-plan-message',
-            updatedAt: '2026-07-15T01:00:00.000Z',
-          },
-        ],
-        resolution: {
-          reason: 'agent-handled',
-          resolvedAt: '2026-07-15T01:00:00.000Z',
-        },
-        status: 'resolved',
-        updatedAt: '2026-07-15T01:00:00.000Z',
-      },
-    ],
-    version: 1,
-  },
-  source: {
-    agent: 'codex',
-    sessionId: 'integration-session',
-  },
-  version: 1,
-} as const;
 
 const walkthroughSnapshot = {
   branch: 'feature/public-sharing',
@@ -286,7 +234,6 @@ const clearState = async () => {
     env.DB.prepare('DELETE FROM ShareCommentMessage'),
     env.DB.prepare('DELETE FROM ShareCommentThread'),
     env.DB.prepare('DELETE FROM WalkthroughFile'),
-    env.DB.prepare('DELETE FROM Plan'),
     env.DB.prepare('DELETE FROM Walkthrough'),
     env.DB.prepare('DELETE FROM UploadIntent'),
     env.DB.prepare('DELETE FROM ShareDailyUsage'),
@@ -398,13 +345,13 @@ const fateOperation = async (
     }),
   );
 
-const queryShare = (name: 'planBySlug' | 'walkthroughBySlug', slug: string, cookie?: string) =>
+const queryShare = (slug: string, cookie?: string) =>
   fateOperation(
     {
       args: { slug },
-      id: `${name}-delete-capability`,
+      id: 'delete-capability',
       kind: 'query',
-      name,
+      name: 'walkthroughBySlug',
       select: ['canDelete', 'commentThreads.id', 'id'],
     },
     { cookie },
@@ -417,7 +364,7 @@ const claimIntent = async (intent: UploadIntent, cookie: string) => {
       id: 'claim-upload-intent',
       kind: 'query',
       name: 'uploadIntentByCode',
-      select: ['expiresAt', 'id', 'shareKind', 'status', 'walkthroughSlug'],
+      select: ['expiresAt', 'id', 'status', 'walkthroughSlug'],
     },
     { cookie, secret: intent.secret },
   );
@@ -453,25 +400,18 @@ const uploadShare = async (intent: UploadIntent, snapshot: unknown) =>
     method: 'POST',
   });
 
-const createAndUpload = async (
-  cookie: string,
-  kind: 'plan' | 'walkthrough',
-): Promise<{ id: string; slug: string }> => {
+const createAndUpload = async (cookie: string): Promise<{ id: string; slug: string }> => {
   const { response, value: intent } = await createIntent(cookie);
   expect(response.status).toBe(200);
   expect(intent.status).toBe('claimed');
-  const uploadResponse = await uploadShare(
-    intent,
-    kind === 'plan' ? planSnapshot : walkthroughSnapshot,
-  );
+  const uploadResponse = await uploadShare(intent, walkthroughSnapshot);
   expect(uploadResponse.status).toBe(200);
   const upload = await readJson<{ slug: string }>(uploadResponse);
-  const table = kind === 'plan' ? 'Plan' : 'Walkthrough';
-  const record = await env.DB.prepare(`SELECT id FROM ${table} WHERE slug = ?`)
+  const record = await env.DB.prepare(`SELECT id FROM Walkthrough WHERE slug = ?`)
     .bind(upload.slug)
     .first<{ id: string }>();
   if (!record) {
-    throw new Error(`Expected the ${kind} share to be stored.`);
+    throw new Error(`Expected the walkthrough share to be stored.`);
   }
   return { id: record.id, slug: upload.slug };
 };
@@ -493,15 +433,14 @@ const mutate = (
     { cookie },
   );
 
-const setUsage = async (userId: string, planCount: number, walkthroughCount: number) => {
+const setUsage = async (userId: string, walkthroughCount: number) => {
   await env.DB.prepare(
-    `INSERT INTO ShareDailyUsage (date, planCount, userId, walkthroughCount)
-     VALUES (?, ?, ?, ?)
+    `INSERT INTO ShareDailyUsage (date, userId, walkthroughCount)
+     VALUES (?, ?, ?)
      ON CONFLICT (userId, date) DO UPDATE SET
-       planCount = excluded.planCount,
        walkthroughCount = excluded.walkthroughCount`,
   )
-    .bind(new Date().toISOString().slice(0, 10), planCount, userId, walkthroughCount)
+    .bind(new Date().toISOString().slice(0, 10), userId, walkthroughCount)
     .run();
 };
 
@@ -523,9 +462,11 @@ test('requires GitHub authentication before an upload intent can persist or be c
     await env.DB.prepare('SELECT id FROM UploadIntent WHERE code = ?').bind(intent.code).first(),
   ).toBeNull();
   expect(await readJson(await SELF.fetch(intent.pollUrl))).toEqual({ status: 'pending' });
-  expect((await uploadShare(intent, planSnapshot)).status).toBe(401);
+  expect((await uploadShare(intent, walkthroughSnapshot)).status).toBe(401);
   expect((await env.WALKTHROUGH_BUCKET.list()).objects).toHaveLength(0);
-  expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM Plan').first()).toEqual({ count: 0 });
+  expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM Walkthrough').first()).toEqual({
+    count: 0,
+  });
 
   const anonymousClaim = await fateOperation(
     {
@@ -606,8 +547,8 @@ test('requires GitHub authentication before an upload intent can persist or be c
 
 test('notifies a connected review of comments and deletion', async () => {
   const cookie = await signInWithGitHub(ada);
-  const shared = await createAndUpload(cookie, 'walkthrough');
-  const upgrade = await SELF.fetch(origin + '/review-updates/walkthrough/' + shared.id, {
+  const shared = await createAndUpload(cookie);
+  const upgrade = await SELF.fetch(origin + '/review-updates/' + shared.id, {
     headers: { Upgrade: 'websocket' },
   });
   expect(upgrade.status).toBe(101);
@@ -624,7 +565,6 @@ test('notifies a connected review of comments and deletion', async () => {
       {
         body: 'Visible in the connected review.',
         shareId: shared.id,
-        shareType: 'walkthrough',
         target: { kind: 'walkthrough-general' },
       },
       cookie,
@@ -641,93 +581,81 @@ test('notifies a connected review of comments and deletion', async () => {
   }
 });
 
-test('stores immutable plan and walkthrough shares through D1, R2, Fate, and polling', async () => {
+test('stores immutable walkthrough shares through D1, R2, Fate, and polling', async () => {
   const cookie = await signInWithGitHub(ada);
 
-  for (const kind of ['plan', 'walkthrough'] as const) {
-    const { value: intent } = await createIntent(cookie);
-    const uploadResponse = await uploadShare(
-      intent,
-      kind === 'plan' ? planSnapshot : walkthroughSnapshot,
-    );
-    expect(uploadResponse.status).toBe(200);
-    const upload = await readJson<{ slug: string; status: string; url: string }>(uploadResponse);
-    expect(upload).toEqual({
-      slug: expect.any(String),
-      status: 'uploaded',
-      url: `${origin}/${kind === 'plan' ? 'p' : 'w'}/${upload.slug}`,
-    });
+  const { value: intent } = await createIntent(cookie);
+  const uploadResponse = await uploadShare(intent, walkthroughSnapshot);
+  expect(uploadResponse.status).toBe(200);
+  const upload = await readJson<{ slug: string; status: string; url: string }>(uploadResponse);
+  expect(upload).toEqual({
+    slug: expect.any(String),
+    status: 'uploaded',
+    url: `${origin}/w/${upload.slug}`,
+  });
 
-    const table = kind === 'plan' ? 'Plan' : 'Walkthrough';
-    const stored = await env.DB.prepare(
-      `SELECT objectKey, sharedByEmail, sharedByName, sharedByUserId, slug, title
-       FROM ${table} WHERE slug = ?`,
-    )
-      .bind(upload.slug)
-      .first<{
-        objectKey: string;
-        sharedByEmail: null | string;
-        sharedByName: null | string;
-        sharedByUserId: string;
-        slug: string;
-        title: string;
-      }>();
-    expect(stored).toMatchObject({
-      sharedByEmail: null,
-      sharedByName: null,
-      sharedByUserId: expect.any(String),
-      slug: upload.slug,
-      title: kind === 'plan' ? 'Ship public sharing' : 'Public sharing walkthrough',
-    });
-    if (!stored) {
-      throw new Error(`Expected the ${kind} metadata.`);
-    }
-
-    const object = await env.WALKTHROUGH_BUCKET.get(stored.objectKey);
-    expect(object).not.toBeNull();
-    const canonicalSnapshot = await object!.json<Record<string, unknown>>();
-    if (kind === 'walkthrough') {
-      expect(canonicalSnapshot).toMatchObject({
-        repository: { root: 'Shared Codiff review' },
-      });
-      expect(canonicalSnapshot).not.toMatchObject({
-        repository: { root: '/private/source/path' },
-      });
-    } else {
-      expect(canonicalSnapshot).toEqual(planSnapshot);
-    }
-
-    const fateResult = await fateOperation({
-      args: { slug: upload.slug },
-      id: kind,
-      kind: 'query',
-      name: kind === 'plan' ? 'planBySlug' : 'walkthroughBySlug',
-      select: ['id', 'slug', 'title'],
-    });
-    expect(fateResult.results[0]).toMatchObject({
-      data: {
-        id: expect.any(String),
-        slug: upload.slug,
-        title: kind === 'plan' ? 'Ship public sharing' : 'Public sharing walkthrough',
-      },
-      ok: true,
-    });
-
-    const manifestResponse = await SELF.fetch(
-      `${origin}/api/${kind === 'plan' ? 'plans' : 'walkthroughs'}/${upload.slug}/manifest`,
-    );
-    expect(manifestResponse.status).toBe(200);
-    expect(manifestResponse.headers.get('cache-control')).toBe('private, no-store');
-    expect(manifestResponse.headers.get('x-robots-tag')).toBe('noindex');
-    expect(await manifestResponse.json()).toEqual(canonicalSnapshot);
-    expect(await readJson(await SELF.fetch(intent.pollUrl))).toEqual({
-      status: 'uploaded',
-      url: upload.url,
-    });
-
-    const repeatedUpload = await uploadShare(intent, canonicalSnapshot);
-    expect(repeatedUpload.status).toBe(401);
+  const stored = await env.DB.prepare(
+    `SELECT objectKey, sharedByEmail, sharedByName, sharedByUserId, slug, title
+       FROM Walkthrough WHERE slug = ?`,
+  )
+    .bind(upload.slug)
+    .first<{
+      objectKey: string;
+      sharedByEmail: null | string;
+      sharedByName: null | string;
+      sharedByUserId: string;
+      slug: string;
+      title: string;
+    }>();
+  expect(stored).toMatchObject({
+    sharedByEmail: null,
+    sharedByName: null,
+    sharedByUserId: expect.any(String),
+    slug: upload.slug,
+    title: 'Public sharing walkthrough',
+  });
+  if (!stored) {
+    throw new Error(`Expected the walkthrough metadata.`);
   }
+
+  const object = await env.WALKTHROUGH_BUCKET.get(stored.objectKey);
+  expect(object).not.toBeNull();
+  const canonicalSnapshot = await object!.json<Record<string, unknown>>();
+  expect(canonicalSnapshot).toMatchObject({
+    repository: { root: 'Shared Codiff review' },
+  });
+  expect(canonicalSnapshot).not.toMatchObject({
+    repository: { root: '/private/source/path' },
+  });
+
+  const fateResult = await fateOperation({
+    args: { slug: upload.slug },
+    id: 'walkthrough',
+    kind: 'query',
+    name: 'walkthroughBySlug',
+    select: ['id', 'slug', 'title'],
+  });
+  expect(fateResult.results[0]).toMatchObject({
+    data: {
+      id: expect.any(String),
+      slug: upload.slug,
+      title: 'Public sharing walkthrough',
+    },
+    ok: true,
+  });
+
+  const manifestResponse = await SELF.fetch(`${origin}/api/walkthroughs/${upload.slug}/manifest`);
+  expect(manifestResponse.status).toBe(200);
+  expect(manifestResponse.headers.get('cache-control')).toBe('private, no-store');
+  expect(manifestResponse.headers.get('x-robots-tag')).toBe('noindex');
+  expect(await manifestResponse.json()).toEqual(canonicalSnapshot);
+  expect(await readJson(await SELF.fetch(intent.pollUrl))).toEqual({
+    status: 'uploaded',
+    url: upload.url,
+  });
+
+  const repeatedUpload = await uploadShare(intent, canonicalSnapshot);
+  expect(repeatedUpload.status).toBe(401);
 });
 
 test('accepts only one concurrent upload for an intent', async () => {
@@ -735,8 +663,8 @@ test('accepts only one concurrent upload for an intent', async () => {
   const { value: intent } = await createIntent(cookie);
 
   const responses = await Promise.all([
-    uploadShare(intent, planSnapshot),
-    uploadShare(intent, planSnapshot),
+    uploadShare(intent, walkthroughSnapshot),
+    uploadShare(intent, walkthroughSnapshot),
   ]);
   expect(responses.map((response) => response.status).sort((a, b) => a - b)).toEqual([200, 401]);
 
@@ -745,7 +673,9 @@ test('accepts only one concurrent upload for an intent', async () => {
     throw new Error('Expected one upload to succeed.');
   }
   const upload = await readJson<{ slug: string }>(successful);
-  expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM Plan').first()).toEqual({ count: 1 });
+  expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM Walkthrough').first()).toEqual({
+    count: 1,
+  });
   expect(
     await env.DB.prepare('SELECT status, walkthroughSlug FROM UploadIntent WHERE code = ?')
       .bind(intent.code)
@@ -754,7 +684,7 @@ test('accepts only one concurrent upload for an intent', async () => {
   expect((await env.WALKTHROUGH_BUCKET.list()).objects).toHaveLength(1);
 });
 
-test('enforces per-kind and combined daily quotas and rolls R2 back on a D1 quota race', async () => {
+test('enforces the daily quota and rolls R2 back on a D1 quota race', async () => {
   const cookie = await signInWithGitHub(ada);
   const owner = await env.DB.prepare('SELECT id FROM user WHERE email = ?')
     .bind(ada.email)
@@ -763,35 +693,29 @@ test('enforces per-kind and combined daily quotas and rolls R2 back on a D1 quot
     throw new Error('Expected the authenticated user.');
   }
 
-  await setUsage(owner.id, 50, 0);
-  const planIntent = (await createIntent(cookie)).value;
-  const rejectedPlan = await uploadShare(planIntent, planSnapshot);
-  expect(rejectedPlan.status).toBe(429);
-  expect(await readJson(rejectedPlan)).toMatchObject({
+  const walkthroughIntent = (await createIntent(cookie)).value;
+  await setUsage(owner.id, 50);
+  const rejectedWalkthrough = await uploadShare(walkthroughIntent, walkthroughSnapshot);
+  expect(rejectedWalkthrough.status).toBe(429);
+  expect(await readJson(rejectedWalkthrough)).toMatchObject({
     error: 'share-quota-exceeded',
     resetAt: expect.stringMatching(/T00:00:00\.000Z$/),
   });
-  expect(Number(rejectedPlan.headers.get('retry-after'))).toBeGreaterThan(0);
-
-  await setUsage(owner.id, 0, 50);
-  const walkthroughIntent = (await createIntent(cookie)).value;
-  const rejectedWalkthrough = await uploadShare(walkthroughIntent, walkthroughSnapshot);
-  expect(rejectedWalkthrough.status).toBe(429);
+  expect(Number(rejectedWalkthrough.headers.get('retry-after'))).toBeGreaterThan(0);
   expect(
-    await env.DB.prepare('SELECT status FROM UploadIntent WHERE code IN (?, ?) ORDER BY code')
-      .bind(planIntent.code, walkthroughIntent.code)
+    await env.DB.prepare('SELECT status FROM UploadIntent WHERE code = ?')
+      .bind(walkthroughIntent.code)
       .all(),
   ).toMatchObject({
-    results: [{ status: 'claimed' }, { status: 'claimed' }],
+    results: [{ status: 'claimed' }],
   });
-  expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM Plan').first()).toEqual({ count: 0 });
   expect(await env.DB.prepare('SELECT COUNT(*) AS count FROM Walkthrough').first()).toEqual({
     count: 0,
   });
 
-  await setUsage(owner.id, 49, 50);
+  await setUsage(owner.id, 49);
   const lastAllowedIntent = (await createIntent(cookie)).value;
-  expect((await uploadShare(lastAllowedIntent, planSnapshot)).status).toBe(200);
+  expect((await uploadShare(lastAllowedIntent, walkthroughSnapshot)).status).toBe(200);
   const exhausted = await createIntent(cookie);
   expect(exhausted.response.status).toBe(429);
   expect(exhausted.value).toMatchObject({
@@ -799,10 +723,10 @@ test('enforces per-kind and combined daily quotas and rolls R2 back on a D1 quot
   });
   expect(Number(exhausted.response.headers.get('retry-after'))).toBeGreaterThan(0);
   expect(
-    await env.DB.prepare('SELECT planCount, walkthroughCount FROM ShareDailyUsage WHERE userId = ?')
+    await env.DB.prepare('SELECT walkthroughCount FROM ShareDailyUsage WHERE userId = ?')
       .bind(owner.id)
       .first(),
-  ).toEqual({ planCount: 50, walkthroughCount: 50 });
+  ).toEqual({ walkthroughCount: 50 });
 
   const rollbackSecret = 'rollback-secret';
   const rollbackCode = 'ROLLBACK01';
@@ -823,7 +747,7 @@ test('enforces per-kind and combined daily quotas and rolls R2 back on a D1 quot
       await hashUploadIntentSecret(rollbackSecret),
     )
     .run();
-  await setUsage(owner.id, 50, 0);
+  await setUsage(owner.id, 50);
 
   let putKey: null | string = null;
   let deletedKey: null | string = null;
@@ -840,7 +764,7 @@ test('enforces per-kind and combined daily quotas and rolls R2 back on a D1 quot
   };
   const rollbackResponse = await handleSharingApiRequest(
     new Request(`${origin}/api/uploads`, {
-      body: JSON.stringify({ snapshot: planSnapshot }),
+      body: JSON.stringify({ snapshot: walkthroughSnapshot }),
       headers: {
         authorization: `Bearer ${rollbackSecret}`,
         'content-type': 'application/json',
@@ -866,7 +790,7 @@ test('enforces per-kind and combined daily quotas and rolls R2 back on a D1 quot
       .first(),
   ).toEqual({ status: 'claimed', walkthroughSlug: null });
   expect(
-    await env.DB.prepare('SELECT COUNT(*) AS count FROM Plan WHERE objectKey = ?')
+    await env.DB.prepare('SELECT COUNT(*) AS count FROM Walkthrough WHERE objectKey = ?')
       .bind(putKey)
       .first(),
   ).toEqual({ count: 0 });
@@ -875,15 +799,15 @@ test('enforces per-kind and combined daily quotas and rolls R2 back on a D1 quot
 test('enforces comment authentication, message ownership, and share-owner resolution', async () => {
   const ownerCookie = await signInWithGitHub(ada);
   const commenterCookie = await signInWithGitHub(grace);
-  const sharedPlan = await createAndUpload(ownerCookie, 'plan');
+  const sharedWalkthrough = await createAndUpload(ownerCookie);
 
   const queryComments = (cookie?: string) =>
     fateOperation(
       {
-        args: { slug: sharedPlan.slug },
-        id: 'plan-comments',
+        args: { slug: sharedWalkthrough.slug },
+        id: 'walkthrough-comments',
         kind: 'query',
-        name: 'planBySlug',
+        name: 'walkthroughBySlug',
         select: [
           'canResolveComments',
           'commentThreads.id',
@@ -897,61 +821,21 @@ test('enforces comment authentication, message ownership, and share-owner resolu
       { cookie },
     );
 
-  const [firstImport, secondImport] = await Promise.all([queryComments(), queryComments()]);
-  expect(firstImport.results[0]).toMatchObject({
-    data: {
-      canResolveComments: false,
-      commentThreads: {
-        items: [
-          {
-            node: {
-              messages: {
-                items: [
-                  {
-                    node: {
-                      body: 'This imported comment should remain read-only.',
-                      canEdit: false,
-                    },
-                  },
-                ],
-              },
-              status: 'resolved',
-            },
-          },
-        ],
-      },
-    },
-    ok: true,
-  });
-  expect(secondImport.results[0]?.ok).toBe(true);
-  expect(
-    await env.DB.prepare(
-      `SELECT
-        (SELECT COUNT(*) FROM ShareCommentThread WHERE planId = ?) AS threads,
-        (SELECT COUNT(*) FROM ShareCommentMessage
-         WHERE threadId IN (SELECT id FROM ShareCommentThread WHERE planId = ?)) AS messages`,
-    )
-      .bind(sharedPlan.id, sharedPlan.id)
-      .first(),
-  ).toEqual({ messages: 1, threads: 1 });
+  const imported = (await queryComments()).results[0];
+  expect(imported).toMatchObject({ data: { canResolveComments: false }, ok: true });
+  const threads = imported.data?.commentThreads as {
+    items: Array<{ node: { messages: { items: Array<{ node: { canEdit: boolean } }> } } }>;
+  };
+  const messages = threads.items.flatMap(({ node }) => node.messages.items);
+  expect(messages).toHaveLength(4);
+  for (const message of messages) {
+    expect(message.node.canEdit).toBe(false);
+  }
 
   const createInput = {
     body: 'A comment from Grace.',
-    shareId: sharedPlan.id,
-    shareType: 'plan',
-    target: {
-      anchor: {
-        block: {
-          fingerprint: 'ship-public-sharing',
-          path: [0],
-          text: 'Ship public sharing',
-          type: 'heading',
-        },
-        kind: 'block',
-        version: 1,
-      },
-      kind: 'plan',
-    },
+    shareId: sharedWalkthrough.id,
+    target: { kind: 'walkthrough-general' },
   };
   const created = await mutate('shareComment.createThread', createInput, commenterCookie, [
     'id',
@@ -1074,73 +958,52 @@ test('enforces comment authentication, message ownership, and share-owner resolu
   });
 });
 
-test('allows only share owners to delete plans and walkthroughs', async () => {
+test('allows only share owners to delete walkthroughs', async () => {
   const ownerCookie = await signInWithGitHub(ada);
   const otherCookie = await signInWithGitHub(grace);
-  const sharedPlan = await createAndUpload(ownerCookie, 'plan');
-  const sharedWalkthrough = await createAndUpload(ownerCookie, 'walkthrough');
+  const sharedWalkthrough = await createAndUpload(ownerCookie);
 
-  expect((await queryShare('planBySlug', sharedPlan.slug)).results[0]).toMatchObject({
+  expect((await queryShare(sharedWalkthrough.slug)).results[0]).toMatchObject({
     data: { canDelete: false },
     ok: true,
   });
-  expect((await queryShare('planBySlug', sharedPlan.slug, otherCookie)).results[0]).toMatchObject({
+  expect((await queryShare(sharedWalkthrough.slug, otherCookie)).results[0]).toMatchObject({
     data: { canDelete: false },
     ok: true,
   });
-  expect((await queryShare('planBySlug', sharedPlan.slug, ownerCookie)).results[0]).toMatchObject({
-    data: { canDelete: true },
-    ok: true,
-  });
-  expect(
-    (await queryShare('walkthroughBySlug', sharedWalkthrough.slug, ownerCookie)).results[0],
-  ).toMatchObject({
+  expect((await queryShare(sharedWalkthrough.slug, ownerCookie)).results[0]).toMatchObject({
     data: { canDelete: true },
     ok: true,
   });
 
-  for (const result of [
-    await mutate('plan.delete', { id: sharedPlan.id }, undefined, ['id']),
-    await mutate('walkthrough.delete', { id: sharedWalkthrough.id }, undefined, ['id']),
-  ]) {
-    expect(result.results[0]).toMatchObject({
-      error: { code: 'UNAUTHORIZED' },
-      ok: false,
-    });
-  }
-  for (const result of [
-    await mutate('plan.delete', { id: sharedPlan.id }, otherCookie, ['id']),
-    await mutate('walkthrough.delete', { id: sharedWalkthrough.id }, otherCookie, ['id']),
-  ]) {
-    expect(result.results[0]).toMatchObject({
-      error: { code: 'FORBIDDEN' },
-      ok: false,
-    });
-  }
+  const anonymous = await mutate('walkthrough.delete', { id: sharedWalkthrough.id }, undefined, [
+    'id',
+  ]);
+  expect(anonymous.results[0]).toMatchObject({
+    error: { code: 'UNAUTHORIZED' },
+    ok: false,
+  });
+  const other = await mutate('walkthrough.delete', { id: sharedWalkthrough.id }, otherCookie, [
+    'id',
+  ]);
+  expect(other.results[0]).toMatchObject({
+    error: { code: 'FORBIDDEN' },
+    ok: false,
+  });
 
-  const planRecord = await env.DB.prepare('SELECT objectKey FROM Plan WHERE id = ?')
-    .bind(sharedPlan.id)
-    .first<{ objectKey: string }>();
   const walkthroughRecord = await env.DB.prepare('SELECT objectKey FROM Walkthrough WHERE id = ?')
     .bind(sharedWalkthrough.id)
     .first<{ objectKey: string }>();
-  if (!planRecord || !walkthroughRecord) {
+  if (!walkthroughRecord) {
     throw new Error('Expected both shares to exist before deletion.');
   }
-  expect(await env.WALKTHROUGH_BUCKET.get(planRecord.objectKey)).not.toBeNull();
   expect(await env.WALKTHROUGH_BUCKET.get(walkthroughRecord.objectKey)).not.toBeNull();
 
-  expect(
-    (await mutate('plan.delete', { id: sharedPlan.id }, ownerCookie, ['id'])).results[0],
-  ).toMatchObject({ data: { id: sharedPlan.id }, ok: true });
   expect(
     (await mutate('walkthrough.delete', { id: sharedWalkthrough.id }, ownerCookie, ['id']))
       .results[0],
   ).toMatchObject({ data: { id: sharedWalkthrough.id }, ok: true });
 
-  expect(
-    await env.DB.prepare('SELECT id FROM Plan WHERE id = ?').bind(sharedPlan.id).first(),
-  ).toBeNull();
   expect(
     await env.DB.prepare('SELECT id FROM Walkthrough WHERE id = ?')
       .bind(sharedWalkthrough.id)
@@ -1149,18 +1012,17 @@ test('allows only share owners to delete plans and walkthroughs', async () => {
   expect(
     await env.DB.prepare(
       `SELECT COUNT(*) AS count FROM ShareCommentThread
-       WHERE planId = ? OR walkthroughId = ?`,
+       WHERE walkthroughId = ?`,
     )
-      .bind(sharedPlan.id, sharedWalkthrough.id)
+      .bind(sharedWalkthrough.id)
       .first(),
   ).toEqual({ count: 0 });
-  expect(await env.WALKTHROUGH_BUCKET.get(planRecord.objectKey)).toBeNull();
   expect(await env.WALKTHROUGH_BUCKET.get(walkthroughRecord.objectKey)).toBeNull();
 });
 
 test('imports walkthrough discussions once and indexes valid comment files lazily', async () => {
   const cookie = await signInWithGitHub(ada);
-  const sharedWalkthrough = await createAndUpload(cookie, 'walkthrough');
+  const sharedWalkthrough = await createAndUpload(cookie);
   const storedBefore = await env.DB.prepare(
     'SELECT commentsImportedAt, filesIndexedAt, objectKey FROM Walkthrough WHERE id = ?',
   )
@@ -1224,7 +1086,6 @@ test('imports walkthrough discussions once and indexes valid comment files lazil
       {
         body: 'Added from codiff.dev.',
         shareId: sharedWalkthrough.id,
-        shareType: 'walkthrough',
         target,
       },
       cookie,
@@ -1311,12 +1172,6 @@ test('imports walkthrough discussions once and indexes valid comment files lazil
 test('serves public statistics and stable errors without storing invalid uploads', async () => {
   const nowSeconds = Math.floor(Date.now() / 1000);
   const daySeconds = 24 * 60 * 60;
-  const insertPlan = env.DB.prepare(
-    `INSERT INTO Plan (
-      byteSize, codiffVersion, createdAt, id, objectKey, schemaVersion, sha256, slug,
-      sourceFileName, title, updatedAt
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
   const insertWalkthrough = env.DB.prepare(
     `INSERT INTO Walkthrough (
       byteSize, codiffVersion, createdAt, id, objectKey, schemaVersion, sha256, slug,
@@ -1324,32 +1179,6 @@ test('serves public statistics and stable errors without storing invalid uploads
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   await env.DB.batch([
-    insertPlan.bind(
-      100,
-      '1.8.0',
-      nowSeconds,
-      'stats-plan-today',
-      'plans/stats-plan-today/manifest.json',
-      1,
-      'stats-plan-sha-today',
-      'stats-plan-today',
-      'plan.md',
-      'Stats plan today',
-      nowSeconds,
-    ),
-    insertPlan.bind(
-      100,
-      '1.8.0',
-      nowSeconds - 8 * daySeconds,
-      'stats-plan-old',
-      'plans/stats-plan-old/manifest.json',
-      1,
-      'stats-plan-sha-old',
-      'stats-plan-old',
-      'plan.md',
-      'Stats plan old',
-      nowSeconds - 8 * daySeconds,
-    ),
     insertWalkthrough.bind(
       100,
       '1.8.0',
@@ -1372,36 +1201,23 @@ test('serves public statistics and stable errors without storing invalid uploads
     id: 'sharing-stats',
     kind: 'query',
     name: 'sharingStats',
-    select: [
-      'days.date',
-      'days.plans',
-      'days.walkthroughs',
-      'id',
-      'maxDailyShares',
-      'totalPlans',
-      'totalWalkthroughs',
-    ],
+    select: ['days.date', 'days.walkthroughs', 'id', 'maxDailyShares', 'totalWalkthroughs'],
   });
   expect(statsResult.results[0]).toMatchObject({
     data: {
       days: { items: expect.any(Array) },
       maxDailyShares: 1,
-      totalPlans: 2,
       totalWalkthroughs: 1,
     },
     ok: true,
   });
   const statsDays = statsResult.results[0]?.data?.days as
-    | { items: Array<{ node: { plans: number; walkthroughs: number } }> }
+    | { items: Array<{ node: { walkthroughs: number } }> }
     | undefined;
   const days = statsDays?.items ?? [];
   expect(days).toHaveLength(7);
-  expect(days.reduce((total, { node }) => total + node.plans, 0)).toBe(1);
   expect(days.reduce((total, { node }) => total + node.walkthroughs, 0)).toBe(1);
 
-  expect(await readJson(await SELF.fetch(`${origin}/api/plans/does-not-exist/manifest`))).toEqual({
-    error: 'not-found',
-  });
   expect(
     await readJson(await SELF.fetch(`${origin}/api/walkthroughs/does-not-exist/manifest`)),
   ).toEqual({ error: 'not-found' });
@@ -1412,22 +1228,22 @@ test('serves public statistics and stable errors without storing invalid uploads
   const cookie = await signInWithGitHub(ada);
   const malformedIntent = (await createIntent(cookie)).value;
   const malformedResponse = await uploadShare(malformedIntent, {
-    ...planSnapshot,
-    preferences: { theme: 'sepia' },
+    ...walkthroughSnapshot,
+    files: null,
   });
   expect(malformedResponse.status).toBe(400);
   expect(await readJson(malformedResponse)).toEqual({ error: 'invalid-manifest' });
 
   const unsupportedIntent = (await createIntent(cookie)).value;
   const unsupportedResponse = await uploadShare(unsupportedIntent, {
-    ...planSnapshot,
+    ...walkthroughSnapshot,
     kind: 'unknown-share-kind',
   });
   expect(unsupportedResponse.status).toBe(400);
   expect(await readJson(unsupportedResponse)).toEqual({ error: 'unsupported-manifest' });
   expect(
     await env.DB.prepare(
-      'SELECT COUNT(*) AS count FROM Plan WHERE sharedByUserId IS NOT NULL',
+      'SELECT COUNT(*) AS count FROM Walkthrough WHERE sharedByUserId IS NOT NULL',
     ).first(),
   ).toEqual({ count: 0 });
 

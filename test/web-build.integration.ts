@@ -22,14 +22,12 @@ test('serves built assets outside the Worker and preloads only the shared layout
   const manifest = JSON.parse(await readBuildFile('client/.vite/manifest.json'));
   const entry = manifest['virtual:void-pages-client'];
   expect(entry.imports).toContain('pages/layout.tsx');
-  expect(entry.imports).not.toContain('pages/p/[slug].tsx');
   expect(entry.imports).not.toContain('pages/w/[slug].tsx');
   expect(entry.dynamicImports).toEqual(
     expect.arrayContaining([
       'pages/index.tsx',
       'pages/stats.tsx',
       'pages/connect/[code].tsx',
-      'pages/p/[slug].tsx',
       'pages/w/[slug].tsx',
     ]),
   );

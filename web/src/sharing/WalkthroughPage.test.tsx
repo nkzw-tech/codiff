@@ -134,11 +134,9 @@ test('optimistically adds walkthrough-level comments and replies', async () => {
     input: {
       body: 'An immediate top-level comment.',
       shareId: 'walkthrough-id',
-      shareType: 'walkthrough',
       target: { kind: 'walkthrough-general' },
     },
     optimistic: {
-      anchorJson: null,
       createdAt: expect.any(Date),
       filePath: null,
       id: expect.stringMatching(/^optimistic:/),
@@ -157,7 +155,6 @@ test('optimistically adds walkthrough-level comments and replies', async () => {
           updatedAt: expect.any(Date),
         },
       ],
-      planId: null,
       resolvedAt: null,
       side: null,
       startLineNumber: null,

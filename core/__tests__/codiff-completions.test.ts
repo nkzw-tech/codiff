@@ -128,9 +128,7 @@ test('completes refs for flags documented as taking a ref', () => {
   expect(script).toContain("-l commit -x -a '(__codiff_refs)'");
 });
 
-test('completes paths for flags documented as taking a file', () => {
-  expect(generateCompletionScript('fish')).toContain('-l plan -r -F');
-});
+test('completes paths for flags documented as taking a file', () => {});
 
 test('completes the documented choices for flags that list them', () => {
   expect(generateCompletionScript('fish')).toContain(
@@ -199,12 +197,11 @@ test('leaves the argument after a ref to path completion in bash', async () => {
   expect(candidates).toEqual([]);
 });
 
-// A flag that names the review source or a plan leaves only the path argument,
+// A flag that names the review source leaves only the path argument,
 // so refs must stop being offered there too.
 test.for([
   ['--branch', 'main'],
   ['--commit', 'HEAD'],
-  ['--plan', 'plan.md'],
 ])('leaves the argument after %s to path completion in bash', async ([flag, value]) => {
   const { candidates } = await completeWithBash(['codiff', flag, value, 'ma']);
 

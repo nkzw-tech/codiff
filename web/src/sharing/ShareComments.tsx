@@ -19,14 +19,12 @@ export const ShareCommentMessageConnectionView = {
 };
 
 export const ShareCommentThreadView = view<ShareCommentThread>()({
-  anchorJson: true,
   createdAt: true,
   filePath: true,
   id: true,
   kind: true,
   lineNumber: true,
   messages: ShareCommentMessageConnectionView,
-  planId: true,
   resolvedAt: true,
   sectionId: true,
   side: true,

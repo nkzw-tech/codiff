@@ -1,6 +1,5 @@
 import { relations, sql } from 'drizzle-orm';
 import {
-  check,
   index,
   integer,
   primaryKey,
@@ -20,9 +19,8 @@ const timestampColumn = () =>
     .default(sql`(unixepoch())`);
 const nullableTimestampColumn = () => integer({ mode: 'timestamp' });
 
-export const shareCommentThreadKind = ['plan', 'walkthrough-diff', 'walkthrough-general'] as const;
+export const shareCommentThreadKind = ['walkthrough-diff', 'walkthrough-general'] as const;
 export const shareCommentThreadStatus = ['open', 'resolved'] as const;
-export const shareKind = ['plan', 'walkthrough'] as const;
 
 export const user = sqliteTable(
   'user',
@@ -102,34 +100,6 @@ export const walkthroughFile = sqliteTable(
   ],
 );
 
-export const plan = sqliteTable(
-  'Plan',
-  {
-    agent: text(),
-    byteSize: integer().notNull(),
-    codiffVersion: text().notNull(),
-    commentsImportedAt: nullableTimestampColumn(),
-    createdAt: timestampColumn(),
-    id: idColumn().primaryKey(),
-    objectKey: text().notNull(),
-    schemaVersion: integer().notNull(),
-    sessionId: text(),
-    sha256: text().notNull(),
-    sharedByEmail: text(),
-    sharedByName: text(),
-    sharedByUserId: text().references(() => user.id, { onDelete: 'set null' }),
-    slug: text().notNull(),
-    sourceFileName: text().notNull(),
-    title: text().notNull(),
-    updatedAt: timestampColumn(),
-  },
-  (table) => [
-    uniqueIndex('Plan_slug_key').on(table.slug),
-    index('Plan_sharedByEmail_idx').on(table.sharedByEmail),
-    index('Plan_sharedByUserId_idx').on(table.sharedByUserId),
-  ],
-);
-
 export const uploadIntent = sqliteTable(
   'UploadIntent',
   {
@@ -140,7 +110,6 @@ export const uploadIntent = sqliteTable(
     id: idColumn().primaryKey(),
     secretHash: text().notNull(),
     sharedByUserId: text().references(() => user.id, { onDelete: 'set null' }),
-    shareKind: text({ enum: shareKind }).notNull().default('walkthrough'),
     status: text({ enum: ['pending', 'claimed', 'uploading', 'uploaded'] })
       .notNull()
       .default('pending'),
@@ -157,13 +126,11 @@ export const uploadIntent = sqliteTable(
 export const shareCommentThread = sqliteTable(
   'ShareCommentThread',
   {
-    anchorJson: text(),
     createdAt: timestampColumn(),
     filePath: text(),
     id: idColumn().primaryKey(),
     kind: text({ enum: shareCommentThreadKind }).notNull(),
     lineNumber: integer(),
-    planId: text().references(() => plan.id, { onDelete: 'cascade' }),
     resolvedAt: nullableTimestampColumn(),
     sectionId: text(),
     side: text({ enum: ['additions', 'deletions'] }),
@@ -172,21 +139,14 @@ export const shareCommentThread = sqliteTable(
     startSide: text({ enum: ['additions', 'deletions'] }),
     status: text({ enum: shareCommentThreadStatus }).notNull().default('open'),
     updatedAt: timestampColumn(),
-    walkthroughId: text().references(() => walkthrough.id, { onDelete: 'cascade' }),
+    walkthroughId: text()
+      .notNull()
+      .references(() => walkthrough.id, { onDelete: 'cascade' }),
   },
   (table) => [
-    check(
-      'ShareCommentThread_parent_check',
-      sql`(${table.planId} is not null and ${table.walkthroughId} is null) or (${table.planId} is null and ${table.walkthroughId} is not null)`,
-    ),
-    index('ShareCommentThread_planId_createdAt_idx').on(table.planId, table.createdAt),
     index('ShareCommentThread_walkthroughId_createdAt_idx').on(
       table.walkthroughId,
       table.createdAt,
-    ),
-    uniqueIndex('ShareCommentThread_planId_sourceThreadId_key').on(
-      table.planId,
-      table.sourceThreadId,
     ),
     uniqueIndex('ShareCommentThread_walkthroughId_sourceThreadId_key').on(
       table.walkthroughId,
@@ -225,7 +185,6 @@ export const shareDailyUsage = sqliteTable(
   'ShareDailyUsage',
   {
     date: text().notNull(),
-    planCount: integer().notNull().default(0),
     userId: text()
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
@@ -256,16 +215,8 @@ export const walkthroughFileRelations = relations(walkthroughFile, ({ one }) => 
   }),
 }));
 
-export const planRelations = relations(plan, ({ many }) => ({
-  commentThreads: many(shareCommentThread),
-}));
-
 export const shareCommentThreadRelations = relations(shareCommentThread, ({ many, one }) => ({
   messages: many(shareCommentMessage),
-  plan: one(plan, {
-    fields: [shareCommentThread.planId],
-    references: [plan.id],
-  }),
   walkthrough: one(walkthrough, {
     fields: [shareCommentThread.walkthroughId],
     references: [walkthrough.id],
@@ -292,7 +243,6 @@ export const shareDailyUsageRelations = relations(shareDailyUsage, ({ one }) => 
 
 export type UserRow = typeof user.$inferSelect;
 export type UploadIntentRow = typeof uploadIntent.$inferSelect;
-export type PlanRow = typeof plan.$inferSelect;
 export type WalkthroughRow = typeof walkthrough.$inferSelect;
 export type ShareCommentThreadRow = typeof shareCommentThread.$inferSelect;
 export type ShareCommentMessageRow = typeof shareCommentMessage.$inferSelect;
@@ -300,8 +250,6 @@ export type ShareCommentThreadKind = (typeof shareCommentThreadKind)[number];
 export type ShareCommentThreadStatus = (typeof shareCommentThreadStatus)[number];
 
 const schema = {
-  plan,
-  planRelations,
   shareCommentMessage,
   shareCommentMessageRelations,
   shareCommentThread,

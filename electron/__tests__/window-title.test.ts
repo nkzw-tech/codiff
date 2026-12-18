@@ -12,9 +12,8 @@ type WindowRepositoryState = {
     | { base: string; head: string; symmetric: boolean; type: 'range' };
 };
 
-const { getPlanWindowTitle, getRepositoryWindowTitle, restoreRepositoryWindowTitleAfterLoad } =
+const { getRepositoryWindowTitle, restoreRepositoryWindowTitleAfterLoad } =
   require('../window-title.cjs') as {
-    getPlanWindowTitle: (planFile: string) => string;
     getRepositoryWindowTitle: (state: WindowRepositoryState) => string;
     restoreRepositoryWindowTitleAfterLoad: (
       target: { isDestroyed: () => boolean; setTitle: (title: string) => void },
@@ -59,10 +58,6 @@ test('titles windows with the repository and selected source', () => {
       source: { base: 'main', head: 'feature', symmetric: true, type: 'range' },
     }),
   ).toBe('MyCoolRepo/main...feature · Codiff');
-});
-
-test('titles plan windows like web pages', () => {
-  expect(getPlanWindowTitle('/tmp/implementation-plan.md')).toBe('implementation-plan.md · Codiff');
 });
 
 test('restores the repository title after the renderer loads', async () => {

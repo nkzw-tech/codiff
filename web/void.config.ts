@@ -29,6 +29,11 @@ export default defineConfig({
         new_sqlite_classes: ['ReviewUpdatesKindShareIdWs'],
         tag: 'void-ws-v1',
       },
+      {
+        deleted_classes: ['ReviewUpdatesKindShareIdWs'],
+        new_sqlite_classes: ['ReviewUpdatesShareIdWs'],
+        tag: 'void-ws-v2',
+      },
     ],
     name: 'codiff',
     observability: {

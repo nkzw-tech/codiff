@@ -98,11 +98,7 @@ function observeStartup() {
           : node.shadowRoot?.querySelector('[data-code] [data-line]'),
       );
     const emptyReady = document.querySelector('.empty-panel');
-    const planEditor = document.querySelector(
-      '.plan-shell [contenteditable], .codiff-markdown-editor-unsupported',
-    );
-    const planReady = planEditor?.textContent.includes('Startup review');
-    const ready = (diffReady || emptyReady || planReady) && document.fonts.status === 'loaded';
+    const ready = (diffReady || emptyReady) && document.fonts.status === 'loaded';
     if (window.startupBenchmarkVisible && !ready) partialFrames++;
     if (ready) {
       report('content');

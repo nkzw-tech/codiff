@@ -1,5 +1,4 @@
-import type { PullRequestGeneralCommentThread, SharedPlanSnapshot } from '@nkzw/codiff-core';
-import { parsePlanShareManifest } from '@nkzw/codiff-core/share';
+import type { PullRequestGeneralCommentThread } from '@nkzw/codiff-core';
 import {
   createFateServer,
   createResolver,
@@ -22,7 +21,6 @@ import {
   type DatabaseBatchStatement,
 } from './db.ts';
 import schema, {
-  plan,
   shareCommentMessage,
   shareCommentThread,
   uploadIntent,
@@ -36,7 +34,6 @@ import { hashUploadIntentSecret, verifyUploadIntentSecret } from './upload-inten
 import {
   SharingRoot,
   getSessionUserId,
-  planDataView,
   shareCommentMessageDataView,
   shareCommentThreadDataView,
   shareStatsDataView,
@@ -69,7 +66,7 @@ export type SharingFateContext = {
 
 type CreateSharingFateServerOptions = {
   live?: SharingLive;
-  onShareChanged?: (kind: 'plan' | 'walkthrough', shareId: string) => Promise<void>;
+  onShareChanged?: (shareId: string) => Promise<void>;
   providerLabel: string;
 };
 
@@ -111,58 +108,6 @@ const validDate = (value: string | undefined, fallback: Date) => {
 
 const importedThreadId = (parentId: string, sourceThreadId: string) =>
   `imported:${parentId}:${sourceThreadId}`;
-
-const importPlanComments = async (
-  database: Database,
-  planId: string,
-  snapshot: SharedPlanSnapshot,
-) => {
-  const statements: Array<DatabaseBatchStatement> = [];
-  for (const thread of snapshot.review.threads) {
-    const sourceThreadId = `plan:${thread.id}`;
-    const threadId = importedThreadId(planId, sourceThreadId);
-    statements.push(
-      database
-        .insert(shareCommentThread)
-        .values({
-          anchorJson: JSON.stringify(thread.anchor),
-          createdAt: validDate(thread.createdAt, new Date()),
-          id: threadId,
-          kind: 'plan',
-          planId,
-          resolvedAt:
-            thread.status === 'resolved'
-              ? validDate(thread.resolution?.resolvedAt, new Date())
-              : null,
-          sourceThreadId,
-          status: thread.status,
-          updatedAt: validDate(thread.updatedAt, new Date()),
-        })
-        .onConflictDoNothing(),
-    );
-    for (const message of thread.messages) {
-      statements.push(
-        database
-          .insert(shareCommentMessage)
-          .values({
-            authorImage: message.author.avatarUrl ?? null,
-            authorName: message.author.name,
-            authorUserId: null,
-            authorUsername: message.author.username ?? null,
-            body: message.body,
-            createdAt: validDate(message.createdAt, new Date()),
-            id: crypto.randomUUID(),
-            sourceMessageId: `plan:${message.id}`,
-            threadId,
-            updatedAt: validDate(message.updatedAt, new Date()),
-          })
-          .onConflictDoNothing(),
-      );
-    }
-  }
-  await runDatabaseBatches(database, statements);
-  await database.update(plan).set({ commentsImportedAt: new Date() }).where(eq(plan.id, planId));
-};
 
 type WalkthroughReviewComment = {
   anchor?: 'file' | 'line';
@@ -326,20 +271,6 @@ const readManifest = async (bucket: SharingBucket, objectKey: string) => {
   return new Response(object.body).json();
 };
 
-const ensurePlanCommentsImported = async (
-  database: Database,
-  bucket: SharingBucket,
-  record: { commentsImportedAt: Date | null; id: string; objectKey: string },
-) => {
-  if (!record.commentsImportedAt) {
-    await importPlanComments(
-      database,
-      record.id,
-      parsePlanShareManifest(await readManifest(bucket, record.objectKey)),
-    );
-  }
-};
-
 const ensureWalkthroughCommentsImported = async (
   database: Database,
   bucket: SharingBucket,
@@ -402,23 +333,15 @@ const fetchShareStats = async (database: Database, now = new Date()): Promise<Sh
   const dayMilliseconds = 24 * 60 * 60 * 1000;
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const start = new Date(today.getTime() - 6 * dayMilliseconds);
-  const dayForPlan = sql<string>`date(${plan.createdAt}, 'unixepoch')`;
   const dayForWalkthrough = sql<string>`date(${walkthrough.createdAt}, 'unixepoch')`;
-  const [planTotals, walkthroughTotals, planDays, walkthroughDays] = await database.batch([
-    database.select({ count: count() }).from(plan),
+  const [walkthroughTotals, walkthroughDays] = await database.batch([
     database.select({ count: count() }).from(walkthrough),
-    database
-      .select({ count: count(), date: dayForPlan })
-      .from(plan)
-      .where(gte(plan.createdAt, start))
-      .groupBy(dayForPlan),
     database
       .select({ count: count(), date: dayForWalkthrough })
       .from(walkthrough)
       .where(gte(walkthrough.createdAt, start))
       .groupBy(dayForWalkthrough),
   ]);
-  const plansByDate = new Map(planDays.map((entry) => [entry.date, entry.count]));
   const walkthroughsByDate = new Map(walkthroughDays.map((entry) => [entry.date, entry.count]));
   const days = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(start.getTime() + index * dayMilliseconds).toISOString().slice(0, 10);
@@ -426,16 +349,14 @@ const fetchShareStats = async (database: Database, now = new Date()): Promise<Sh
       date,
       id: `share-stats-day:${date}`,
       mergeRequestWalkthroughs: 0,
-      plans: plansByDate.get(date) ?? 0,
       walkthroughs: walkthroughsByDate.get(date) ?? 0,
     };
   });
   return {
     days,
     id: 'share-stats',
-    maxDailyShares: Math.max(0, ...days.flatMap((day) => [day.plans, day.walkthroughs])),
+    maxDailyShares: Math.max(0, ...days.map((day) => day.walkthroughs)),
     totalMergeRequestWalkthroughs: 0,
-    totalPlans: planTotals[0]?.count ?? 0,
     totalWalkthroughs: walkthroughTotals[0]?.count ?? 0,
   };
 };
@@ -445,42 +366,11 @@ const shareCommentBodySchema = z
   .trim()
   .min(1)
   .max(128 * 1024);
-const shareCommentAnchorBlockSchema = z.object({
-  fingerprint: z.string().min(1).max(256),
-  path: z.array(z.number().int().min(0).max(1_000_000)).max(64),
-  runtimeKey: z.string().max(256).optional(),
-  text: z.string().max(64 * 1024),
-  type: z.string().min(1).max(64),
-});
-export const shareCommentAnchorSchema = z
-  .object({
-    block: shareCommentAnchorBlockSchema,
-    kind: z.enum(['block', 'text']),
-    quote: z
-      .object({
-        end: z.number().int().min(0).max(1_000_000),
-        exact: z.string().max(64 * 1024),
-        prefix: z.string().max(1024),
-        start: z.number().int().min(0).max(1_000_000),
-        suffix: z.string().max(1024),
-      })
-      .refine(({ end, start }) => end >= start, 'Invalid quote range.')
-      .optional(),
-    version: z.literal(1),
-  })
-  .refine(({ kind, quote }) => kind !== 'text' || quote != null, {
-    message: 'Text anchors require a quote.',
-    path: ['quote'],
-  });
 const walkthroughCommentTargetBaseSchema = z.object({
   filePath: z.string().min(1).max(4096),
   kind: z.literal('walkthrough-diff'),
 });
 export const shareCommentTargetSchema = z.union([
-  z.object({
-    anchor: shareCommentAnchorSchema,
-    kind: z.literal('plan'),
-  }),
   walkthroughCommentTargetBaseSchema.extend({
     anchor: z.literal('file'),
   }),
@@ -499,7 +389,6 @@ export const shareCommentTargetSchema = z.union([
 const createShareCommentThreadInput = z.object({
   body: shareCommentBodySchema,
   shareId: z.string().min(1).max(256),
-  shareType: z.enum(['plan', 'walkthrough']),
   target: shareCommentTargetSchema,
 });
 const replyShareCommentInput = z.object({
@@ -522,7 +411,6 @@ const resolveShareCommentThreadInput = z.object({
 });
 
 const databaseViews = {
-  planBySlug: planDataView,
   shareCommentMessage: shareCommentMessageDataView,
   shareCommentThread: shareCommentThreadDataView,
   uploadIntentByCode: uploadIntentDataView,
@@ -542,23 +430,12 @@ const getCommentThread = async (context: SharingFateContext, threadId: string) =
 };
 
 const getThreadOwnerId = async (context: SharingFateContext, thread: ShareCommentThreadRow) => {
-  if (thread.planId) {
-    const [record] = await context.db
-      .select({ ownerId: plan.sharedByUserId })
-      .from(plan)
-      .where(eq(plan.id, thread.planId))
-      .limit(1);
-    return record?.ownerId ?? null;
-  }
-  if (thread.walkthroughId) {
-    const [record] = await context.db
-      .select({ ownerId: walkthrough.sharedByUserId })
-      .from(walkthrough)
-      .where(eq(walkthrough.id, thread.walkthroughId))
-      .limit(1);
-    return record?.ownerId ?? null;
-  }
-  return null;
+  const [record] = await context.db
+    .select({ ownerId: walkthrough.sharedByUserId })
+    .from(walkthrough)
+    .where(eq(walkthrough.id, thread.walkthroughId))
+    .limit(1);
+  return record?.ownerId ?? null;
 };
 
 export const createSharingFateServer = ({
@@ -614,37 +491,20 @@ export const createSharingFateServer = ({
     return record;
   };
 
-  const notifyThreadChange = (thread: Pick<ShareCommentThreadRow, 'planId' | 'walkthroughId'>) => {
-    if (thread.planId) {
-      return onShareChanged?.('plan', thread.planId);
-    }
-    if (thread.walkthroughId) {
-      return onShareChanged?.('walkthrough', thread.walkthroughId);
-    }
+  const notifyThreadChange = (thread: Pick<ShareCommentThreadRow, 'walkthroughId'>) => {
+    return onShareChanged?.(thread.walkthroughId);
   };
 
   const publishThreadInsert = (thread: ShareCommentThreadRow) => {
-    if (thread.planId) {
-      live
-        ?.connection('Plan.commentThreads', { id: thread.planId })
-        .appendNode('ShareCommentThread', thread.id);
-    } else if (thread.walkthroughId) {
-      live
-        ?.connection('Walkthrough.commentThreads', { id: thread.walkthroughId })
-        .appendNode('ShareCommentThread', thread.id);
-    }
+    live
+      ?.connection('Walkthrough.commentThreads', { id: thread.walkthroughId })
+      .appendNode('ShareCommentThread', thread.id);
   };
 
   const publishThreadDelete = (thread: ShareCommentThreadRow) => {
-    if (thread.planId) {
-      live
-        ?.connection('Plan.commentThreads', { id: thread.planId })
-        .deleteEdge('ShareCommentThread', thread.id);
-    } else if (thread.walkthroughId) {
-      live
-        ?.connection('Walkthrough.commentThreads', { id: thread.walkthroughId })
-        .deleteEdge('ShareCommentThread', thread.id);
-    }
+    live
+      ?.connection('Walkthrough.commentThreads', { id: thread.walkthroughId })
+      .deleteEdge('ShareCommentThread', thread.id);
     live?.delete('ShareCommentThread', thread.id);
   };
 
@@ -688,43 +548,6 @@ export const createSharingFateServer = ({
     },
     live,
     mutations: {
-      'plan.delete': {
-        input: deleteShareInput,
-        resolve: async ({
-          ctx,
-          input,
-          select,
-        }: {
-          ctx: SharingFateContext;
-          input: z.infer<typeof deleteShareInput>;
-          select: Array<string>;
-        }) => {
-          const owner = await requireAuthenticatedUser(ctx);
-          const [record] = await ctx.db.select().from(plan).where(eq(plan.id, input.id)).limit(1);
-          if (!record) {
-            throw new FateRequestError('NOT_FOUND', 'Shared plan not found.');
-          }
-          if (record.sharedByUserId !== owner.id) {
-            throw new FateRequestError('FORBIDDEN', 'Only the share owner can delete this plan.');
-          }
-          const deleted = await createResolver({
-            ctx,
-            select,
-            view: planDataView,
-          }).resolve(record);
-          await ctx.env.WALKTHROUGH_BUCKET.delete(record.objectKey);
-          const deletedRows = await ctx.db
-            .delete(plan)
-            .where(and(eq(plan.id, record.id), eq(plan.sharedByUserId, owner.id)))
-            .returning({ id: plan.id });
-          if (deletedRows.length === 0) {
-            throw new FateRequestError('NOT_FOUND', 'Shared plan not found.');
-          }
-          await onShareChanged?.('plan', record.id);
-          return deleted;
-        },
-        type: 'Plan',
-      },
       'shareComment.createThread': {
         input: createShareCommentThreadInput,
         resolve: async ({
@@ -740,83 +563,41 @@ export const createSharingFateServer = ({
           const now = new Date();
           const threadId = crypto.randomUUID();
           const messageId = crypto.randomUUID();
-          let thread: ShareCommentThreadRow;
-
-          if (input.shareType === 'plan') {
-            if (input.target.kind !== 'plan') {
-              throw new FateRequestError('BAD_REQUEST', 'A plan comment needs a plan target.');
-            }
-            const [record] = await ctx.db
-              .select({ id: plan.id })
-              .from(plan)
-              .where(eq(plan.id, input.shareId))
-              .limit(1);
-            if (!record) {
-              throw new FateRequestError('NOT_FOUND', 'Shared plan not found.');
-            }
-            thread = {
-              anchorJson: JSON.stringify(input.target.anchor),
-              createdAt: now,
-              filePath: null,
-              id: threadId,
-              kind: 'plan',
-              lineNumber: null,
-              planId: record.id,
-              resolvedAt: null,
-              sectionId: null,
-              side: null,
-              sourceThreadId: null,
-              startLineNumber: null,
-              startSide: null,
-              status: 'open',
-              updatedAt: now,
-              walkthroughId: null,
-            };
-          } else {
-            if (input.target.kind === 'plan') {
-              throw new FateRequestError(
-                'BAD_REQUEST',
-                'A walkthrough comment needs a walkthrough target.',
-              );
-            }
-            const [record] = await ctx.db
-              .select({
-                filesIndexedAt: walkthrough.filesIndexedAt,
-                id: walkthrough.id,
-                objectKey: walkthrough.objectKey,
-              })
-              .from(walkthrough)
-              .where(eq(walkthrough.id, input.shareId))
-              .limit(1);
-            if (!record) {
-              throw new FateRequestError('NOT_FOUND', 'Shared walkthrough not found.');
-            }
-            if (input.target.kind === 'walkthrough-diff') {
-              await validateWalkthroughCommentFile(ctx, record, input.target.filePath);
-            }
-            const lineTarget =
-              input.target.kind === 'walkthrough-diff' && input.target.anchor !== 'file'
-                ? input.target
-                : null;
-            thread = {
-              anchorJson: null,
-              createdAt: now,
-              filePath: input.target.kind === 'walkthrough-diff' ? input.target.filePath : null,
-              id: threadId,
-              kind: input.target.kind,
-              lineNumber: lineTarget?.lineNumber ?? null,
-              planId: null,
-              resolvedAt: null,
-              sectionId: lineTarget?.sectionId ?? null,
-              side: lineTarget?.side ?? null,
-              sourceThreadId: null,
-              startLineNumber: lineTarget?.startLineNumber ?? null,
-              startSide: lineTarget?.startSide ?? null,
-              status: 'open',
-              updatedAt: now,
-              walkthroughId: record.id,
-            };
+          const [record] = await ctx.db
+            .select({
+              filesIndexedAt: walkthrough.filesIndexedAt,
+              id: walkthrough.id,
+              objectKey: walkthrough.objectKey,
+            })
+            .from(walkthrough)
+            .where(eq(walkthrough.id, input.shareId))
+            .limit(1);
+          if (!record) {
+            throw new FateRequestError('NOT_FOUND', 'Shared walkthrough not found.');
           }
+          if (input.target.kind === 'walkthrough-diff') {
+            await validateWalkthroughCommentFile(ctx, record, input.target.filePath);
+          }
+          const lineTarget =
+            input.target.kind === 'walkthrough-diff' && input.target.anchor !== 'file'
+              ? input.target
+              : null;
+          const thread: ShareCommentThreadRow = {
+            createdAt: now,
+            filePath: input.target.kind === 'walkthrough-diff' ? input.target.filePath : null,
+            id: threadId,
+            kind: input.target.kind,
+            lineNumber: lineTarget?.lineNumber ?? null,
+            resolvedAt: null,
+            sectionId: lineTarget?.sectionId ?? null,
+            side: lineTarget?.side ?? null,
+            sourceThreadId: null,
+            startLineNumber: lineTarget?.startLineNumber ?? null,
+            startSide: lineTarget?.startSide ?? null,
+            status: 'open',
+            updatedAt: now,
+            walkthroughId: record.id,
+          };
 
           await ctx.db.batch([
             ctx.db.insert(shareCommentThread).values(thread),
@@ -1030,7 +811,6 @@ export const createSharingFateServer = ({
               .set({ updatedAt: now })
               .where(eq(shareCommentThread.id, message.threadId))
               .returning({
-                planId: shareCommentThread.planId,
                 walkthroughId: shareCommentThread.walkthroughId,
               }),
           ]);
@@ -1087,55 +867,13 @@ export const createSharingFateServer = ({
           if (deletedRows.length === 0) {
             throw new FateRequestError('NOT_FOUND', 'Shared walkthrough not found.');
           }
-          await onShareChanged?.('walkthrough', record.id);
+          await onShareChanged?.(record.id);
           return deleted;
         },
         type: 'Walkthrough',
       },
     },
     queries: {
-      planBySlug: {
-        resolve: async ({
-          ctx,
-          input,
-          select,
-        }: {
-          ctx: SharingFateContext;
-          input: { args?: { slug: string } };
-          select: Array<string>;
-        }) => {
-          const slug = input.args?.slug;
-          if (!slug) {
-            throw new FateRequestError('BAD_REQUEST', 'A plan slug is required.');
-          }
-          const [record] = await ctx.db
-            .select({
-              commentsImportedAt: plan.commentsImportedAt,
-              id: plan.id,
-              objectKey: plan.objectKey,
-            })
-            .from(plan)
-            .where(eq(plan.slug, slug))
-            .limit(1);
-          if (!record) {
-            return null;
-          }
-          if (
-            select.some(
-              (field) => field === 'commentThreads' || field.startsWith('commentThreads.'),
-            )
-          ) {
-            await ensurePlanCommentsImported(ctx.db, ctx.env.WALKTHROUGH_BUCKET, record);
-          }
-          return sources.resolveById({
-            ctx,
-            id: record.id,
-            input: { select },
-            view: planDataView,
-          });
-        },
-        type: 'Plan',
-      },
       sharingStats: {
         resolve: async ({ ctx, select }: { ctx: SharingFateContext; select: Array<string> }) =>
           createResolver({

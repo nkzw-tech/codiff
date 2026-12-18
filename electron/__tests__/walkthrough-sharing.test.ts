@@ -2,35 +2,25 @@ import { createRequire } from 'node:module';
 import { expect, test } from 'vite-plus/test';
 
 const require = createRequire(import.meta.url);
-const { resolvePlanShareTarget, resolveWalkthroughShareTarget } =
-  require('../walkthrough-sharing.cjs') as {
-    resolvePlanShareTarget: (options: {
-      email?: string;
-      forcePublic?: boolean;
-      overrideUrl?: string;
-    }) => {
-      authenticated: boolean;
-      internal: boolean;
-      serviceUrl: string;
-    };
-    resolveWalkthroughShareTarget: (options: {
-      email?: string;
-      forcePublic?: boolean;
-      overrideUrl?: string;
-    }) => {
-      authenticated: boolean;
-      internal: boolean;
-      serviceUrl: string;
-    };
+const { resolveWalkthroughShareTarget } = require('../walkthrough-sharing.cjs') as {
+  resolveWalkthroughShareTarget: (options: {
+    email?: string;
+    forcePublic?: boolean;
+    overrideUrl?: string;
+  }) => {
+    authenticated: boolean;
+    internal: boolean;
+    serviceUrl: string;
   };
+};
 
 test('routes users without a Cloudflare Git identity to the public service', () => {
-  expect(resolvePlanShareTarget({})).toEqual({
+  expect(resolveWalkthroughShareTarget({})).toEqual({
     authenticated: false,
     internal: false,
     serviceUrl: 'https://codiff.dev',
   });
-  expect(resolvePlanShareTarget({ overrideUrl: 'http://localhost:6002/' })).toEqual({
+  expect(resolveWalkthroughShareTarget({ overrideUrl: 'http://localhost:6002/' })).toEqual({
     authenticated: false,
     internal: false,
     serviceUrl: 'http://localhost:6002',

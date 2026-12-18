@@ -9,7 +9,7 @@ const { parseReviewUrl } = require('./review-source.cjs');
 /**
  * @typedef {import('../core/types.ts').ReviewSource} ReviewSource
  * @typedef {import('../core/types.ts').CodiffLaunchOptions} CodiffLaunchOptions
- * @typedef {{key: string; repositoryRoot: string; sourceKey: string; planDirectory?: string; range?: Extract<ReviewSource, {type: 'range'}>}} WindowIdentity
+ * @typedef {{key: string; repositoryRoot: string; sourceKey: string; range?: Extract<ReviewSource, {type: 'range'}>}} WindowIdentity
  * @typedef {{number: number; owner: string; repo: string}} ParsedPullRequest
  */
 
@@ -188,18 +188,6 @@ const getResolvedSourceKey = (source) => {
  * @returns {Promise<WindowIdentity | null>}
  */
 const getWindowIdentity = async (repositoryPath, launchOptions = {}) => {
-  if (launchOptions.planFile) {
-    const planPath = getRealPath(launchOptions.planFile);
-    const resultPath = launchOptions.planResultFile
-      ? getRealPath(launchOptions.planResultFile)
-      : 'standalone';
-    return {
-      key: `plan:${planPath}\0${resultPath}`,
-      planDirectory: dirname(planPath),
-      repositoryRoot: getRealPath(repositoryPath),
-      sourceKey: `plan:${planPath}`,
-    };
-  }
   const repositoryRoot = resolveRepositoryRoot(repositoryPath);
   const source = launchOptions.source;
   if (source?.type === 'range') {

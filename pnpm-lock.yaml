@@ -366,9 +366,6 @@ importers:
       react-dom:
         specifier: ^19.2.0
         version: 19.3.1(react@19.3.1)
-      valibot:
-        specifier: ^1.6.0
-        version: 1.6.0(typescript@7.0.2)
 
   service:
     dependencies:

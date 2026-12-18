@@ -22,6 +22,13 @@
       "when": 1788480648000,
       "tag": "0003_better_auth_account_issuer",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797556952452,
+      "tag": "20261218012232_walkthrough_sharing",
+      "breakpoints": true
     }
   ]
 }

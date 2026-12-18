@@ -77,7 +77,6 @@ const { releasePageUrl } = require('./update-check.cjs');
 const { createUpdater, resolveUpdateStrategy } = require('./updater.cjs');
 const { parseReviewUrl, resolveReviewUrl } = require('./review-source.cjs');
 const {
-  getPlanWindowTitle,
   getRepositoryWindowTitle,
   restoreRepositoryWindowTitleAfterLoad,
 } = require('./window-title.cjs');
@@ -128,10 +127,7 @@ const {
 } = require('./review-state.cjs');
 const { readStoredWalkthrough, writeStoredWalkthrough } = require('./walkthrough-store.cjs');
 const { uploadSharedSnapshot } = require('./shared-walkthrough-upload.cjs');
-const {
-  resolvePlanShareTarget,
-  resolveWalkthroughShareTarget,
-} = require('./walkthrough-sharing.cjs');
+const { resolveWalkthroughShareTarget } = require('./walkthrough-sharing.cjs');
 const { createCloudflareAccessClient } = require('./cloudflare-access.cjs');
 const { mergeWalkthroughContexts } = require('./walkthrough-context.cjs');
 const {
@@ -146,8 +142,6 @@ const {
   createRepositoryWatcherCoordinator,
   readRepositoryWatcherSnapshot,
 } = require('./repository-watcher.cjs');
-const { getPlanReviewPath, readPlanReview, writePlanReview } = require('./plan-review.cjs');
-const { createSharedPlanSnapshot } = require('./shared-plan.cjs');
 const { createWalkthroughProgressReporter } = require('./walkthrough-progress.cjs');
 
 /**
@@ -182,14 +176,8 @@ const windowHandoffKeys = new Map();
 const windowRepositoryRequests = new Map();
 /** @type {Map<number, number>} */
 const walkthroughProgressGenerations = new Map();
-/** @type {Map<number, string>} */
-const planInitialVersions = new Map();
-/** @type {Set<number>} */
-const readyPlanWindows = new Set();
 /** @type {Map<number, Map<string, () => void>>} */
 const markdownDocumentWatchers = new Map();
-/** @type {Set<number>} */
-const completedPlanWindows = new Set();
 /** @type {Set<import('electron').BrowserWindow>} */
 const openWindows = new Set();
 const pendingCommentsClipboardController = createPendingCommentsClipboardController({ clipboard });
@@ -283,18 +271,11 @@ const openConfigFile = async () => {
 /** @param {number} webContentsId */
 const getWindowRepositoryRoot = (webContentsId) => {
   const identity = windowIdentities.get(webContentsId);
-  // Relative file actions in a plan window are scoped to the document's directory.
-  return (
-    identity?.planDirectory ||
-    identity?.repositoryRoot ||
-    windowRepositories.get(webContentsId) ||
-    getLaunchPath()
-  );
+  return identity?.repositoryRoot || windowRepositories.get(webContentsId) || getLaunchPath();
 };
 
 /** @param {number} webContentsId */
 const getMarkdownDocumentContext = (webContentsId) => ({
-  planFile: windowLaunchOptions.get(webContentsId)?.planFile,
   repositoryRoot: getWindowRepositoryRoot(webContentsId),
 });
 
@@ -356,7 +337,7 @@ const clearMarkdownDocumentWatchers = (webContentsId) => {
 
 /**
  * @param {import('electron').WebContents} webContents
- * @param {{kind: 'plan' | 'repository'; path: string}} request
+ * @param {{kind: 'repository'; path: string}} request
  */
 const ensureMarkdownDocumentWatcher = (webContents, request) => {
   const webContentsId = webContents.id;
@@ -387,46 +368,6 @@ const ensureMarkdownDocumentWatcher = (webContents, request) => {
     }),
   );
   markdownDocumentWatchers.set(webContentsId, watchers);
-};
-
-/**
- * @param {number} webContentsId
- * @param {'canceled' | 'closed' | 'done' | 'open'} status
- * @param {import('../core/types.ts').PlanReview} [review]
- */
-const writePlanResult = (webContentsId, status, review) => {
-  const launchOptions = windowLaunchOptions.get(webContentsId);
-  if (!launchOptions?.planFile || !launchOptions.planResultFile) {
-    return;
-  }
-  if (status === 'done' || status === 'closed') {
-    completedPlanWindows.add(webContentsId);
-  } else if (completedPlanWindows.has(webContentsId)) {
-    return;
-  }
-
-  try {
-    writeFileSync(
-      launchOptions.planResultFile,
-      `${JSON.stringify({
-        path: launchOptions.planFile,
-        pid: process.pid,
-        ...(review
-          ? { reviewPath: getPlanReviewPath(app.getPath('userData'), launchOptions.planFile) }
-          : {}),
-        ...(review ? { review } : {}),
-        ...(review && planInitialVersions.has(webContentsId)
-          ? {
-              documentChanged: review.document.version !== planInitialVersions.get(webContentsId),
-            }
-          : {}),
-        status,
-      })}\n`,
-      'utf8',
-    );
-  } catch {
-    // The waiting process may have been interrupted and removed its temporary result directory.
-  }
 };
 
 /** @param {number} webContentsId */
@@ -1208,25 +1149,20 @@ const createWindow = (
   }
   windowRepositories.set(webContentsId, identity?.repositoryRoot || repositoryPath);
   windowLaunchOptions.set(webContentsId, launchOptions);
-  const initialRepositoryStatePromise = launchOptions.planFile
-    ? null
-    : preloadedRepositoryState ||
-      readInitialRepositoryStateWithConfig(repositoryPath, launchOptions);
-  const initialRepositoryState = initialRepositoryStatePromise?.then((state) => {
+  const initialRepositoryStatePromise =
+    preloadedRepositoryState || readInitialRepositoryStateWithConfig(repositoryPath, launchOptions);
+  const initialRepositoryState = initialRepositoryStatePromise.then((state) => {
     if (!window.isDestroyed()) {
       storeResolvedRepositoryState(webContentsId, state);
     }
     return state;
   });
-  initialRepositoryState?.catch(() => {});
-  if (initialRepositoryState) {
-    setInitialRepositoryState(webContentsId, launchOptions, initialRepositoryState);
-  }
+  initialRepositoryState.catch(() => {});
+  setInitialRepositoryState(webContentsId, launchOptions, initialRepositoryState);
   if (
-    initialRepositoryState &&
-    (!launchOptions.source ||
-      launchOptions.source.type === 'branch' ||
-      launchOptions.source.type === 'branch-working-tree')
+    !launchOptions.source ||
+    launchOptions.source.type === 'branch' ||
+    launchOptions.source.type === 'branch-working-tree'
   ) {
     void initialRepositoryState
       .then((state) => {
@@ -1283,21 +1219,6 @@ const createWindow = (
       });
     } catch {}
 
-    if (launchOptions.planFile) {
-      if (completedPlanWindows.has(webContentsId)) {
-        return;
-      }
-      if (!readyPlanWindows.has(webContentsId)) {
-        writePlanResult(webContentsId, 'canceled');
-        return;
-      }
-      event.preventDefault();
-      if (!window.webContents.isDestroyed()) {
-        window.webContents.send('codiff:planCloseRequested');
-      }
-      return;
-    }
-
     if (allowClose || quitting || !config.settings.copyCommentsOnClose) {
       return;
     }
@@ -1320,9 +1241,6 @@ const createWindow = (
     definitionSearchCoordinator.cancel(webContentsId);
     repositoryWatcherCoordinator.detach(webContentsId);
     clearMarkdownDocumentWatchers(webContentsId);
-    completedPlanWindows.delete(webContentsId);
-    planInitialVersions.delete(webContentsId);
-    readyPlanWindows.delete(webContentsId);
     windowIdentities.delete(webContentsId);
     windowRevealControllers.delete(webContentsId);
     windowInitialRepositoryStates.delete(webContentsId);
@@ -1339,40 +1257,11 @@ const createWindow = (
   });
   window.webContents.on('render-process-gone', () => {
     definitionSearchCoordinator.cancel(webContentsId);
-    writePlanResult(webContentsId, 'canceled');
   });
-  window.webContents.on(
-    'did-fail-load',
-    (_event, errorCode, _errorDescription, _url, isMainFrame) => {
-      if (isMainFrame && errorCode !== -3) {
-        writePlanResult(webContentsId, 'canceled');
-      }
-    },
-  );
   window.webContents.on('did-finish-load', () => {
-    const currentLaunchOptions = windowLaunchOptions.get(webContentsId);
-    if (!currentLaunchOptions?.planFile) {
-      // The renderer's static HTML title can replace the title set while repository state loads.
-      // Reapply the resolved title after every navigation so the native window list stays useful.
-      void restoreRepositoryWindowTitleAfterLoad(window, initialRepositoryState).catch(() => {});
-      return;
-    }
-    // The renderer's static HTML title replaces constructor titles during navigation.
-    // Set this after every plan load so native window lists keep the plan filename.
-    window.setTitle(getPlanWindowTitle(currentLaunchOptions.planFile));
-    void readMarkdownDocument(
-      { kind: 'plan', path: currentLaunchOptions.planFile },
-      getMarkdownDocumentContext(webContentsId),
-    ).then(
-      (document) => {
-        if (!planInitialVersions.has(webContentsId)) {
-          planInitialVersions.set(webContentsId, document.version);
-        }
-      },
-      () => {
-        writePlanResult(webContentsId, 'canceled');
-      },
-    );
+    // The renderer's static HTML title can replace the title set while repository state loads.
+    // Reapply the resolved title after every navigation so the native window list stays useful.
+    void restoreRepositoryWindowTitleAfterLoad(window, initialRepositoryState).catch(() => {});
   });
 
   const rendererURL = process.env.ELECTRON_RENDERER_URL;
@@ -1410,19 +1299,6 @@ const getWalkthroughShareContext = async (webContentsId) => {
 
   return {
     target: resolveWalkthroughShareTarget({
-      email: uploader.email,
-      overrideUrl: process.env.CODIFF_SHARE_SERVER_URL,
-    }),
-    uploader,
-  };
-};
-
-/** @param {number} webContentsId */
-const getPlanShareContext = async (webContentsId) => {
-  const repositoryPath = windowRepositories.get(webContentsId) || getLaunchPath();
-  const uploader = await readGitIdentity(repositoryPath);
-  return {
-    target: resolvePlanShareTarget({
       email: uploader.email,
       overrideUrl: process.env.CODIFF_SHARE_SERVER_URL,
     }),
@@ -1486,7 +1362,7 @@ const focusOrCreateWindow = async (
   launchOptions = { repositoryPathProvided: true, walkthrough: false },
   preloadedRepositoryState = undefined,
 ) => {
-  if (launchOptions.source?.type === 'range' && !launchOptions.planFile) {
+  if (launchOptions.source?.type === 'range') {
     if (!openWindows.size) {
       // Open the first window while Git reads the range. A second launch can match it once loaded.
       const state =
@@ -1516,22 +1392,16 @@ const focusOrCreateWindow = async (
 
   if (matchingWindow) {
     const matchingWebContentsId = matchingWindow.webContents.id;
-    if (launchOptions.planFile || launchOptions.walkthrough || launchOptions.walkthroughFile) {
+    if (launchOptions.walkthrough || launchOptions.walkthroughFile) {
       walkthroughLaunchController.clear(matchingWebContentsId);
       windowRepositories.set(matchingWebContentsId, identity?.repositoryRoot || repositoryPath);
       windowLaunchOptions.set(matchingWebContentsId, launchOptions);
-      if (launchOptions.planFile) {
-        planInitialVersions.delete(matchingWebContentsId);
-        readyPlanWindows.delete(matchingWebContentsId);
-        windowInitialRepositoryStates.delete(matchingWebContentsId);
-      } else {
-        setInitialRepositoryState(
-          matchingWebContentsId,
-          launchOptions,
-          preloadedRepositoryState ||
-            readInitialRepositoryStateWithConfig(repositoryPath, launchOptions),
-        );
-      }
+      setInitialRepositoryState(
+        matchingWebContentsId,
+        launchOptions,
+        preloadedRepositoryState ||
+          readInitialRepositoryStateWithConfig(repositoryPath, launchOptions),
+      );
       if (identity) {
         windowIdentities.set(matchingWebContentsId, identity);
       }
@@ -1918,9 +1788,6 @@ ipcMain.handle('codiff:resolvePullRequestUrl', (event, value) => {
 
 ipcMain.handle('codiff:getMarkdownDocument', async (event, request) => {
   const document = await readMarkdownDocument(request, getMarkdownDocumentContext(event.sender.id));
-  if (request.kind === 'plan' && !planInitialVersions.has(event.sender.id)) {
-    planInitialVersions.set(event.sender.id, document.version);
-  }
   ensureMarkdownDocumentWatcher(event.sender, request);
   return document;
 });
@@ -1966,42 +1833,6 @@ ipcMain.handle('codiff:saveMarkdownDocument', async (event, request) => {
     }
     throw error;
   }
-});
-
-ipcMain.handle('codiff:getPlanReview', async (event) => {
-  const launchOptions = windowLaunchOptions.get(event.sender.id);
-  if (!launchOptions?.planFile) {
-    throw new Error('This window does not have a plan document.');
-  }
-  return readPlanReview(app.getPath('userData'), launchOptions.planFile);
-});
-
-ipcMain.handle('codiff:savePlanReview', async (event, review) => {
-  const launchOptions = windowLaunchOptions.get(event.sender.id);
-  if (!launchOptions?.planFile) {
-    throw new Error('This window does not have a plan document.');
-  }
-  return writePlanReview(app.getPath('userData'), launchOptions.planFile, review);
-});
-
-ipcMain.handle('codiff:completePlan', async (event, review, requestedStatus) => {
-  const launchOptions = windowLaunchOptions.get(event.sender.id);
-  if (!launchOptions?.planFile) {
-    throw new Error('This window does not have a plan document.');
-  }
-  const status = requestedStatus === 'closed' ? 'closed' : 'done';
-  const savedReview = await writePlanReview(
-    app.getPath('userData'),
-    launchOptions.planFile,
-    review,
-  );
-  writePlanResult(event.sender.id, status, savedReview);
-  BrowserWindow.fromWebContents(event.sender)?.close();
-});
-
-ipcMain.handle('codiff:markPlanReady', async (event) => {
-  readyPlanWindows.add(event.sender.id);
-  writePlanResult(event.sender.id, 'open');
 });
 
 ipcMain.handle(
@@ -2243,39 +2074,10 @@ ipcMain.handle('codiff:shareWalkthrough', async (event, snapshot) => {
   return shareSnapshot(getWalkthroughShareContext(event.sender.id), snapshot);
 });
 
-ipcMain.handle('codiff:sharePlan', async (event, review) => {
-  const launchOptions = windowLaunchOptions.get(event.sender.id);
-  if (!launchOptions?.planFile) {
-    return {
-      reason: 'This window does not have a plan document.',
-      status: 'failed',
-    };
-  }
-  const document = await readMarkdownDocument(
-    { kind: 'plan', path: launchOptions.planFile },
-    getMarkdownDocumentContext(event.sender.id),
-  );
-  const agent = await resolveRequestAgent(event.sender.id);
-  const sessionId = launchOptions[agent.sessionLaunchOptionKey];
-  return shareSnapshot(
-    getPlanShareContext(event.sender.id),
-    createSharedPlanSnapshot({
-      agent: agent.id,
-      codiffVersion: app.getVersion(),
-      content: document.content,
-      filePath: launchOptions.planFile,
-      review,
-      sessionId,
-      theme: config.settings.theme,
-    }),
-  );
-});
-
 ipcMain.handle('codiff:getFeatureFlags', async (event) => {
   const sharing = Boolean((await getWalkthroughShareContext(event.sender.id)).target);
   return {
-    planSharing: sharing,
-    walkthroughSharing: windowLaunchOptions.get(event.sender.id)?.planFile ? false : sharing,
+    walkthroughSharing: sharing,
   };
 });
 

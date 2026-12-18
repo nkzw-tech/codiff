@@ -10,7 +10,6 @@ import { errorMessage, signInWithGitHub, usePageTitle } from './utils.ts';
 const UploadIntentView = view<UploadIntent>()({
   expiresAt: true,
   id: true,
-  shareKind: true,
   status: true,
   walkthroughSlug: true,
 });
@@ -55,12 +54,12 @@ const IntentStatus = ({
   useEffect(() => {
     if (intent.status === 'uploaded' && intent.walkthroughSlug) {
       window.location.replace(
-        routeUrl(intent.shareKind === 'plan' ? '/p/[slug]' : '/w/[slug]', {
+        routeUrl('/w/[slug]', {
           params: { slug: intent.walkthroughSlug },
         }),
       );
     }
-  }, [intent.shareKind, intent.status, intent.walkthroughSlug]);
+  }, [intent.status, intent.walkthroughSlug]);
 
   useEffect(() => {
     if (intent.status === 'uploaded' || expired) {

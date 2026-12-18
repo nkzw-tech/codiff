@@ -10,7 +10,6 @@ const fateServer = createSharingFateServer({
 test('enables live subscriptions for every shared service entity', () => {
   expect(fateServer.manifest.live).toEqual(fateServer.manifest.types);
   expect(Object.keys(fateServer.manifest.live)).toEqual([
-    'Plan',
     'ShareCommentMessage',
     'ShareCommentThread',
     'ShareStats',

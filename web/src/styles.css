@@ -386,9 +386,6 @@ body {
 }
 
 .codiff-web-stats-totals {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-bottom: 16px;
 }
 
@@ -455,15 +452,11 @@ body {
 }
 
 .codiff-web-stats-legend span::before {
-  background: var(--stats-plans, #6c63ff);
+  background: var(--stats-walkthroughs, #28a57a);
   border-radius: 50%;
   content: '';
   height: 8px;
   width: 8px;
-}
-
-.codiff-web-stats-legend span[data-series='walkthroughs']::before {
-  background: var(--stats-walkthroughs, #28a57a);
 }
 
 .codiff-web-stats-chart-scroll {
@@ -489,10 +482,6 @@ body {
   vector-effect: non-scaling-stroke;
 }
 
-.codiff-web-stats-line-plans {
-  stroke: var(--stats-plans, #6c63ff);
-}
-
 .codiff-web-stats-line-walkthroughs {
   stroke: var(--stats-walkthroughs, #28a57a);
 }
@@ -501,10 +490,6 @@ body {
   stroke: var(--file-bg);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
-}
-
-.codiff-web-stats-point-plans {
-  fill: var(--stats-plans, #6c63ff);
 }
 
 .codiff-web-stats-point-walkthroughs {
@@ -1023,10 +1008,6 @@ body {
 
   .codiff-web-stats {
     padding-top: 36px;
-  }
-
-  .codiff-web-stats-totals {
-    grid-template-columns: 1fr;
   }
 
   .codiff-web-stats-chart-card {

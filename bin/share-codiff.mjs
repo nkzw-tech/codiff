@@ -10,7 +10,6 @@ import { getReviewSource, parseArguments, resolvePullRequestTargetUrl } from './
 
 const require = createRequire(import.meta.url);
 const { shareWalkthroughFile } = require('../electron/headless-walkthrough-share.cjs');
-const { sharePlanFile } = require('../electron/headless-plan-share.cjs');
 
 const openExternal = (url) =>
   new Promise((resolveOpen, reject) => {
@@ -53,19 +52,14 @@ for (let index = 0; index < rawArgs.length; index += 1) {
 }
 
 const parsed = parseArguments(forwardedArgs);
-const planFilePath = parsed.planFilePath;
-if (!walkthroughFile && !planFilePath) {
-  process.stderr.write('share-codiff: missing --file <path> or --plan <path>.\n');
+if (!walkthroughFile) {
+  process.stderr.write('share-codiff: missing --file <path>.\n');
   process.exit(1);
 }
 
-const walkthroughFilePath = walkthroughFile ? resolve(walkthroughFile) : '';
-if (walkthroughFilePath && !existsSync(walkthroughFilePath)) {
+const walkthroughFilePath = resolve(walkthroughFile);
+if (!existsSync(walkthroughFilePath)) {
   process.stderr.write(`share-codiff: walkthrough file not found at ${walkthroughFilePath}.\n`);
-  process.exit(1);
-}
-if (planFilePath && (!existsSync(planFilePath) || !/\.md$/i.test(planFilePath))) {
-  process.stderr.write(`share-codiff: plan file not found or not Markdown: ${planFilePath}.\n`);
   process.exit(1);
 }
 
@@ -94,27 +88,16 @@ const source = getReviewSource({
 }) ?? { type: 'working-tree' };
 
 try {
-  const url = planFilePath
-    ? await sharePlanFile({
-        agent: parsed.agentBackend ?? undefined,
-        codiffVersion: packageJson.version,
-        forcePublic: parsed.public,
-        openExternal,
-        planFile: planFilePath,
-        repositoryPath: parsed.requestedPath,
-        serviceUrlOverride: process.env.CODIFF_SHARE_SERVER_URL,
-        sessionIds: parsed,
-      })
-    : await shareWalkthroughFile({
-        agent: parsed.agentBackend ?? undefined,
-        codiffVersion: packageJson.version,
-        forcePublic: parsed.public,
-        openExternal,
-        repositoryPath: parsed.requestedPath,
-        serviceUrlOverride: process.env.CODIFF_SHARE_SERVER_URL,
-        source,
-        walkthroughFile: walkthroughFilePath,
-      });
+  const url = await shareWalkthroughFile({
+    agent: parsed.agentBackend ?? undefined,
+    codiffVersion: packageJson.version,
+    forcePublic: parsed.public,
+    openExternal,
+    repositoryPath: parsed.requestedPath,
+    serviceUrlOverride: process.env.CODIFF_SHARE_SERVER_URL,
+    source,
+    walkthroughFile: walkthroughFilePath,
+  });
   if (openResult) {
     await openExternal(url);
   }

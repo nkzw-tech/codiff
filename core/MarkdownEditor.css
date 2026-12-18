@@ -166,14 +166,3 @@
   height: 0;
   pointer-events: none;
 }
-
-.codiff-markdown-content [data-markdown-annotation-block],
-.codiff-markdown-content mark[data-markdown-annotation-ids] {
-  background: var(--markdown-editor-annotation-bg, var(--tree-selection-bg));
-  border-radius: 4px;
-  color: inherit;
-}
-
-.codiff-markdown-content [data-markdown-annotation-active] {
-  background: var(--markdown-editor-annotation-active-bg, var(--tree-selection-bg));
-}

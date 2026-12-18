@@ -17,7 +17,7 @@ enum Interface {
 }
 
 /// By their names in `bin/arguments.js`.
-const APP_OPTIONS: &[&str] = &["completions", "plan", "public", "share"];
+const APP_OPTIONS: &[&str] = &["completions", "public", "share"];
 const TERMINAL_OPTIONS: &[&str] = &[
     "agy-data-dir",
     "agy-executable-path",
@@ -76,7 +76,7 @@ fn request(args: &[OsString]) -> Request {
             request.prints |=
                 ["help", "version", "walkthrough-guide", "check", "targets"].contains(&name);
             if value.is_none() {
-                skip_value = matches!(name, "plan" | "completions")
+                skip_value = name == "completions"
                     || command
                         .get_arguments()
                         .any(|arg| arg.get_long() == Some(name) && arg.get_action().takes_values());
@@ -312,7 +312,6 @@ mod tests {
             route(&["--agent", "opencode", "--opencode-session", "mr"], Some(Terminal)).unwrap(),
             Terminal
         );
-        assert_eq!(route(&["--plan", "-t"], Some(Terminal)).unwrap(), App);
         assert_eq!(route(&["--here"], Some(App)).unwrap(), Terminal);
         assert_eq!(
             route(&["https://gitlab.example/a/b/-/merge_requests/21"], Some(Terminal)).unwrap(),

@@ -157,7 +157,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
   const fate = useFateClient();
   const walkthrough = useView(WalkthroughPageView, walkthroughRef);
   const refetch = useRefetch(requestFor(walkthrough.slug));
-  const refreshComments = useShareRefresh('walkthrough', walkthrough.id, refetch);
+  const refreshComments = useShareRefresh(walkthrough.id, refetch);
   const snapshot = use(getManifest(walkthrough.slug));
   usePageTitle(snapshot.walkthrough.title);
   const [preferences, setPreferences] = useOnlineCodiffPreferences(snapshot.preferences ?? {});
@@ -277,11 +277,9 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
           input: {
             body: comment.body,
             shareId: walkthrough.id,
-            shareType: 'walkthrough',
             target,
           },
           optimistic: {
-            anchorJson: null,
             createdAt: now,
             filePath: comment.filePath,
             id: optimisticThreadId,
@@ -300,7 +298,6 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
                 updatedAt: now,
               },
             ],
-            planId: null,
             resolvedAt: null,
             sectionId: fileComment ? null : (target.sectionId ?? null),
             side: fileComment ? null : target.side,
@@ -330,11 +327,9 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
         input: {
           body,
           shareId: walkthrough.id,
-          shareType: 'walkthrough',
           target: { kind: 'walkthrough-general' },
         },
         optimistic: {
-          anchorJson: null,
           createdAt: now,
           filePath: null,
           id: optimisticThreadId,
@@ -353,7 +348,6 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
               updatedAt: now,
             },
           ],
-          planId: null,
           resolvedAt: null,
           side: null,
           startLineNumber: null,

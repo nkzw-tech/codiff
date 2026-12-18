@@ -150,8 +150,8 @@ const getWalkthroughHeaderNode = (blockId: string) => {
 
 const createLoadedMarkdownFile = (contents: string, fingerprint: string) => {
   const file = createChangedFileWithPatch(
-    'plan.md',
-    `diff --git a/plan.md b/plan.md\n@@ -1 +1 @@\n-# Original\n+${contents}`,
+    'notes.md',
+    `diff --git a/notes.md b/notes.md\n@@ -1 +1 @@\n-# Original\n+${contents}`,
   );
   return {
     ...file,
@@ -182,7 +182,7 @@ const createAddedMarkdownFile = (contents: string, fingerprint: string) => {
 
 const editMarkdown = async (container: HTMLElement) => {
   const button = container.querySelector<HTMLButtonElement>(
-    '.codiff-file-header button[aria-label="Edit plan.md"]',
+    '.codiff-file-header button[aria-label="Edit notes.md"]',
   );
   expect(button).not.toBeNull();
   await act(async () => button?.click());
@@ -196,17 +196,17 @@ const createCombinedFile = (contents: string, fingerprint: string) => {
     sections: [
       {
         ...section,
-        id: 'plan.md:commit',
+        id: 'notes.md:commit',
         kind: 'commit' as const,
         newFile: {
           contents: '# Committed\n',
           name: file.path,
         },
-        patch: 'diff --git a/plan.md b/plan.md\n@@ -1 +1 @@\n-# Original\n+# Committed\n',
+        patch: 'diff --git a/notes.md b/notes.md\n@@ -1 +1 @@\n-# Original\n+# Committed\n',
       },
       {
         ...section,
-        id: 'plan.md:unstaged',
+        id: 'notes.md:unstaged',
         kind: 'unstaged' as const,
         oldFile: {
           contents: '# Committed\n',
@@ -278,12 +278,12 @@ test.each(['added', 'untracked'] as const)(
     };
     await using view = await renderReact(<ReviewCodeViewHarness files={[file]} />);
     await waitFor(() => {
-      expect(view.container.querySelector('[aria-label="Preview plan.md"]')).not.toBeNull();
+      expect(view.container.querySelector('[aria-label="Preview notes.md"]')).not.toBeNull();
     });
     expect(view.container.querySelector('.codiff-markdown-diff')).toBeNull();
-    expect(view.container.querySelector('[aria-label="Edit plan.md"]:not(button)')).toBeNull();
+    expect(view.container.querySelector('[aria-label="Edit notes.md"]:not(button)')).toBeNull();
     expect(
-      view.container.querySelector('.codiff-file-header button[aria-label="Edit plan.md"]'),
+      view.container.querySelector('.codiff-file-header button[aria-label="Edit notes.md"]'),
     ).not.toBeNull();
   },
 );
@@ -293,7 +293,7 @@ test('modified Markdown opens as a rendered diff and source anchors navigate to 
   await using view = await renderReact(<ReviewCodeViewHarness files={[file]} />);
   expect(view.container.querySelector('del')?.textContent).toBe('Original');
   expect(view.container.querySelector('ins')?.textContent).toBe('Updated');
-  expect(view.container.querySelector('[aria-label="Edit plan.md"]:not(button)')).toBeNull();
+  expect(view.container.querySelector('[aria-label="Edit notes.md"]:not(button)')).toBeNull();
   await act(async () =>
     view.container.querySelector<HTMLButtonElement>('.codiff-markdown-source-anchor')?.click(),
   );
@@ -301,7 +301,7 @@ test('modified Markdown opens as a rendered diff and source anchors navigate to 
     expect(view.container.querySelector('.codiff-markdown-diff')).toBeNull();
     expect(codeViewMock.scrollTo).toHaveBeenCalledWith(
       expect.objectContaining({
-        id: 'diff:plan.md:unstaged',
+        id: 'diff:notes.md:unstaged',
         lineNumber: 1,
         side: 'deletions',
         type: 'line',
@@ -530,7 +530,7 @@ test('later edits to a newly added Markdown file are still shown as diffs', asyn
     <ReviewCodeViewHarness files={[{ ...file, sections: [firstSection, file.sections[1]!] }]} />,
   );
   expect(view.container.querySelectorAll('.codiff-markdown-diff')).toHaveLength(1);
-  expect(view.container.querySelector('[aria-label="Preview plan.md"]')).not.toBeNull();
+  expect(view.container.querySelector('[aria-label="Preview notes.md"]')).not.toBeNull();
 });
 
 test('finishing explicit Markdown editing flushes and returns to rendered changes', async () => {
@@ -541,12 +541,12 @@ test('finishing explicit Markdown editing flushes and returns to rendered change
   );
   expect(view.container.querySelector('.codiff-markdown-review-actions')).toBeNull();
   expect(
-    view.container.querySelector('.codiff-file-header button[aria-label="Edit plan.md"]')
+    view.container.querySelector('.codiff-file-header button[aria-label="Edit notes.md"]')
       ?.textContent,
   ).toBe('Edit');
   await editMarkdown(view.container);
   const done = view.container.querySelector<HTMLButtonElement>(
-    '.codiff-file-header button[aria-label="Done editing plan.md"]',
+    '.codiff-file-header button[aria-label="Done editing notes.md"]',
   );
   expect(done?.textContent).toBe('Done');
   expect(view.container.querySelector('.codiff-markdown-preview button')).toBeNull();
@@ -554,7 +554,7 @@ test('finishing explicit Markdown editing flushes and returns to rendered change
   expect(markdownEditorMock.flush).toHaveBeenCalledOnce();
   expect(onRefreshMarkdown).toHaveBeenCalledWith(file, file.sections[0]);
   expect(view.container.querySelector('.codiff-markdown-diff')).not.toBeNull();
-  expect(view.container.querySelector('[aria-label="Edit plan.md"]:not(button)')).toBeNull();
+  expect(view.container.querySelector('[aria-label="Edit notes.md"]:not(button)')).toBeNull();
 });
 
 test('a failed Markdown flush keeps the editor open and skips refreshing', async () => {
@@ -566,10 +566,10 @@ test('a failed Markdown flush keeps the editor open and skips refreshing', async
   );
   await editMarkdown(view.container);
   const done = view.container.querySelector<HTMLButtonElement>(
-    '.codiff-file-header button[aria-label="Done editing plan.md"]',
+    '.codiff-file-header button[aria-label="Done editing notes.md"]',
   );
   await act(async () => done?.click());
-  expect(view.container.querySelector('[aria-label="Edit plan.md"]:not(button)')).not.toBeNull();
+  expect(view.container.querySelector('[aria-label="Edit notes.md"]:not(button)')).not.toBeNull();
   expect(onRefreshMarkdown).not.toHaveBeenCalled();
 });
 
@@ -577,17 +577,17 @@ test('changing renderMarkdownAs keeps Markdown that is being edited open', async
   const file = createLoadedMarkdownFile('# Changed\n', 'markdown-edit-render-as');
   await using view = await renderReact(<ReviewCodeViewHarness files={[file]} />);
   await editMarkdown(view.container);
-  expect(view.container.querySelector('[aria-label="Edit plan.md"]:not(button)')).not.toBeNull();
+  expect(view.container.querySelector('[aria-label="Edit notes.md"]:not(button)')).not.toBeNull();
 
   await view.rerender(<ReviewCodeViewHarness files={[file]} renderMarkdownAs="source" />);
-  expect(view.container.querySelector('[aria-label="Edit plan.md"]:not(button)')).not.toBeNull();
+  expect(view.container.querySelector('[aria-label="Edit notes.md"]:not(button)')).not.toBeNull();
 });
 
 test('switching edited Markdown back to a diff flushes and refreshes it first', async () => {
   const order: Array<string> = [];
-  const initialFile = createLoadedMarkdownFile('# Edited\n', 'plan.md:initial');
+  const initialFile = createLoadedMarkdownFile('# Edited\n', 'notes.md:initial');
   const refreshedFile = {
-    ...createLoadedMarkdownFile('# Saved\n', 'plan.md:refreshed'),
+    ...createLoadedMarkdownFile('# Saved\n', 'notes.md:refreshed'),
   };
 
   markdownEditorMock.flush.mockImplementation(async () => {
@@ -626,7 +626,7 @@ test('switching edited Markdown back to a diff flushes and refreshes it first', 
     root.render(<Harness />);
   });
   await editMarkdown(container);
-  expect(container.querySelector('[aria-label="Edit plan.md"]:not(button)')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Edit notes.md"]:not(button)')).not.toBeNull();
   const diffButton = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
     ({ textContent }) => textContent === 'View as Diff',
   );
@@ -637,7 +637,7 @@ test('switching edited Markdown back to a diff flushes and refreshes it first', 
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   await waitFor(() => {
-    expect(container.querySelector('[aria-label="Edit plan.md"]:not(button)')).toBeNull();
+    expect(container.querySelector('[aria-label="Edit notes.md"]:not(button)')).toBeNull();
   });
   expect(order).toEqual(['flush', 'refresh']);
   expect(JSON.stringify(codeViewMock.lastItems)).toContain('# Saved');
@@ -645,8 +645,8 @@ test('switching edited Markdown back to a diff flushes and refreshes it first', 
 
 test('combined branch Markdown edits only the final working-tree section', async () => {
   const order: Array<string> = [];
-  const initialFile = createCombinedFile('# Edited\n', 'plan.md:combined-initial');
-  const refreshedFile = createCombinedFile('# Saved\n', 'plan.md:combined-refreshed');
+  const initialFile = createCombinedFile('# Edited\n', 'notes.md:combined-initial');
+  const refreshedFile = createCombinedFile('# Saved\n', 'notes.md:combined-refreshed');
   const combinedSource = {
     baseRef: 'base123',
     headRef: 'head123',
@@ -691,7 +691,7 @@ test('combined branch Markdown edits only the final working-tree section', async
     root.render(<Harness />);
   });
   await editMarkdown(container);
-  expect(container.querySelector('[aria-label="Edit plan.md"]:not(button)')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Edit notes.md"]:not(button)')).not.toBeNull();
   const diffButton = [...container.querySelectorAll<HTMLButtonElement>('button')]
     .filter(({ textContent }) => textContent === 'View as Diff')
     .at(-1);
@@ -701,19 +701,19 @@ test('combined branch Markdown edits only the final working-tree section', async
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   await waitFor(() => {
-    expect(container.querySelector('[aria-label="Edit plan.md"]:not(button)')).toBeNull();
+    expect(container.querySelector('[aria-label="Edit notes.md"]:not(button)')).toBeNull();
   });
   expect(order).toEqual(['flush', 'refresh']);
   expect(JSON.stringify(codeViewMock.lastItems)).toContain('# Saved');
 });
 
 test('combined branch-only Markdown sections remain read-only', async () => {
-  const loadedFile = createLoadedMarkdownFile('# Committed\n', 'plan.md:commit-only');
+  const loadedFile = createLoadedMarkdownFile('# Committed\n', 'notes.md:commit-only');
   const file = {
     ...loadedFile,
     sections: loadedFile.sections.map((section) => ({
       ...section,
-      id: 'plan.md:commit',
+      id: 'notes.md:commit',
       kind: 'commit' as const,
     })),
   } satisfies ChangedFile;
@@ -743,13 +743,13 @@ test('combined branch-only Markdown sections remain read-only', async () => {
       />,
     );
   });
-  expect(container.querySelector('[aria-label="Edit plan.md"]:not(button)')).toBeNull();
-  expect(container.querySelector('[aria-label="Changes to plan.md"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Edit notes.md"]:not(button)')).toBeNull();
+  expect(container.querySelector('[aria-label="Changes to notes.md"]')).not.toBeNull();
   expect(container.querySelector('.codiff-markdown-review-actions')).toBeNull();
   expect(
-    container.querySelector('.codiff-file-header button[aria-label="Edit plan.md"]'),
+    container.querySelector('.codiff-file-header button[aria-label="Edit notes.md"]'),
   ).toBeNull();
-  expect(container.querySelector('[aria-label="Edit plan.md"]:not(button)')).toBeNull();
+  expect(container.querySelector('[aria-label="Edit notes.md"]:not(button)')).toBeNull();
 });
 
 test('read-only Markdown previews render additions and deletions', async () => {
@@ -1745,7 +1745,7 @@ test('read-only markdown previews trigger CodeView layout remeasurement after he
     '![diagram](https://example.com/diagram.png)\n',
     'markdown-image-layout',
   );
-  const markdownSectionId = 'plan.md:unstaged';
+  const markdownSectionId = 'notes.md:unstaged';
   const source = {
     description: '![flow](https://example.com/flow.png)',
     number: 12,
@@ -1766,7 +1766,7 @@ test('read-only markdown previews trigger CodeView layout remeasurement after he
   const markdownItemId = `diff:${markdownSectionId}`;
   const initialMarkdownVersion = getCodeViewItemVersion(markdownItemId);
   const markdownPreview = app.container.querySelector<HTMLElement>(
-    '[aria-label="Preview plan.md"]',
+    '[aria-label="Preview notes.md"]',
   );
   // The source description renders in CodeView's header region, where height
   // changes are observed by the viewer directly instead of item versions.
@@ -1796,7 +1796,7 @@ test('recycled Markdown previews retain their measured height during layout-only
   const file = createAddedMarkdownFile('# Long document\n', 'markdown-recycling');
   const props = {
     files: [file],
-    initialMarkdownPreviewSectionIds: new Set(['plan.md:unstaged']),
+    initialMarkdownPreviewSectionIds: new Set(['notes.md:unstaged']),
     isReadOnly: true,
   };
   await using app = await renderReact(<ReviewCodeViewHarness {...props} />);
@@ -1837,7 +1837,7 @@ test('recycled Markdown previews retain their measured height during layout-only
     rendered.instance.cleanUp(true);
     await act(async () => {
       app.container
-        .querySelector('[aria-label="Preview plan.md"]')
+        .querySelector('[aria-label="Preview notes.md"]')
         ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     });
     const next = codeViewMock.lastItems.find(({ id }) => id === rendered.id);
@@ -1856,15 +1856,15 @@ test('recycled Markdown previews retain their measured height during layout-only
 
 test('Markdown previews reserve their last measured height while a recycled editor loads', async () => {
   const file = createLoadedMarkdownFile('# Document\n', 'markdown-loading');
-  const itemId = 'diff:plan.md:unstaged';
-  markdownEditorMock.heightByAriaLabel.set('Edit plan.md', 5000);
+  const itemId = 'diff:notes.md:unstaged';
+  markdownEditorMock.heightByAriaLabel.set('Edit notes.md', 5000);
   await using app = await renderReact(<ReviewCodeViewHarness files={[file]} />);
   await editMarkdown(app.container);
   const rerender = () => app.rerender(<ReviewCodeViewHarness files={[file]} />);
   const remountLoadingEditor = async () => {
     codeViewMock.hiddenAnnotationItemIds.add(itemId);
     await rerender();
-    markdownEditorMock.loadingPaths.add('plan.md');
+    markdownEditorMock.loadingPaths.add('notes.md');
     codeViewMock.hiddenAnnotationItemIds.delete(itemId);
     await rerender();
   };
@@ -1878,7 +1878,7 @@ test('Markdown previews reserve their last measured height while a recycled edit
   ).toBe('5000px');
 
   // Once ready, a genuinely shorter document must be allowed to shrink.
-  markdownEditorMock.heightByAriaLabel.set('Edit plan.md', 2000);
+  markdownEditorMock.heightByAriaLabel.set('Edit notes.md', 2000);
   markdownEditorMock.loadingPaths.clear();
   await act(async () => {
     window.dispatchEvent(new Event('markdown-loaded'));

@@ -1,11 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { connect } from 'void/ws';
 
-export function useShareRefresh(
-  kind: 'plan' | 'walkthrough',
-  shareId: string,
-  refetch: () => Promise<unknown>,
-) {
+export function useShareRefresh(shareId: string, refetch: () => Promise<unknown>) {
   useEffect(() => {
     let active = true;
     let reading = false;
@@ -28,8 +24,8 @@ export function useShareRefresh(
         reading = false;
       }
     };
-    const room = connect('/review-updates/[kind]/[shareId]', {
-      params: { kind, shareId },
+    const room = connect('/review-updates/[shareId]', {
+      params: { shareId },
       reconnectDelayMs: 5000,
     });
     room.on('open', refresh);
@@ -42,7 +38,7 @@ export function useShareRefresh(
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [kind, shareId, refetch]);
+  }, [shareId, refetch]);
 
   return useCallback(() => {
     void refetch().catch(() => {});

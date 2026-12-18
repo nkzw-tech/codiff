@@ -7,16 +7,9 @@ import {
   useState,
 } from 'react';
 import type { CodiffMarkdownDocument } from '../../types.ts';
-import {
-  MarkdownEditor,
-  type MarkdownEditorHandle,
-  type MarkdownEditorProps,
-} from './MarkdownEditor.tsx';
+import { MarkdownEditor, type MarkdownEditorProps } from './MarkdownEditor.tsx';
 
-export type MarkdownDocumentEditorHandle = Pick<
-  MarkdownEditorHandle,
-  'createAnnotation' | 'focusAnnotation' | 'getAnnotationAnchor' | 'removeAnnotation'
-> & { flush: () => Promise<boolean> };
+export type MarkdownDocumentEditorHandle = { flush: () => Promise<boolean> };
 
 const editorText = (content: string) => content.replace(/\r?\n$/, '');
 
@@ -56,30 +49,17 @@ class MarkdownSaveSession {
 
 type Props = Pick<
   MarkdownEditorProps,
-  | 'activeAnnotationId'
-  | 'annotations'
-  | 'autoFocus'
-  | 'className'
-  | 'onAnnotationAnchorChange'
-  | 'onAnnotationLayoutChange'
-  | 'onCommentTargetChange'
-  | 'onHeightChange'
-  | 'readOnly'
+  'autoFocus' | 'className' | 'onHeightChange' | 'readOnly'
 > & {
   document: CodiffMarkdownDocument;
-  onDocumentChange?: (document: CodiffMarkdownDocument) => void;
 };
 
 export const MarkdownDocumentEditor = forwardRef<MarkdownDocumentEditorHandle, Props>(
-  function MarkdownDocumentEditor(
-    { document: initialDocument, onDocumentChange, ...editorProps },
-    forwardedRef,
-  ) {
+  function MarkdownDocumentEditor({ document: initialDocument, ...editorProps }, forwardedRef) {
     const sessionRef = useRef(new MarkdownSaveSession(initialDocument));
     const [value, setValue] = useState(() => editorText(initialDocument.content));
     const [conflict, setConflict] = useState<CodiffMarkdownDocument | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const editorRef = useRef<MarkdownEditorHandle>(null);
 
     const showConflict = (document: CodiffMarkdownDocument) => {
       const session = sessionRef.current;
@@ -89,7 +69,6 @@ export const MarkdownDocumentEditor = forwardRef<MarkdownDocumentEditorHandle, P
     };
     const accept = (document: CodiffMarkdownDocument) => {
       sessionRef.current.document = document;
-      onDocumentChange?.(document);
     };
 
     const flush = async () => {
@@ -164,11 +143,7 @@ export const MarkdownDocumentEditor = forwardRef<MarkdownDocumentEditorHandle, P
     });
 
     useImperativeHandle(forwardedRef, () => ({
-      createAnnotation: (id, target) => editorRef.current?.createAnnotation(id, target) ?? null,
       flush,
-      focusAnnotation: (id) => editorRef.current?.focusAnnotation(id),
-      getAnnotationAnchor: (id) => editorRef.current?.getAnnotationAnchor(id) ?? null,
-      removeAnnotation: (id) => editorRef.current?.removeAnnotation(id),
     }));
 
     useEffect(() => {
@@ -263,7 +238,6 @@ export const MarkdownDocumentEditor = forwardRef<MarkdownDocumentEditorHandle, P
               void flush();
             }
           }}
-          ref={editorRef}
           value={value}
         />
       </>

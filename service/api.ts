@@ -1,4 +1,3 @@
-import { parsePlanShareUpload } from '@nkzw/codiff-core/share';
 import { z } from 'zod';
 import {
   and,
@@ -10,7 +9,7 @@ import {
   withDatabase,
   type D1Binding,
 } from './db.ts';
-import { plan, shareDailyUsage, uploadIntent, user, walkthrough, type UserRow } from './schema.ts';
+import { shareDailyUsage, uploadIntent, user, walkthrough, type UserRow } from './schema.ts';
 import {
   createUploadIntentSecret,
   hashUploadIntentSecret,
@@ -38,9 +37,8 @@ export type SharingApiOptions = {
   auth?: unknown;
   enforceDailyQuota?: boolean;
   onUploadIntentUpdated?: (update: {
-    changed: Array<'shareKind' | 'status' | 'walkthroughSlug'>;
+    changed: Array<'status' | 'walkthroughSlug'>;
     id: string;
-    shareKind: 'plan' | 'walkthrough';
     walkthroughSlug: string;
   }) => void;
 };
@@ -165,19 +163,11 @@ const walkthroughUploadSchema = z
 
 type WalkthroughManifest = z.infer<typeof walkthroughManifestSchema>;
 
-type ParsedUpload =
-  | {
-      kind: 'plan';
-      sharedByEmail: null | string;
-      sharedByName: null | string;
-      snapshot: ReturnType<typeof parsePlanShareUpload>['snapshot'];
-    }
-  | {
-      kind: 'walkthrough';
-      sharedByEmail: null | string;
-      sharedByName: null | string;
-      snapshot: WalkthroughManifest;
-    };
+type ParsedUpload = {
+  sharedByEmail: null | string;
+  sharedByName: null | string;
+  snapshot: WalkthroughManifest;
+};
 
 const json = (value: unknown, init?: ResponseInit) => {
   const headers = new Headers(init?.headers);
@@ -348,33 +338,22 @@ export const parseShareUpload = (body: string): ParsedUpload => {
   const payload: unknown = JSON.parse(body);
   const record = isRecord(payload) ? payload : null;
   const snapshotValue = record?.snapshot ?? payload;
-  if (!isRecord(snapshotValue) || snapshotValue.version !== 1) {
+  if (
+    !isRecord(snapshotValue) ||
+    snapshotValue.version !== 1 ||
+    snapshotValue.kind !== 'codiff-walkthrough-share'
+  ) {
     throw new Error('unsupported-manifest');
   }
 
-  if (snapshotValue.kind === 'codiff-walkthrough-share') {
-    const envelope = walkthroughUploadSchema.safeParse(payload);
-    const parsed = envelope.success
-      ? envelope.data
-      : { snapshot: walkthroughManifestSchema.parse(payload) };
-    return {
-      kind: 'walkthrough',
-      sharedByEmail: cleanIdentityValue(parsed.uploader?.email, 320),
-      sharedByName: cleanIdentityValue(parsed.uploader?.name, 200),
-      snapshot: sanitizeWalkthrough(parsed.snapshot),
-    };
-  }
-
-  if (snapshotValue.kind !== 'codiff-plan-share') {
-    throw new Error('unsupported-manifest');
-  }
-
-  const parsed = parsePlanShareUpload(payload);
+  const envelope = walkthroughUploadSchema.safeParse(payload);
+  const parsed = envelope.success
+    ? envelope.data
+    : { snapshot: walkthroughManifestSchema.parse(payload) };
   return {
-    kind: 'plan',
     sharedByEmail: cleanIdentityValue(parsed.uploader?.email, 320),
     sharedByName: cleanIdentityValue(parsed.uploader?.name, 200),
-    snapshot: parsed.snapshot,
+    snapshot: sanitizeWalkthrough(parsed.snapshot),
   };
 };
 
@@ -443,7 +422,7 @@ const quotaResponse = () => {
   );
 };
 
-const hasAvailableQuota = async (userId: string, kind?: 'plan' | 'walkthrough') => {
+const hasAvailableQuota = async (userId: string) => {
   const [usage] = await db
     .select()
     .from(shareDailyUsage)
@@ -453,18 +432,7 @@ const hasAvailableQuota = async (userId: string, kind?: 'plan' | 'walkthrough') 
       sql`${shareDailyUsage.userId} = ${userId} and ${shareDailyUsage.date} = ${utcDateKey()}`,
     )
     .limit(1);
-  if (!usage) {
-    return true;
-  }
-  const total = usage.planCount + usage.walkthroughCount;
-  return (
-    total < 100 &&
-    (kind === 'plan'
-      ? usage.planCount < 50
-      : kind === 'walkthrough'
-        ? usage.walkthroughCount < 50
-        : true)
-  );
+  return !usage || usage.walkthroughCount < 50;
 };
 
 const createUploadIntent = async (
@@ -534,9 +502,7 @@ const readUploadIntent = async (request: Request, env: SharingEnv, code: string)
     uploadToken: intent.status === 'claimed' ? secret : undefined,
     url:
       intent.status === 'uploaded' && intent.walkthroughSlug
-        ? `${publicOrigin(request, env)}/${intent.shareKind === 'plan' ? 'p' : 'w'}/${
-            intent.walkthroughSlug
-          }`
+        ? `${publicOrigin(request, env)}/w/${intent.walkthroughSlug}`
         : undefined,
   });
 };
@@ -584,14 +550,14 @@ const uploadShare = async (request: Request, env: SharingEnv, options: SharingAp
     );
   }
 
-  if (options.enforceDailyQuota && !(await hasAvailableQuota(intent.sharedByUserId, upload.kind))) {
+  if (options.enforceDailyQuota && !(await hasAvailableQuota(intent.sharedByUserId))) {
     return quotaResponse();
   }
 
   const canonical = JSON.stringify(upload.snapshot);
   const digest = await sha256(canonical);
   const slug = randomToken(18);
-  const objectKey = `${upload.kind === 'plan' ? 'plans' : 'walkthroughs'}/${slug}/manifest.json`;
+  const objectKey = `walkthroughs/${slug}/manifest.json`;
   const shareUser = await getShareUserById(intent.sharedByUserId);
   if (!shareUser) {
     return unauthorized();
@@ -612,76 +578,45 @@ const uploadShare = async (request: Request, env: SharingEnv, options: SharingAp
       httpMetadata: { contentType: 'application/json; charset=utf-8' },
     });
 
-    if (upload.kind === 'walkthrough') {
-      const source = upload.snapshot.repository.source;
-      const repository = getRepositoryMetadata(source);
-      const commitTitle =
-        source?.type === 'commit' ? cleanTitleValue(upload.snapshot.repository.title) : null;
-      const walkthroughId = crypto.randomUUID();
-      await db.batch([
-        db.insert(walkthrough).values({
-          branch: upload.snapshot.branch ?? null,
-          byteSize: textEncoder.encode(canonical).byteLength,
-          codiffVersion: upload.snapshot.codiffVersion,
-          description: upload.snapshot.walkthrough.summary ?? null,
-          id: walkthroughId,
-          objectKey,
-          pullRequestNumber: repository?.number ?? source?.number ?? null,
-          pullRequestTitle: source?.title ?? null,
-          pullRequestUrl: source?.type === 'pull-request' ? (source.url ?? null) : null,
-          repositoryHost: repository?.host ?? null,
-          repositoryName: repository?.name ?? null,
-          repositoryOwner: repository?.owner ?? null,
-          repositoryUrl: repository?.url ?? null,
-          schemaVersion: upload.snapshot.version,
-          sha256: digest,
-          sharedByEmail: null,
-          sharedByName: null,
-          sharedByUserId: shareUser.id,
-          slug,
-          sourceType: source?.type ?? 'unknown',
-          title: commitTitle ?? upload.snapshot.walkthrough.title,
+    const source = upload.snapshot.repository.source;
+    const repository = getRepositoryMetadata(source);
+    const commitTitle =
+      source?.type === 'commit' ? cleanTitleValue(upload.snapshot.repository.title) : null;
+    const walkthroughId = crypto.randomUUID();
+    await db.batch([
+      db.insert(walkthrough).values({
+        branch: upload.snapshot.branch ?? null,
+        byteSize: textEncoder.encode(canonical).byteLength,
+        codiffVersion: upload.snapshot.codiffVersion,
+        description: upload.snapshot.walkthrough.summary ?? null,
+        id: walkthroughId,
+        objectKey,
+        pullRequestNumber: repository?.number ?? source?.number ?? null,
+        pullRequestTitle: source?.title ?? null,
+        pullRequestUrl: source?.type === 'pull-request' ? (source.url ?? null) : null,
+        repositoryHost: repository?.host ?? null,
+        repositoryName: repository?.name ?? null,
+        repositoryOwner: repository?.owner ?? null,
+        repositoryUrl: repository?.url ?? null,
+        schemaVersion: upload.snapshot.version,
+        sha256: digest,
+        sharedByEmail: null,
+        sharedByName: null,
+        sharedByUserId: shareUser.id,
+        slug,
+        sourceType: source?.type ?? 'unknown',
+        title: commitTitle ?? upload.snapshot.walkthrough.title,
+        updatedAt: now,
+      }),
+      db
+        .update(uploadIntent)
+        .set({
+          status: 'uploaded',
           updatedAt: now,
-        }),
-        db
-          .update(uploadIntent)
-          .set({
-            shareKind: upload.kind,
-            status: 'uploaded',
-            updatedAt: now,
-            walkthroughSlug: slug,
-          })
-          .where(and(eq(uploadIntent.id, intent.id), eq(uploadIntent.status, 'uploading'))),
-      ]);
-    } else {
-      await db.batch([
-        db.insert(plan).values({
-          agent: cleanIdentityValue(upload.snapshot.source?.agent, 40),
-          byteSize: textEncoder.encode(canonical).byteLength,
-          codiffVersion: upload.snapshot.codiffVersion,
-          objectKey,
-          schemaVersion: upload.snapshot.version,
-          sessionId: cleanIdentityValue(upload.snapshot.source?.sessionId, 200),
-          sha256: digest,
-          sharedByEmail: null,
-          sharedByName: null,
-          sharedByUserId: shareUser.id,
-          slug,
-          sourceFileName: cleanTitleValue(upload.snapshot.document.name) ?? 'plan.md',
-          title: cleanTitleValue(upload.snapshot.document.title) ?? 'Codiff Plan',
-          updatedAt: now,
-        }),
-        db
-          .update(uploadIntent)
-          .set({
-            shareKind: upload.kind,
-            status: 'uploaded',
-            updatedAt: now,
-            walkthroughSlug: slug,
-          })
-          .where(and(eq(uploadIntent.id, intent.id), eq(uploadIntent.status, 'uploading'))),
-      ]);
-    }
+          walkthroughSlug: slug,
+        })
+        .where(and(eq(uploadIntent.id, intent.id), eq(uploadIntent.status, 'uploading'))),
+    ]);
   } catch (error) {
     try {
       await env.WALKTHROUGH_BUCKET.delete(objectKey);
@@ -698,35 +633,24 @@ const uploadShare = async (request: Request, env: SharingEnv, options: SharingAp
   }
 
   options.onUploadIntentUpdated?.({
-    changed:
-      upload.kind === 'plan'
-        ? ['shareKind', 'status', 'walkthroughSlug']
-        : ['status', 'walkthroughSlug'],
+    changed: ['status', 'walkthroughSlug'],
     id: intent.id,
-    shareKind: upload.kind,
     walkthroughSlug: slug,
   });
 
   return json({
     slug,
     status: 'uploaded',
-    url: `${publicOrigin(request, env)}/${upload.kind === 'plan' ? 'p' : 'w'}/${slug}`,
+    url: `${publicOrigin(request, env)}/w/${slug}`,
   });
 };
 
-const getManifest = async (env: SharingEnv, kind: 'plan' | 'walkthrough', slug: string) => {
-  const [record] =
-    kind === 'plan'
-      ? await db
-          .select({ objectKey: plan.objectKey })
-          .from(plan)
-          .where(eq(plan.slug, slug))
-          .limit(1)
-      : await db
-          .select({ objectKey: walkthrough.objectKey })
-          .from(walkthrough)
-          .where(eq(walkthrough.slug, slug))
-          .limit(1);
+const getManifest = async (env: SharingEnv, slug: string) => {
+  const [record] = await db
+    .select({ objectKey: walkthrough.objectKey })
+    .from(walkthrough)
+    .where(eq(walkthrough.slug, slug))
+    .limit(1);
   if (!record) {
     return notFound();
   }
@@ -746,7 +670,6 @@ const getManifest = async (env: SharingEnv, kind: 'plan' | 'walkthrough', slug: 
 const handleSharingApi = async (request: Request, env: SharingEnv, options: SharingApiOptions) => {
   const url = new URL(request.url);
   const uploadIntentMatch = /^\/api\/upload-intents\/([^/]+)$/.exec(url.pathname);
-  const planManifestMatch = /^\/api\/plans\/([^/]+)\/manifest$/.exec(url.pathname);
   const walkthroughManifestMatch = /^\/api\/walkthroughs\/([^/]+)\/manifest$/.exec(url.pathname);
 
   if (request.method === 'POST' && url.pathname === '/api/upload-intents') {
@@ -758,11 +681,8 @@ const handleSharingApi = async (request: Request, env: SharingEnv, options: Shar
   if (request.method === 'POST' && url.pathname === '/api/uploads') {
     return uploadShare(request, env, options);
   }
-  if (request.method === 'GET' && planManifestMatch) {
-    return getManifest(env, 'plan', planManifestMatch[1]);
-  }
   if (request.method === 'GET' && walkthroughManifestMatch) {
-    return getManifest(env, 'walkthrough', walkthroughManifestMatch[1]);
+    return getManifest(env, walkthroughManifestMatch[1]);
   }
   return notFound();
 };

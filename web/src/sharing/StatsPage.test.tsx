@@ -21,7 +21,6 @@ const days = Array.from({ length: 7 }, (_, index) => {
   return {
     date,
     id: `share-stats-day:${date}`,
-    plans: index,
     walkthroughs: 6 - index,
   };
 });
@@ -30,7 +29,6 @@ const stats = {
   days,
   id: 'share-stats',
   maxDailyShares: 6,
-  totalPlans: 1234,
   totalWalkthroughs: 567,
 };
 
@@ -59,19 +57,13 @@ test('matches the Codiff stats layout with public share series', async () => {
 
   expect(document.title).toBe('Usage · Codiff');
   expect(container.querySelector('h1')?.textContent).toBe('Codiff Usage');
-  expect(container.textContent).toContain('1,234');
   expect(container.textContent).toContain('567');
   expect(
     container.querySelector('.codiff-web-stats-totals section:first-child span')?.textContent,
   ).toBe('Walkthrough Shares');
-  expect(
-    container.querySelector('.codiff-web-stats-totals section:nth-child(2) span')?.textContent,
-  ).toBe('Plans');
   expect(container.textContent).not.toContain('MR Walkthroughs');
   expect(container.textContent).not.toContain('Public, unlisted shares on codiff.dev.');
-  expect(container.querySelectorAll('.codiff-web-stats-point-plans')).toHaveLength(7);
   expect(container.querySelectorAll('.codiff-web-stats-point-walkthroughs')).toHaveLength(7);
-  expect(container.querySelectorAll('.codiff-web-stats-line-plans')).toHaveLength(6);
   expect(container.querySelectorAll('.codiff-web-stats-line-walkthroughs')).toHaveLength(6);
   expect(container.querySelector('.codiff-web-stats-chart-card')).not.toBeNull();
   expect(fate.useRequest).toHaveBeenCalledWith({

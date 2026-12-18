@@ -124,10 +124,6 @@ export default function HomeGuide() {
             open it in Codiff.
           </p>
           <p>
-            Run <code>$codiff plan</code> to open an implementation plan in Codiff for review and
-            editing before your agent starts executing it.
-          </p>
-          <p>
             Run <code>$codiff share</code> to generate an immutable shared walkthrough on{' '}
             <a href="https://codiff.dev">codiff.dev</a>. For example, run it as-is to share the
             current changes, or run <code>$codiff share pr 131</code> to share a walkthrough of pull

@@ -21,7 +21,6 @@ test.each([
   ['before the renderer mounts', ''],
   ['while loading repository state', '<main class="loading pulse">Thinking…</main>'],
   ['while building a walkthrough', '<main class="loading codex">Building walkthrough… 9s</main>'],
-  ['while loading a plan', '<main class="loading">Loading…</main>'],
   ['after a startup error', '<main class="empty-state"><button>Retry</button></main>'],
 ])('provides a title-bar drag region %s', (_label, html) => {
   const root = document.createElement('div');

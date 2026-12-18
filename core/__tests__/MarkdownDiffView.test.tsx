@@ -63,8 +63,8 @@ test('collapses distant context while keeping the enclosing heading and nearby p
 test.each([
   ['[Guide](/old)', '[Guide](/new)', 'Link destination', '/old', '/new'],
   [
-    '![Plan](https://example.com/old.png)',
-    '![Plan](https://example.com/new.png)',
+    '![Notes](https://example.com/old.png)',
+    '![Notes](https://example.com/new.png)',
     'Image source',
     'https://example.com/old.png',
     'https://example.com/new.png',

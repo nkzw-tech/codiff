@@ -7,12 +7,12 @@ import { createTemporaryDirectory } from '../../core/__tests__/helpers/resources
 const require = createRequire(import.meta.url);
 const { readMarkdownDocument, writeMarkdownDocument } = require('../markdown-document.cjs') as {
   readMarkdownDocument: (
-    request: { kind: 'plan' | 'repository'; path: string },
-    context: { planFile?: string; repositoryRoot: string },
+    request: { kind: 'repository'; path: string },
+    context: { repositoryRoot: string },
   ) => Promise<{
     content: string;
     id: string;
-    kind: 'plan' | 'repository';
+    kind: 'repository';
     path: string;
     version: string;
   }>;
@@ -20,14 +20,14 @@ const { readMarkdownDocument, writeMarkdownDocument } = require('../markdown-doc
     request: {
       baseVersion: string;
       content: string;
-      kind: 'plan' | 'repository';
+      kind: 'repository';
       path: string;
     },
-    context: { planFile?: string; repositoryRoot: string },
+    context: { repositoryRoot: string },
   ) => Promise<{
     content: string;
     id: string;
-    kind: 'plan' | 'repository';
+    kind: 'repository';
     path: string;
     version: string;
   }>;
@@ -35,17 +35,17 @@ const { readMarkdownDocument, writeMarkdownDocument } = require('../markdown-doc
 
 test('reads and atomically writes repository Markdown documents', async () => {
   await using directory = await createTemporaryDirectory('codiff-markdown-');
-  const path = join(directory.path, 'plan.md');
+  const path = join(directory.path, 'notes.md');
   const context = { repositoryRoot: directory.path };
 
   await writeFile(path, '# Original\n');
-  const document = await readMarkdownDocument({ kind: 'repository', path: 'plan.md' }, context);
+  const document = await readMarkdownDocument({ kind: 'repository', path: 'notes.md' }, context);
   const saved = await writeMarkdownDocument(
     {
       baseVersion: document.version,
       content: '# Updated\n',
       kind: 'repository',
-      path: 'plan.md',
+      path: 'notes.md',
     },
     context,
   );
@@ -80,37 +80,13 @@ test('preserves repository Markdown file permissions when saving', async () => {
   expect((await stat(path)).mode & 0o777).toBe(0o755);
 });
 
-test('writes through a symlinked plan without replacing the symlink', async () => {
-  await using directory = await createTemporaryDirectory('codiff-plan-symlink-');
-  const target = join(directory.path, 'target.md');
-  const planFile = join(directory.path, 'plan.md');
-  const context = { planFile, repositoryRoot: directory.path };
-
-  await writeFile(target, '# Original\n');
-  await symlink(target, planFile);
-  const document = await readMarkdownDocument({ kind: 'plan', path: planFile }, context);
-
-  await writeMarkdownDocument(
-    {
-      baseVersion: document.version,
-      content: '# Updated\n',
-      kind: 'plan',
-      path: planFile,
-    },
-    context,
-  );
-
-  expect((await lstat(planFile)).isSymbolicLink()).toBe(true);
-  expect(await readFile(target, 'utf8')).toBe('# Updated\n');
-});
-
 test('returns the disk document when a stale version attempts to overwrite it', async () => {
   await using directory = await createTemporaryDirectory('codiff-markdown-conflict-');
-  const path = join(directory.path, 'plan.md');
+  const path = join(directory.path, 'notes.md');
   const context = { repositoryRoot: directory.path };
 
   await writeFile(path, '# Original\n');
-  const document = await readMarkdownDocument({ kind: 'repository', path: 'plan.md' }, context);
+  const document = await readMarkdownDocument({ kind: 'repository', path: 'notes.md' }, context);
   await writeFile(path, '# External edit\n');
 
   await expect(
@@ -119,7 +95,7 @@ test('returns the disk document when a stale version attempts to overwrite it', 
         baseVersion: document.version,
         content: '# Local edit\n',
         kind: 'repository',
-        path: 'plan.md',
+        path: 'notes.md',
       },
       context,
     ),
@@ -131,26 +107,17 @@ test('returns the disk document when a stale version attempts to overwrite it', 
   });
 });
 
-test('allows only the exact plan file and repository-contained Markdown paths', async () => {
+test('allows only repository-contained Markdown paths', async () => {
   await using directory = await createTemporaryDirectory('codiff-markdown-paths-');
-  const planFile = join(directory.path, 'plan.md');
-
-  await writeFile(planFile, '# Plan\n');
   await expect(
     readMarkdownDocument(
-      { kind: 'plan', path: join(directory.path, 'other.md') },
-      { planFile, repositoryRoot: directory.path },
-    ),
-  ).rejects.toThrow('does not belong to this window');
-  await expect(
-    readMarkdownDocument(
-      { kind: 'repository', path: '../plan.md' },
+      { kind: 'repository', path: '../notes.md' },
       { repositoryRoot: directory.path },
     ),
   ).rejects.toThrow('escapes the repository');
   await expect(
     readMarkdownDocument(
-      { kind: 'repository', path: 'plan.txt' },
+      { kind: 'repository', path: 'notes.txt' },
       { repositoryRoot: directory.path },
     ),
   ).rejects.toThrow('Invalid repository Markdown path');

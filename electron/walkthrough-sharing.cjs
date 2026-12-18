@@ -33,9 +33,6 @@ const resolveWalkthroughShareTarget = ({ email, forcePublic = false, overrideUrl
   };
 };
 
-const resolvePlanShareTarget = resolveWalkthroughShareTarget;
-
 module.exports = {
-  resolvePlanShareTarget,
   resolveWalkthroughShareTarget,
 };

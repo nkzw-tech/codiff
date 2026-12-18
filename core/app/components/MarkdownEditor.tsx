@@ -1,7 +1,6 @@
-import { Extension, Node, type Editor } from '@tiptap/core';
+import { Node } from '@tiptap/core';
 import { Slice } from '@tiptap/pm/model';
-import { Selection, type Transaction } from '@tiptap/pm/state';
-import { Mapping } from '@tiptap/pm/transform';
+import { Selection } from '@tiptap/pm/state';
 import {
   EditorContent,
   NodeViewWrapper,
@@ -26,51 +25,22 @@ import {
   parseEditorMarkdown,
   serializeEditorMarkdown,
 } from '../../lib/editor-markdown.ts';
-import {
-  anchorForBlock,
-  annotationDecorations,
-  annotationForSelection,
-  annotationPlugin,
-  annotationRect,
-  blockForElement,
-  commentBlocks,
-  decorateAnnotations,
-  labelForAnchor,
-  mapAnnotation,
-  resolveAnnotation,
-  type MarkdownAnnotation,
-  type MarkdownAnnotationAnchor,
-  type MarkdownAnnotationLayout,
-  type MarkdownCommentTarget,
-} from '../../lib/markdown-annotations.ts';
 import { MarkdownImageSourceContext } from '../../lib/markdownImageSource.ts';
 import { MermaidNodeView } from './MermaidCodeBlock.tsx';
 
 type FocusOptions = { defaultSelection?: 'rootStart' | 'rootEnd'; preventScroll?: boolean };
 export type MarkdownEditorHandle = {
-  createAnnotation: (
-    id: string,
-    target?: MarkdownCommentTarget | null,
-  ) => MarkdownAnnotationAnchor | null;
   focus: (options?: FocusOptions) => void;
-  focusAnnotation: (id: string) => void;
-  getAnnotationAnchor: (id: string) => MarkdownAnnotationAnchor | null;
-  removeAnnotation: (id: string) => void;
 };
 
 export type MarkdownEditorProps = {
-  activeAnnotationId?: string | null;
-  annotations?: ReadonlyArray<MarkdownAnnotation>;
   ariaLabel?: string;
   autoFocus?: boolean;
   className?: string;
   contentClassName?: string;
   density?: 'compact' | 'document';
-  onAnnotationAnchorChange?: (id: string, anchor: MarkdownAnnotationAnchor | null) => void;
-  onAnnotationLayoutChange?: (layouts: ReadonlyArray<MarkdownAnnotationLayout>) => void;
   onBlur?: (event: FocusEvent<HTMLDivElement>) => void;
   onChange?: (markdown: string) => void;
-  onCommentTargetChange?: (target: MarkdownCommentTarget | null) => void;
   onFocus?: (event: FocusEvent<HTMLDivElement>) => void;
   onHeightChange?: (height: number) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -85,11 +55,6 @@ export type MarkdownEditorProps = {
   variant?: 'embedded' | 'plain';
 };
 
-const emptyAnnotations: ReadonlyArray<MarkdownAnnotation> = [];
-const Annotations = Extension.create({
-  addProseMirrorPlugins: () => [annotationPlugin()],
-  name: 'codiffAnnotations',
-});
 const MermaidDiagram = Node.create({
   addAttributes: () => ({ code: { default: '' } }),
   addNodeView: () => ReactNodeViewRenderer(MermaidNodeView),
@@ -139,31 +104,14 @@ const ResolvedMarkdownImage = MarkdownImage.extend({
   addNodeView: () => ReactNodeViewRenderer(MarkdownImageView, { as: 'span' }),
 });
 
-function updateAnnotations(
-  editor: Editor,
-  annotations: ReadonlyArray<MarkdownAnnotation>,
-  activeId?: string | null,
-) {
-  const { doc, tr } = editor.state;
-  const decorations = decorateAnnotations(doc, commentBlocks(doc), annotations, activeId);
-  editor.view.dispatch(
-    tr.setMeta(annotationDecorations, decorations).setMeta('addToHistory', false),
-  );
-}
-
 export function MarkdownEditor({
-  activeAnnotationId,
-  annotations = emptyAnnotations,
   ariaLabel,
   autoFocus,
   className,
   contentClassName,
   density = 'document',
-  onAnnotationAnchorChange,
-  onAnnotationLayoutChange,
   onBlur,
   onChange,
-  onCommentTargetChange,
   onFocus,
   onHeightChange,
   onKeyDown,
@@ -181,10 +129,6 @@ export function MarkdownEditor({
   const lastMarkdown = useRef(value);
   const diagrams = readOnly && renderDiagrams;
   const parseMode = useRef({ diagrams, suppressHtmlProcessing });
-  const hover = useRef<Element | null>(null);
-  const pending = useRef(new Map<string, MarkdownAnnotationAnchor>());
-  const anchors = useRef(new Map<string, MarkdownAnnotationAnchor>());
-  const layouts = useRef('');
   const lastHeight = useRef<number | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const [initial] = useState(() => parseEditorMarkdown(value, suppressHtmlProcessing, diagrams));
@@ -260,7 +204,6 @@ export function MarkdownEditor({
       ...markdownExtensions.map((extension) =>
         extension.name === 'image' ? ResolvedMarkdownImage : extension,
       ),
-      Annotations,
       MermaidDiagram,
     ],
     onUpdate({ editor }) {
@@ -310,42 +253,7 @@ export function MarkdownEditor({
   };
 
   useImperativeHandle(ref, () => ({
-    createAnnotation(id, target) {
-      if (!editor || !target) {
-        return null;
-      }
-      pending.current.set(id, target.anchor);
-      updateAnnotations(
-        editor,
-        [...annotations, { anchor: target.anchor, id }],
-        activeAnnotationId,
-      );
-      return target.anchor;
-    },
     focus,
-    focusAnnotation(id) {
-      if (!editor) {
-        return;
-      }
-      const anchor = anchors.current.get(id) ?? pending.current.get(id);
-      const target = anchor && resolveAnnotation(commentBlocks(editor.state.doc), anchor);
-      const element = target
-        ? (editor.view.nodeDOM(target.block.from) as HTMLElement | null)
-        : null;
-      element?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-    },
-    getAnnotationAnchor: (id) => anchors.current.get(id) ?? pending.current.get(id) ?? null,
-    removeAnnotation(id) {
-      pending.current.delete(id);
-      anchors.current.delete(id);
-      if (editor) {
-        updateAnnotations(
-          editor,
-          annotations.filter((annotation) => annotation.id !== id),
-          activeAnnotationId,
-        );
-      }
-    },
   }));
 
   useEffect(() => {
@@ -353,148 +261,6 @@ export function MarkdownEditor({
       editor.view.focus();
     }
   }, [autoFocus, editor]);
-
-  const annotationSignature = JSON.stringify(annotations);
-  useLayoutEffect(() => {
-    if (!editor) {
-      return;
-    }
-    const current = JSON.parse(annotationSignature) as Array<MarkdownAnnotation>;
-    if (!current.length && !onAnnotationLayoutChange && !onCommentTargetChange) {
-      return;
-    }
-    for (const { id } of current) {
-      pending.current.delete(id);
-    }
-    const root = editor.view.dom;
-    const publishLayout = () => {
-      const next = current.map(({ anchor, id }) => {
-        const rect = annotationRect(editor, anchors.current.get(id) ?? anchor);
-        return {
-          detached: !rect,
-          id,
-          ...(rect
-            ? { rect: { height: rect.height, left: rect.left, top: rect.top, width: rect.width } }
-            : {}),
-        };
-      });
-      const signature = JSON.stringify(next);
-      if (signature !== layouts.current) {
-        layouts.current = signature;
-        onAnnotationLayoutChange?.(next);
-      }
-    };
-    const refresh = () => {
-      updateAnnotations(
-        editor,
-        [
-          ...current.map((annotation) => ({
-            ...annotation,
-            anchor: anchors.current.get(annotation.id) ?? annotation.anchor,
-          })),
-          ...Array.from(pending.current, ([id, anchor]) => ({ anchor, id })),
-        ],
-        activeAnnotationId,
-      );
-      publishLayout();
-    };
-    const publishTarget = () => {
-      if (!onCommentTargetChange) {
-        return;
-      }
-      const selection = root.ownerDocument.getSelection();
-      const blocks = commentBlocks(editor.state.doc);
-      let anchor: MarkdownAnnotationAnchor | null = null;
-      if (selection && !selection.isCollapsed && selection.rangeCount) {
-        const range = selection.getRangeAt(0);
-        if (root.contains(range.startContainer) && root.contains(range.endContainer)) {
-          anchor = annotationForSelection(
-            blocks,
-            editor.view.posAtDOM(range.startContainer, range.startOffset),
-            editor.view.posAtDOM(range.endContainer, range.endOffset),
-          );
-        }
-      }
-      const block = blockForElement(blocks, hover.current);
-      anchor ??= block ? anchorForBlock(block) : null;
-      const rect = anchor && annotationRect(editor, anchor);
-      onCommentTargetChange(
-        anchor && rect ? { anchor, label: labelForAnchor(anchor), rect } : null,
-      );
-    };
-    const onPointerMove = (event: PointerEvent) => {
-      const next =
-        (event.target as Element | null)?.closest?.('[data-markdown-comment-block]') ?? null;
-      if (hover.current !== next) {
-        hover.current = next;
-        publishTarget();
-      }
-    };
-    const onPointerLeave = (event: PointerEvent) => {
-      if ((event.relatedTarget as Element | null)?.closest?.('[data-markdown-comment-button]')) {
-        return;
-      }
-      hover.current = null;
-      publishTarget();
-    };
-    const onUpdate = ({
-      appendedTransactions,
-      transaction,
-    }: {
-      appendedTransactions: Array<Transaction>;
-      transaction: Transaction;
-    }) => {
-      const previousBlocks = commentBlocks(transaction.before);
-      const blocks = commentBlocks(editor.state.doc);
-      const mapping = new Mapping();
-      mapping.appendMapping(transaction.mapping);
-      for (const appended of appendedTransactions) {
-        mapping.appendMapping(appended.mapping);
-      }
-      for (const { anchor, id } of current) {
-        const previous = anchors.current.get(id) ?? anchor;
-        const next = mapAnnotation(previous, previousBlocks, blocks, mapping);
-        if (next) {
-          anchors.current.set(id, next);
-        }
-        if (JSON.stringify(next) !== JSON.stringify(previous)) {
-          onAnnotationAnchorChange?.(id, next);
-        }
-      }
-      queueMicrotask(() => {
-        if (!editor.isDestroyed) {
-          refresh();
-        }
-      });
-    };
-    anchors.current = new Map(current.map(({ anchor, id }) => [id, anchor]));
-    const observer =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publishLayout);
-    observer?.observe(root);
-    root.addEventListener('pointermove', onPointerMove);
-    root.addEventListener('pointerleave', onPointerLeave);
-    root.ownerDocument.addEventListener('selectionchange', publishTarget);
-    root.ownerDocument.addEventListener('scroll', publishLayout, true);
-    editor.on('update', onUpdate);
-    editor.on('transaction', publishLayout);
-    refresh();
-    return () => {
-      observer?.disconnect();
-      root.removeEventListener('pointermove', onPointerMove);
-      root.removeEventListener('pointerleave', onPointerLeave);
-      root.ownerDocument.removeEventListener('selectionchange', publishTarget);
-      root.ownerDocument.removeEventListener('scroll', publishLayout, true);
-      editor.off('update', onUpdate);
-      editor.off('transaction', publishLayout);
-    };
-  }, [
-    activeAnnotationId,
-    annotationSignature,
-    editor,
-    onAnnotationAnchorChange,
-    onAnnotationLayoutChange,
-    onCommentTargetChange,
-  ]);
 
   useLayoutEffect(() => {
     const element = container.current;

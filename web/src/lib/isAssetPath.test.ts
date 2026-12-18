@@ -11,6 +11,5 @@ test('matches Vite source modules and public assets', () => {
 test('does not bypass page routing for normal application paths', () => {
   expect(isAssetPath('/')).toBe(false);
   expect(isAssetPath('/about')).toBe(false);
-  expect(isAssetPath('/p/example')).toBe(false);
   expect(isAssetPath('/w/example')).toBe(false);
 });

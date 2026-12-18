@@ -34,11 +34,6 @@
       "@nkzw/codiff-source": "./react.ts",
       "default": "./dist/react.mjs"
     },
-    "./share": {
-      "types": "./dist/share.d.ts",
-      "@nkzw/codiff-source": "./share.ts",
-      "default": "./dist/share.mjs"
-    },
     "./styles.css": {
       "types": "./dist/styles.css.d.ts",
       "@nkzw/codiff-source": "./App.css",
@@ -51,7 +46,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && vp pack -d dist --target=node24 index.ts react.ts share.ts lib/narrative-walkthrough-diff.js App.css && vp exec tsc -p tsconfig.build.json"
+    "build": "rm -rf dist && vp pack -d dist --target=node24 index.ts react.ts lib/narrative-walkthrough-diff.js App.css && vp exec tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@nkzw/use-relative-time": "^1.2.3",
@@ -78,8 +73,7 @@
     "mdast-util-to-markdown": "^2.2.6",
     "mermaid": "^12.4.1",
     "micromark-extension-frontmatter": "^2.0.0",
-    "micromark-extension-gfm": "^3.0.0",
-    "valibot": "^1.6.0"
+    "micromark-extension-gfm": "^3.0.0"
   },
   "peerDependencies": {
     "react": "^19.2.0",

@@ -1,6 +1,5 @@
 import { dataView, type Entity, FateRequestError, field, list, memo } from '@nkzw/fate/server';
 import type {
-  PlanRow,
   ShareCommentMessageRow,
   ShareCommentThreadRow,
   UploadIntentRow,
@@ -84,9 +83,7 @@ const sha256 = async (value: string) => {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 
-const protectedUploadIntentField = <
-  FieldName extends 'expiresAt' | 'shareKind' | 'status' | 'walkthroughSlug',
->(
+const protectedUploadIntentField = <FieldName extends 'expiresAt' | 'status' | 'walkthroughSlug'>(
   fieldName: FieldName,
 ) =>
   memo<UploadIntentRow, UploadIntentRow[FieldName], { request: Request }>({
@@ -106,7 +103,6 @@ const protectedUploadIntentField = <
 export const uploadIntentDataView = dataView<UploadIntentRow>('UploadIntent')({
   expiresAt: protectedUploadIntentField('expiresAt'),
   id: true,
-  shareKind: protectedUploadIntentField('shareKind'),
   status: protectedUploadIntentField('status'),
   walkthroughSlug: protectedUploadIntentField('walkthroughSlug'),
 });
@@ -128,7 +124,6 @@ export const shareCommentMessageDataView = dataView<ShareCommentMessageRow>('Sha
 export type ShareCommentMessage = Entity<typeof shareCommentMessageDataView, 'ShareCommentMessage'>;
 
 export const shareCommentThreadDataView = dataView<ShareCommentThreadRow>('ShareCommentThread')({
-  anchorJson: true,
   createdAt: true,
   filePath: true,
   id: true,
@@ -137,7 +132,6 @@ export const shareCommentThreadDataView = dataView<ShareCommentThreadRow>('Share
   messages: list(shareCommentMessageDataView, {
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   }),
-  planId: true,
   resolvedAt: true,
   sectionId: true,
   side: true,
@@ -191,37 +185,10 @@ export type Walkthrough = Entity<
   }
 >;
 
-export const planDataView = dataView<PlanRow>('Plan')({
-  agent: true,
-  byteSize: true,
-  canDelete: canManageShare<PlanRow>(),
-  canResolveComments: canManageShare<PlanRow>(),
-  codiffVersion: true,
-  commentThreads: list(shareCommentThreadDataView, {
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-  }),
-  createdAt: true,
-  id: true,
-  schemaVersion: true,
-  slug: true,
-  sourceFileName: true,
-  title: true,
-  updatedAt: true,
-});
-
-export type Plan = Entity<
-  typeof planDataView,
-  'Plan',
-  {
-    commentThreads: Array<ShareCommentThread>;
-  }
->;
-
 export type ShareStatsDayRecord = {
   date: string;
   id: string;
   mergeRequestWalkthroughs: number;
-  plans: number;
   walkthroughs: number;
 };
 
@@ -230,7 +197,6 @@ export type ShareStatsRecord = {
   id: string;
   maxDailyShares: number;
   totalMergeRequestWalkthroughs: number;
-  totalPlans: number;
   totalWalkthroughs: number;
 };
 
@@ -238,7 +204,6 @@ export const shareStatsDayDataView = dataView<ShareStatsDayRecord>('ShareStatsDa
   date: true,
   id: true,
   mergeRequestWalkthroughs: true,
-  plans: true,
   walkthroughs: true,
 });
 
@@ -249,7 +214,6 @@ export const shareStatsDataView = dataView<ShareStatsRecord>('ShareStats')({
   id: true,
   maxDailyShares: true,
   totalMergeRequestWalkthroughs: true,
-  totalPlans: true,
   totalWalkthroughs: true,
 });
 
@@ -262,7 +226,6 @@ export type ShareStats = Entity<
 >;
 
 export const SharingRoot = {
-  planBySlug: planDataView,
   sharingStats: shareStatsDataView,
   uploadIntentByCode: uploadIntentDataView,
   walkthroughBySlug: walkthroughDataView,

@@ -1,5 +1,4 @@
 import type { CodiffAgentBackend, CodiffDiffStyle } from './config/types.ts';
-import type { MarkdownAnnotationAnchor } from './lib/markdown-annotations.ts';
 
 export type DiffSection = {
   binary: boolean;
@@ -326,7 +325,6 @@ export type RepositoryState = {
 };
 
 export type CodiffFeatureFlags = {
-  planSharing: boolean;
   walkthroughSharing: boolean;
 };
 
@@ -339,7 +337,7 @@ export type WalkthroughProgressEvent = {
 export type CodiffMarkdownDocument = {
   content: string;
   id: string;
-  kind: 'plan' | 'repository';
+  kind: 'repository';
   path: string;
   version: string;
 };
@@ -377,52 +375,6 @@ export type SaveRepositoryFileResult = {
   status: 'conflict' | 'saved';
 };
 
-export type PlanCommentAuthor = {
-  avatarUrl?: string;
-  email?: string;
-  id: string;
-  name: string;
-  username?: string;
-};
-
-export type PlanCommentMessage = {
-  author: PlanCommentAuthor;
-  body: string;
-  canDelete?: boolean;
-  canEdit?: boolean;
-  createdAt: string;
-  id: string;
-  updatedAt: string;
-};
-
-export type PlanCommentThread = {
-  anchor: MarkdownAnnotationAnchor;
-  canReply?: boolean;
-  canResolve?: boolean;
-  createdAt: string;
-  createdBy: PlanCommentAuthor;
-  id: string;
-  messages: ReadonlyArray<PlanCommentMessage>;
-  resolution?: {
-    reason: 'agent-handled' | 'anchor-removed';
-    resolvedAt: string;
-  };
-  status: 'open' | 'resolved';
-  updatedAt: string;
-};
-
-export type PlanReview = {
-  document: {
-    id: string;
-    path: string;
-    version: string;
-  };
-  threads: ReadonlyArray<PlanCommentThread>;
-  version: 1;
-};
-
-export type PlanHandoffStatus = 'closed' | 'done';
-
 export type SharedWalkthroughSnapshot = {
   branch: string | null;
   codeQualityFindings?: ReadonlyArray<PullRequestCodeQualityFinding>;
@@ -445,27 +397,6 @@ export type SharedWalkthroughSnapshot = {
   walkthrough: NarrativeWalkthrough;
 };
 
-export type SharedPlanSnapshot = {
-  codiffVersion: string;
-  document: {
-    content: string;
-    name: string;
-    title: string;
-  };
-  exportedAt: string;
-  kind: 'codiff-plan-share';
-  preferences: Pick<CodiffPreferences, 'theme'>;
-  review: {
-    threads: ReadonlyArray<PlanCommentThread>;
-    version: 1;
-  };
-  source?: {
-    agent?: 'agy' | 'claude' | 'codex' | 'opencode' | 'pi';
-    sessionId?: string;
-  };
-  version: 1;
-};
-
 export type WalkthroughShareManifestV1 = SharedWalkthroughSnapshot;
 
 export type ShareResult =
@@ -478,7 +409,6 @@ export type ShareResult =
       status: 'failed';
     };
 
-export type SharePlanResult = ShareResult;
 export type ShareWalkthroughResult = ShareResult;
 
 export type WalkthroughContext = {
@@ -525,10 +455,6 @@ export type CodiffLaunchOptions = {
   codexSessionId?: string;
   opencodeSessionId?: string;
   piSessionId?: string;
-  /** Exact Markdown file opened by the blocking plan handoff. */
-  planFile?: string;
-  /** Result file used to resume the waiting agent process. */
-  planResultFile?: string;
   repositoryPathProvided: boolean;
   source?: ReviewSource;
   walkthrough: boolean;

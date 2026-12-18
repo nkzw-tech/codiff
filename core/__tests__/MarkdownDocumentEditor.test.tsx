@@ -13,10 +13,10 @@ import type { CodiffMarkdownDocument } from '../types.ts';
 import { renderReact, waitFor } from './helpers/react.tsx';
 
 const markdownDocument = {
-  content: '# Plan\n\n[Reference][target]\n\n[target]: https://example.com\n',
-  id: 'repository:plan.md',
+  content: '# Notes\n\n[Reference][target]\n\n[target]: https://example.com\n',
+  id: 'repository:notes.md',
   kind: 'repository',
-  path: 'plan.md',
+  path: 'notes.md',
   version: 'initial-version',
 } satisfies CodiffMarkdownDocument;
 
@@ -52,7 +52,7 @@ test('edits preserve reference links and their definitions', async () => {
   });
   expect(saveMarkdownDocument).not.toHaveBeenCalled();
   await act(async () => {
-    container.querySelector('h1')!.textContent = 'Updated plan';
+    container.querySelector('h1')!.textContent = 'Updated notes';
   });
   await act(async () => {
     expect(await ref.current!.flush()).toBe(true);
@@ -60,7 +60,7 @@ test('edits preserve reference links and their definitions', async () => {
   expect(saveMarkdownDocument).toHaveBeenCalledWith(
     expect.objectContaining({
       baseVersion: 'initial-version',
-      content: '# Updated plan\n\n[Reference][target]\n\n[target]: https://example.com\n',
+      content: '# Updated notes\n\n[Reference][target]\n\n[target]: https://example.com\n',
     }),
   );
 });
@@ -68,7 +68,7 @@ test('edits preserve reference links and their definitions', async () => {
 test('standard Markdown images remain editable', async () => {
   const imageDocument = {
     ...markdownDocument,
-    content: '# Plan\n\n![Diagram](diagram.png)\n',
+    content: '# Notes\n\n![Diagram](diagram.png)\n',
   };
   window.codiff = {
     onMarkdownDocumentChanged: vi.fn(() => () => {}),

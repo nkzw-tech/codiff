@@ -79,14 +79,7 @@ export const flagDefinitions = [
     type: 'string',
   },
   {
-    argument: '<file>',
-    consumesSource: true,
-    description: 'Edit a Markdown plan and wait until it is handed back.',
-    name: 'plan',
-    type: 'string',
-  },
-  {
-    description: 'Share a walkthrough or a --plan file, then print its URL.',
+    description: 'Share a walkthrough, then print its URL.',
     name: 'share',
     type: 'boolean',
   },
@@ -142,8 +135,6 @@ const usageExamples = [
   { command: 'codiff update', description: 'Update Codiff to the latest release.' },
   { command: 'codiff setup rex', description: 'Open terminal reviews in Rex with shift+cmd+r.' },
   { command: 'codiff setup skill', description: 'Install the Codiff skill for your agents.' },
-  { command: 'codiff --plan plan.md', description: 'Edit a plan and wait for handoff.' },
-  { command: 'codiff --plan plan.md --share', description: 'Share a Markdown plan.' },
   { command: 'codiff -w', description: 'Walk through local changes, or HEAD when clean.' },
   { command: 'codiff -w a1b2c3d', description: 'Generate a narrative walkthrough for a commit.' },
   { command: 'codiff --share', description: 'Share local changes, or HEAD when clean.' },
@@ -356,7 +347,6 @@ export const parseArguments = (args) => {
   const opencodeSessionId =
     typeof values['opencode-session'] === 'string' ? values['opencode-session'] : null;
   const piSessionId = typeof values['pi-session'] === 'string' ? values['pi-session'] : null;
-  const planFilePath = typeof values.plan === 'string' ? values.plan : null;
   // `--completions` without a value parses as `true`; keep it as an empty shell
   // so the command can tell "no shell given" apart from "flag not used".
   const completionShell =
@@ -387,10 +377,6 @@ export const parseArguments = (args) => {
 
   for (let index = 0; index < positionals.length; index += 1) {
     const arg = positionals[index];
-    if (planFilePath) {
-      requestedPath ??= arg;
-      continue;
-    }
     const parsedPullRequestUrl = pullRequestUrl ? null : parsePullRequestUrlArgument(arg);
     if (parsedPullRequestUrl) {
       pullRequestUrl = parsedPullRequestUrl;
@@ -477,7 +463,6 @@ export const parseArguments = (args) => {
     ...(codexSessionId ? { codexSessionId } : {}),
     ...(opencodeSessionId ? { opencodeSessionId } : {}),
     ...(piSessionId ? { piSessionId } : {}),
-    ...(planFilePath ? { planFilePath: resolve(planFilePath) } : {}),
     ...(branchRef ? { branchRef } : {}),
     ...(range ? { range } : {}),
     commitRef,
@@ -491,7 +476,7 @@ export const parseArguments = (args) => {
     requestedPath: resolve(requestedPath ?? process.cwd()),
     ...(values.share === true ? { share: true } : {}),
     version: values.version === true,
-    walkthrough: values.walkthrough === true || (values.share === true && !planFilePath),
+    walkthrough: values.walkthrough === true || values.share === true,
     ...(values['walkthrough-guide'] === true ? { walkthroughGuide: true } : {}),
     ...(walkthroughContextPath ? { walkthroughContextPath: resolve(walkthroughContextPath) } : {}),
     ...(walkthroughFilePath ? { walkthroughFilePath: resolve(walkthroughFilePath) } : {}),

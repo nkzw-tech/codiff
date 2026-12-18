@@ -60,7 +60,7 @@ Inside a terminal review, press `H` to browse the current branch’s commit hist
 
 In the file tree, press `w` to open a cached walkthrough or generate one for the current review. Press `w` again to return to the file tree. Switching back resumes the same walkthrough stop.
 
-On your first interactive `codiff --tui` review, the CLI asks where plain `codiff` should open in the future. That review opens in the terminal either way. You can also set `settings.interface` to `"app"` or `"tui"` in `codiff.jsonc`. Commands specific to an interface go there automatically, so `codiff --plan plan.md` opens the app even with a terminal default.
+On your first interactive `codiff --tui` review, the CLI asks where plain `codiff` should open in the future. That review opens in the terminal either way. You can also set `settings.interface` to `"app"` or `"tui"` in `codiff.jsonc`. Commands specific to an interface go there automatically.
 
 On Windows, extract the release zip, open Codiff, and choose **File > Install Terminal Helper**. Open a new terminal to use `codiff`.
 

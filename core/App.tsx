@@ -4,7 +4,7 @@ import { GitPullRequestIcon as GitPullRequest } from '@phosphor-icons/react/GitP
 import { PathIcon as Path } from '@phosphor-icons/react/Path';
 import { TreeStructureIcon as TreeStructure } from '@phosphor-icons/react/TreeStructure';
 import type { FileDiffLoadedFiles } from '@pierre/diffs';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from './app/components/Button.tsx';
 import { CommandBar } from './app/components/CommandBar.tsx';
 import { KeyboardShortcutsHelp } from './app/components/KeyboardShortcutsHelp.tsx';
@@ -131,7 +131,6 @@ import type {
   ChangedFile,
   AgentSkillStatus,
   CodiffLaunchOptions,
-  CodiffMarkdownDocument,
   CodiffPreferences,
   CodiffUpdateStatus,
   DefinitionCandidate,
@@ -147,9 +146,6 @@ import type {
 const emptyReviewComments: ReadonlyArray<ReviewComment> = [];
 const emptyWalkthroughNotes = new Map<string, WalkthroughNote>();
 const disableCodeViewWorkerPool = process.env.NODE_ENV === 'test';
-const PlanEditorView = lazy(async () => ({
-  default: (await import('./app/components/PlanEditorView.tsx')).PlanEditorView,
-}));
 
 const getPreferencesFromConfig = ({ settings }: CodiffConfig): CodiffPreferences => ({
   ...settings,
@@ -223,10 +219,8 @@ export default function App({
     message: string;
     source: ReviewSource;
   } | null>(null);
-  const [planDocument, setPlanDocument] = useState<CodiffMarkdownDocument | null>(null);
   const [codeEditingStore] = useState(createCodeEditingStore);
   useUnsavedCodeEditsGuard(codeEditingStore);
-  const [planLoadError, setPlanLoadError] = useState<string | null>(null);
   const [loadingSectionIds, setLoadingSectionIds] = useState<ReadonlySet<string>>(() => new Set());
   const [openReviewSourceKind, setOpenReviewSourceKind] = useState<OpenReviewSourceKind | null>(
     null,
@@ -238,7 +232,6 @@ export default function App({
   const [terminalHelperStatus, setTerminalHelperStatus] = useState<TerminalHelperStatus>(
     defaultTerminalHelperStatus,
   );
-  const [sharePlanEnabled, setSharePlanEnabled] = useState(false);
   const historyRequestRef = useRef(0);
   const historySourceRef = useRef<ReviewSource | null>(null);
   const loadingSectionKeysRef = useRef<Set<string>>(new Set());
@@ -665,7 +658,6 @@ export default function App({
 
   useEffect(() => {
     let canceled = false;
-    let loadingPlan = false;
 
     const load = async () => {
       const reloadSelection = consumeReloadSelection();
@@ -674,19 +666,6 @@ export default function App({
         return;
       }
       setLaunchOptions(nextLaunchOptions);
-
-      if (nextLaunchOptions.planFile) {
-        loadingPlan = true;
-        const nextPlanDocument = await window.codiff.getMarkdownDocument({
-          kind: 'plan',
-          path: nextLaunchOptions.planFile,
-        });
-        if (!canceled) {
-          setPlanDocument(nextPlanDocument);
-          setPlanLoadError(null);
-        }
-        return;
-      }
 
       void window.codiff
         .getTerminalHelperStatus()
@@ -854,11 +833,7 @@ export default function App({
         return;
       }
 
-      if (loadingPlan) {
-        setPlanLoadError(error instanceof Error ? error.message : String(error));
-      } else {
-        setLoadError(getRepositoryLoadError(error));
-      }
+      setLoadError(getRepositoryLoadError(error));
       setWalkthroughLoading(false);
     });
 
@@ -1069,7 +1044,6 @@ export default function App({
     void window.codiff.getFeatureFlags().then(
       (flags) => {
         if (!canceled) {
-          setSharePlanEnabled(flags.planSharing);
           setShareWalkthroughEnabled(flags.walkthroughSharing);
         }
       },
@@ -1778,9 +1752,6 @@ export default function App({
 
   const activeAgentBackend = codiffConfig.settings.agentBackend;
   useEffect(() => {
-    if (launchOptions.planFile) {
-      return;
-    }
     let canceled = false;
     void window.codiff
       .getAgentSkillStatus()
@@ -1793,7 +1764,7 @@ export default function App({
     return () => {
       canceled = true;
     };
-  }, [activeAgentBackend, launchOptions.planFile]);
+  }, [activeAgentBackend]);
   const unavailableAgent = walkthroughError?.code && unavailableAgentByCode[walkthroughError.code];
   const showAgentUnavailablePanel =
     sidebarMode === 'walkthrough' &&
@@ -1804,7 +1775,6 @@ export default function App({
     configLoaded &&
       Boolean(
         loadError ||
-        planLoadError ||
         (state &&
           (state.files.length === 0 ||
             visibleFiles.length === 0 ||
@@ -1815,30 +1785,6 @@ export default function App({
   );
   const agentLabel = getAgentLabel(activeAgentBackend);
   const agentSkillLabel = `${agentLabel} Skill`;
-
-  if (launchOptions.planFile) {
-    if (planLoadError) {
-      return (
-        <main className="empty-state">
-          <div className="empty-panel squircle">
-            <strong>Could not open plan</strong>
-            <span>{planLoadError}</span>
-          </div>
-        </main>
-      );
-    }
-    return planDocument && configLoaded ? (
-      <Suspense fallback={<main className="loading">Loading…</main>}>
-        <PlanEditorView
-          document={planDocument}
-          onReady={markInitialContentReady}
-          shareEnabled={sharePlanEnabled}
-        />
-      </Suspense>
-    ) : (
-      <main className="loading">Loading…</main>
-    );
-  }
 
   if (loadError) {
     const showFirstRun =

@@ -5,14 +5,6 @@ export {
 } from './lib/markdownImageSource.ts';
 export { Thinking } from './app/components/Thinking.tsx';
 export {
-  getPlanCommentAffordancePosition,
-  getPlanCommentColorIndex,
-  getPlanCommentIdentityColorIndex,
-  getSharedPlanDownloadContent,
-  PlanReviewSurface,
-  type PlanReviewCommenting,
-} from './SharedPlanApp.tsx';
-export {
   ReadOnlyGeneralCommentCard,
   ReviewSurface,
   type ReviewCommenting,

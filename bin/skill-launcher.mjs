@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import process from 'node:process';
@@ -99,35 +98,6 @@ export const openCodiff = async ({
 }) => {
   const rawArgs = process.argv.slice(2);
 
-  if (rawArgs[0] === '--resolve-plan-comments') {
-    const reviewPath = rawArgs[1] ? resolve(rawArgs[1]) : '';
-    const threadIds = rawArgs.slice(2).filter(Boolean);
-    if (!reviewPath || threadIds.length === 0) {
-      process.stderr.write(
-        'open-codiff: expected --resolve-plan-comments <review-path> <thread-id>... .\n',
-      );
-      process.exit(1);
-    }
-    const require = createRequire(import.meta.url);
-    const { resolvePlanReviewThreadsAtPath } = require(
-      join(codiffRoot, 'electron/plan-review.cjs'),
-    );
-    try {
-      const { missingIds, resolvedIds } = await resolvePlanReviewThreadsAtPath(
-        reviewPath,
-        threadIds,
-        'agent-handled',
-      );
-      process.stdout.write(
-        `CODIFF_PLAN_COMMENTS_RESOLVED ${JSON.stringify({ missingIds, resolvedIds })}\n`,
-      );
-    } catch (error) {
-      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-      process.exit(1);
-    }
-    process.exit(0);
-  }
-
   // `--guide`: print Codiff's current walkthrough authoring guide and exit. The
   // guidance lives in Codiff (not this skill), so it stays current across updates.
   if (rawArgs.includes('--guide')) {
@@ -141,7 +111,6 @@ export const openCodiff = async ({
   // Pull `--file <path>` (or `--file=<path>`) out of the forwarded arguments.
   const forwardedArgs = [];
   let openSharedWalkthrough = false;
-  let planFile = '';
   let shareWalkthrough = false;
   let walkthroughFile = '';
   for (let index = 0; index < rawArgs.length; index += 1) {
@@ -155,15 +124,6 @@ export const openCodiff = async ({
       walkthroughFile = arg.slice('--file='.length);
       continue;
     }
-    if (arg === '--plan') {
-      planFile = rawArgs[index + 1] || '';
-      index += 1;
-      continue;
-    }
-    if (arg.startsWith('--plan=')) {
-      planFile = arg.slice('--plan='.length);
-      continue;
-    }
     if (arg === '--share') {
       shareWalkthrough = true;
       continue;
@@ -175,36 +135,33 @@ export const openCodiff = async ({
     forwardedArgs.push(arg);
   }
 
-  validateTarget?.(planFile ? ['--plan', planFile, ...forwardedArgs] : forwardedArgs);
+  validateTarget?.(forwardedArgs);
   const cwd = process.cwd();
   const skillRoot = join(codiffRoot, agent, 'skills/codiff');
   const sessionCwd =
     getSessionCwd?.() ||
     (inferRepository && (cwd === skillRoot || cwd.startsWith(skillRoot + sep)) ? codiffRoot : cwd);
 
-  if (!planFile && !walkthroughFile) {
+  if (!walkthroughFile) {
     process.stderr.write('open-codiff: missing --file <path> to the walkthrough JSON.\n');
     process.exit(1);
   }
-  const file = resolve(sessionCwd, planFile || walkthroughFile);
-  if (!existsSync(file) || (planFile && !/\.md$/i.test(file))) {
-    process.stderr.write(
-      `open-codiff: ${planFile ? 'plan' : 'walkthrough'} file not found at ${file}.\n`,
-    );
+  const file = resolve(sessionCwd, walkthroughFile);
+  if (!existsSync(file)) {
+    process.stderr.write(`open-codiff: walkthrough file not found at ${file}.\n`);
     process.exit(1);
   }
-  const sessionId = (planFile || !shareWalkthrough) && getSessionId(sessionCwd);
+  const sessionId = !shareWalkthrough && getSessionId(sessionCwd);
   const sessionArgs = sessionId ? [`--${agent}-session`, sessionId] : [];
-  if (planFile || shareWalkthrough) {
+  if (shareWalkthrough) {
     runCommand(
-      shareWalkthrough ? getShareCommand() : getCodiffCommand(),
+      getShareCommand(),
       [
-        planFile ? '--plan' : '--file',
+        '--file',
         file,
         '--agent',
         agent,
-        ...sessionArgs,
-        ...(shareWalkthrough && openSharedWalkthrough ? ['--open'] : []),
+        ...(openSharedWalkthrough ? ['--open'] : []),
         ...forwardedArgs,
       ],
       sessionCwd,
