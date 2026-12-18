@@ -14,6 +14,7 @@ const fate = createFateClient({
     }
     return headers;
   },
+  requestMode: { staleAfter: 30_000 },
 });
 
 export default function Layout({ children }: { children: ReactNode }) {

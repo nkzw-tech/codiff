@@ -81,6 +81,7 @@ test('polls once more at the upload deadline and stops', async () => {
     useView.mockReturnValue({ expiresAt: Date.now() + 7000, status: 'claimed' });
     client.request.mockResolvedValue({});
     await act(async () => root.render(<ConnectPage code="share-code" />));
+    expect(useRequest).toHaveBeenCalledWith(expect.any(Object), { mode: 'network-only' });
     await act(async () => vi.advanceTimersByTimeAsync(5000).then(() => {}));
     expect(client.request).toHaveBeenCalledTimes(1);
     await act(async () => vi.advanceTimersByTimeAsync(2000).then(() => {}));

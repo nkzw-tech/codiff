@@ -1,8 +1,11 @@
 import type { PullRequestGeneralCommentThread } from '@nkzw/codiff-core';
+import type { SelectionArgs } from '@nkzw/fate';
 import {
   createFateServer,
   createResolver,
   FateRequestError,
+  hasNestedSelection,
+  type SourceInput,
   type LiveEventBus,
   type SourceDefinition,
 } from '@nkzw/fate/server';
@@ -62,6 +65,18 @@ export type SharingFateContext = {
   db: Database;
   env: SharingFateEnv;
   request: Request;
+};
+
+type MutationContext<Input> = {
+  ctx: SharingFateContext;
+  input: Input;
+  select: Array<string>;
+  selectionArgs?: SelectionArgs;
+};
+
+type QueryContext<Args = Record<string, unknown>> = {
+  ctx: SharingFateContext;
+  input: SourceInput<Args>;
 };
 
 type CreateSharingFateServerOptions = {
@@ -445,8 +460,8 @@ export const createSharingFateServer = ({
 }: CreateSharingFateServerOptions) => {
   const sources = createDrizzleSourceAdapter<SharingFateContext>({
     db: ({ db: database }) => database,
-    // D1 allows six concurrent connections. Leave nestedPaginationBatching off: Fate 2.2's
-    // grouped queries can exceed D1's limit of 100 bound parameters.
+    // Fate splits SQLite window queries to stay within D1's 100-parameter limit.
+    nestedPaginationBatching: true,
     nestedPaginationConcurrency: 6,
     schema,
     views: databaseViews,
@@ -554,11 +569,8 @@ export const createSharingFateServer = ({
           ctx,
           input,
           select,
-        }: {
-          ctx: SharingFateContext;
-          input: z.infer<typeof createShareCommentThreadInput>;
-          select: Array<string>;
-        }) => {
+          selectionArgs,
+        }: MutationContext<z.infer<typeof createShareCommentThreadInput>>) => {
           const commenter = await requireAuthenticatedUser(ctx);
           const now = new Date();
           const threadId = crypto.randomUUID();
@@ -618,7 +630,7 @@ export const createSharingFateServer = ({
           return sources.resolveById({
             ctx,
             id: threadId,
-            input: { select },
+            input: { select, selectionArgs },
             view: shareCommentThreadDataView,
           });
         },
@@ -630,11 +642,8 @@ export const createSharingFateServer = ({
           ctx,
           input,
           select,
-        }: {
-          ctx: SharingFateContext;
-          input: z.infer<typeof deleteShareCommentInput>;
-          select: Array<string>;
-        }) => {
+          selectionArgs,
+        }: MutationContext<z.infer<typeof deleteShareCommentInput>>) => {
           const commenter = await requireAuthenticatedUser(ctx);
           const [message] = await ctx.db
             .select()
@@ -651,6 +660,7 @@ export const createSharingFateServer = ({
           const deleted = await createResolver({
             ctx,
             select,
+            selectionArgs,
             view: shareCommentMessageDataView,
           }).resolve(message);
           const now = new Date();
@@ -693,11 +703,8 @@ export const createSharingFateServer = ({
           ctx,
           input,
           select,
-        }: {
-          ctx: SharingFateContext;
-          input: z.infer<typeof replyShareCommentInput>;
-          select: Array<string>;
-        }) => {
+          selectionArgs,
+        }: MutationContext<z.infer<typeof replyShareCommentInput>>) => {
           const commenter = await requireAuthenticatedUser(ctx);
           const thread = await getCommentThread(ctx, input.threadId);
           if (thread.status === 'resolved') {
@@ -730,7 +737,7 @@ export const createSharingFateServer = ({
           return sources.resolveById({
             ctx,
             id: messageId,
-            input: { select },
+            input: { select, selectionArgs },
             view: shareCommentMessageDataView,
           });
         },
@@ -742,11 +749,8 @@ export const createSharingFateServer = ({
           ctx,
           input,
           select,
-        }: {
-          ctx: SharingFateContext;
-          input: z.infer<typeof resolveShareCommentThreadInput>;
-          select: Array<string>;
-        }) => {
+          selectionArgs,
+        }: MutationContext<z.infer<typeof resolveShareCommentThreadInput>>) => {
           const commenter = await requireAuthenticatedUser(ctx);
           const thread = await getCommentThread(ctx, input.threadId);
           if ((await getThreadOwnerId(ctx, thread)) !== commenter.id) {
@@ -771,7 +775,7 @@ export const createSharingFateServer = ({
           return sources.resolveById({
             ctx,
             id: thread.id,
-            input: { select },
+            input: { select, selectionArgs },
             view: shareCommentThreadDataView,
           });
         },
@@ -783,11 +787,8 @@ export const createSharingFateServer = ({
           ctx,
           input,
           select,
-        }: {
-          ctx: SharingFateContext;
-          input: z.infer<typeof updateShareCommentInput>;
-          select: Array<string>;
-        }) => {
+          selectionArgs,
+        }: MutationContext<z.infer<typeof updateShareCommentInput>>) => {
           const commenter = await requireAuthenticatedUser(ctx);
           const [message] = await ctx.db
             .select()
@@ -822,7 +823,7 @@ export const createSharingFateServer = ({
           return sources.resolveById({
             ctx,
             id: message.id,
-            input: { select },
+            input: { select, selectionArgs },
             view: shareCommentMessageDataView,
           });
         },
@@ -834,11 +835,8 @@ export const createSharingFateServer = ({
           ctx,
           input,
           select,
-        }: {
-          ctx: SharingFateContext;
-          input: z.infer<typeof deleteShareInput>;
-          select: Array<string>;
-        }) => {
+          selectionArgs,
+        }: MutationContext<z.infer<typeof deleteShareInput>>) => {
           const owner = await requireAuthenticatedUser(ctx);
           const [record] = await ctx.db
             .select()
@@ -857,6 +855,7 @@ export const createSharingFateServer = ({
           const deleted = await createResolver({
             ctx,
             select,
+            selectionArgs,
             view: walkthroughDataView,
           }).resolve(record);
           await ctx.env.WALKTHROUGH_BUCKET.delete(record.objectKey);
@@ -875,24 +874,16 @@ export const createSharingFateServer = ({
     },
     queries: {
       sharingStats: {
-        resolve: async ({ ctx, select }: { ctx: SharingFateContext; select: Array<string> }) =>
+        resolve: async ({ ctx, input }: QueryContext) =>
           createResolver({
             ctx,
-            select,
+            ...input,
             view: shareStatsDataView,
           }).resolve(await fetchShareStats(ctx.db)),
         type: 'ShareStats',
       },
       uploadIntentByCode: {
-        resolve: async ({
-          ctx,
-          input,
-          select,
-        }: {
-          ctx: SharingFateContext;
-          input: { args?: { code: string } };
-          select: Array<string>;
-        }) => {
+        resolve: async ({ ctx, input }: QueryContext<{ code: string }>) => {
           const code = input.args?.code;
           const secret = ctx.request.headers.get(uploadIntentSecretHeader);
           if (!code || !secret) {
@@ -971,22 +962,14 @@ export const createSharingFateServer = ({
           return sources.resolveById({
             ctx,
             id: record.id,
-            input: { args: input.args, select },
+            input,
             view: uploadIntentDataView,
           });
         },
         type: 'UploadIntent',
       },
       walkthroughBySlug: {
-        resolve: async ({
-          ctx,
-          input,
-          select,
-        }: {
-          ctx: SharingFateContext;
-          input: { args?: { slug: string } };
-          select: Array<string>;
-        }) => {
+        resolve: async ({ ctx, input }: QueryContext<{ slug: string }>) => {
           const slug = input.args?.slug;
           if (!slug) {
             throw new FateRequestError('BAD_REQUEST', 'A walkthrough slug is required.');
@@ -1003,17 +986,13 @@ export const createSharingFateServer = ({
           if (!record) {
             return null;
           }
-          if (
-            select.some(
-              (field) => field === 'commentThreads' || field.startsWith('commentThreads.'),
-            )
-          ) {
+          if (hasNestedSelection(input.select, 'commentThreads')) {
             await ensureWalkthroughCommentsImported(ctx.db, ctx.env.WALKTHROUGH_BUCKET, record);
           }
           return sources.resolveById({
             ctx,
             id: record.id,
-            input: { select },
+            input,
             view: walkthroughDataView,
           });
         },

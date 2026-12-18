@@ -104,7 +104,7 @@ const IntentStatus = ({
 };
 
 const Screen = ({ code }: { code: string }) => {
-  const { uploadIntentByCode } = useRequest(requestFor(code));
+  const { uploadIntentByCode } = useRequest(requestFor(code), { mode: 'network-only' });
   return uploadIntentByCode ? (
     <IntentStatus code={code} uploadIntent={uploadIntentByCode} />
   ) : (

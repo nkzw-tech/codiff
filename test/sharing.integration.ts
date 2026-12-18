@@ -1020,6 +1020,41 @@ test('allows only share owners to delete walkthroughs', async () => {
   expect(await env.WALKTHROUGH_BUCKET.get(walkthroughRecord.objectKey)).toBeNull();
 });
 
+test('paginates replies independently across more threads than fit in one D1 query', async () => {
+  const { id, slug } = await createAndUpload(await signInWithGitHub(ada));
+  await env.DB.batch([
+    env.DB.prepare('UPDATE Walkthrough SET commentsImportedAt = unixepoch() WHERE id = ?').bind(id),
+    env.DB.prepare(`
+      WITH RECURSIVE series(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM series WHERE n < 105)
+      INSERT INTO ShareCommentThread (id, kind, walkthroughId)
+      SELECT 'thread-' || n, 'walkthrough-general', ? FROM series
+    `).bind(id),
+    env.DB.prepare(`
+      INSERT INTO ShareCommentMessage (id, authorName, body, threadId, createdAt)
+      SELECT id || '-a', 'Ada', 'First', id, 1 FROM ShareCommentThread
+      UNION ALL SELECT id || '-b', 'Grace', 'Second', id, 2 FROM ShareCommentThread
+    `),
+  ]);
+
+  const response = await fateOperation({
+    args: { slug },
+    id: 'paged-comments',
+    kind: 'query',
+    name: 'walkthroughBySlug',
+    select: ['commentThreads.id', 'commentThreads.messages.body'],
+    selectionArgs: { commentThreads: { first: 101 }, 'commentThreads.messages': { first: 1 } },
+  });
+  expect(response.version).toBe(4);
+  expect(response.results[0]?.ok).toBe(true);
+  const threads = response.results[0]?.data?.commentThreads as {
+    items: Array<{ node: { messages: { items: Array<unknown> } } }>;
+  };
+  expect(threads.items).toHaveLength(101);
+  for (const { node } of threads.items) {
+    expect(node.messages.items).toMatchObject([{ node: { body: 'First' } }]);
+  }
+});
+
 test('imports walkthrough discussions once and indexes valid comment files lazily', async () => {
   const cookie = await signInWithGitHub(ada);
   const sharedWalkthrough = await createAndUpload(cookie);
