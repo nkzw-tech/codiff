@@ -21,9 +21,9 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-error-boundary": "^6.1.7",
-    "react-fate": "^3.0.0",
+    "react-fate": "^3.2.0",
     "void": "^1.18.1",
-    "void-fate": "^3.0.0",
+    "void-fate": "^3.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

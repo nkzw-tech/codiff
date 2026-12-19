@@ -109,6 +109,7 @@ export const resolveSubmittedShareThread = ({
 
 export function SharedWalkthroughApp({
   commenting,
+  deletingShare,
   gitIdentity,
   onDeleteShare,
   providerLabel,
@@ -116,6 +117,7 @@ export function SharedWalkthroughApp({
   snapshot,
 }: {
   commenting?: SharedWalkthroughCommenting;
+  deletingShare?: boolean;
   gitIdentity?: GitIdentity | null;
   onDeleteShare?: () => Promise<void> | void;
   providerLabel: string;
@@ -125,6 +127,7 @@ export function SharedWalkthroughApp({
   return (
     <ReviewSurface
       commenting={commenting}
+      deletingShare={deletingShare}
       gitIdentity={gitIdentity}
       onDeleteShare={onDeleteShare}
       providerLabel={providerLabel}

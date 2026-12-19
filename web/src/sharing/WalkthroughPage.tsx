@@ -12,9 +12,17 @@ import {
 } from '@nkzw/codiff-service/react';
 import type { Walkthrough } from '@nkzw/codiff-service/views';
 import { useRouter } from '@void/react';
-import { use } from 'react';
+import { use, useEffect, useEffectEvent, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { type ViewRef, useFateClient, useView, useRefetch, useRequest, view } from 'react-fate';
+import {
+  type ViewRef,
+  useFateAction,
+  useFateClient,
+  useView,
+  useRefetch,
+  useRequest,
+  view,
+} from 'react-fate';
 import { auth } from 'void/client/react';
 import { CodiffSettingsBar, useOnlineCodiffPreferences } from '../ReviewSettings.tsx';
 import {
@@ -160,24 +168,37 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
   const walkthrough = useView(WalkthroughPageView, walkthroughRef);
   const refetch = useRefetch(requestFor(walkthrough.slug));
   const refreshComments = useShareRefresh(walkthrough.id, refetch);
-  const snapshot = use(getManifest(walkthrough.slug));
+  const [manifest] = useState(() => getManifest(walkthrough.slug));
+  const snapshot = use(manifest);
   usePageTitle(snapshot.walkthrough.title);
   const [preferences, setPreferences] = useOnlineCodiffPreferences(snapshot.preferences ?? {});
   const { data: session } = auth.useSession();
   const username = sessionUsername(session?.user);
-  const deleteShare = walkthrough.canDelete
-    ? async () => {
-        const response = await fate.mutations.walkthrough.delete({
-          input: { id: walkthrough.id },
-          view: WalkthroughPageView,
-        });
-        if (response.error) {
-          throw new Error(errorMessage(response.error));
-        }
-        manifests.delete(walkthrough.slug);
-        await router.visit('/', { replace: true });
+  const [deleted, deleteShare, deletingShare] = useFateAction(async () => {
+    try {
+      const response = await fate.mutations.walkthrough.delete({
+        input: { id: walkthrough.id },
+        view: WalkthroughPageView,
+      });
+      if (response.error) {
+        throw response.error;
       }
-    : undefined;
+      manifests.delete(walkthrough.slug);
+      return true;
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }, null);
+  const returnHome = useEffectEvent(() => {
+    void router.visit('/', { replace: true }).catch((error) => window.alert(errorMessage(error)));
+  });
+  useEffect(() => {
+    if (deleted === true) {
+      returnHome();
+    } else if (deleted) {
+      window.alert(deleted.error);
+    }
+  }, [deleted]);
   const deleteComment = async (id: string) => {
     const response = await fate.mutations.shareComment.deleteMessage({
       delete: true,
@@ -374,6 +395,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
       {(threads) => (
         <SharedWalkthroughApp
           commenting={commenting}
+          deletingShare={deletingShare}
           gitIdentity={
             session?.user
               ? {
@@ -384,7 +406,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
                 }
               : null
           }
-          onDeleteShare={deleteShare}
+          onDeleteShare={walkthrough.canDelete ? deleteShare : undefined}
           providerLabel="GitHub"
           settingsBar={
             <CodiffSettingsBar preferences={preferences} setPreferences={setPreferences} />
@@ -415,7 +437,7 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
 const Screen = ({ slug }: { slug: string }) => {
   const { walkthroughBySlug } = useRequest(requestFor(slug));
   return walkthroughBySlug ? (
-    <Viewer walkthrough={walkthroughBySlug} />
+    <Viewer key={slug} walkthrough={walkthroughBySlug} />
   ) : (
     <ViewerError
       detail={new Error('Unable to load walkthrough (404).')}

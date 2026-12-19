@@ -208,6 +208,7 @@ export type ReviewSurfaceProps = {
   comparisonLoading?: boolean;
   /** Loads deferred sections, full-file context and image previews on demand. */
   contentLoader?: ReviewContentLoader;
+  deletingShare?: boolean;
   externalUrl?: string;
   gitIdentity?: GitIdentity | null;
   history?: ReviewHistory;
@@ -263,6 +264,7 @@ export function ReviewSurface({
   commitMetadata = null,
   comparisonLoading = false,
   contentLoader,
+  deletingShare,
   externalUrl,
   gitIdentity = null,
   history,
@@ -1159,14 +1161,15 @@ export function ReviewSurface({
         {onDeleteShare ? (
           <Button
             action={deleteShare}
+            aria-busy={deletingShare || undefined}
             aria-label="Delete shared walkthrough"
-            pendingPlaceholder="…"
+            disabled={deletingShare}
             size="icon"
             title="Delete shared walkthrough"
             type="button"
             variant="destructive"
           >
-            <Trash2 aria-hidden size={16} />
+            {deletingShare ? '…' : <Trash2 aria-hidden size={16} />}
           </Button>
         ) : null}
         {settingsBar ? <div className="review-top-bar-settings">{settingsBar}</div> : null}
