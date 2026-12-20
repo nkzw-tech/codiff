@@ -238,3 +238,11 @@ vp test path/to/file.test.ts
 
 For UI changes, test the affected desktop or web workflow and include
 screenshots in the pull request when they help reviewers verify the result.
+
+## npm releases
+
+Keep the versions in `core/package.json` and `service/package.json` aligned with
+the app and CLI. After the [app workflow](.github/workflows/build-app.yml)
+publishes a GitHub release, it publishes `@nkzw/codiff-core` and
+`@nkzw/codiff-service` from the tagged source using npm trusted publishing.
+Platform-only rebuilds skip npm. If publishing fails, rerun the failed job.

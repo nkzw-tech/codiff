@@ -51,6 +51,10 @@ jobs:
           cli_version=$(cargo metadata --no-deps --format-version=1 | jq -er '.packages[] | select(.name == "codiff") | .version')
           test "${TAG_NAME}" = "v${cli_version}"
 
+      - name: Validate npm package versions
+        if: github.event_name == 'push' || inputs.platform == 'release'
+        run: jq -se 'all(.[]; "v" + .version == env.TAG_NAME)' core/package.json service/package.json
+
       - name: Create Release
         if: github.event_name == 'push'
         env:
@@ -282,6 +286,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
+
+  publish-npm:
+    needs: publish-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: Release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BUILD_REF }}
+          persist-credentials: false
+
+      - name: Install native-keymap dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libx11-dev libxkbfile-dev
+
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        with:
+          node-version: 24.24.0
+          run-install: true
+
+      - run: vpr build
+      - run: vp run test:all
+      - name: Publish to npm
+        run: vp pm publish -r --filter '@nkzw/codiff-core' --filter '@nkzw/codiff-service' --access public --no-git-checks
 
   update-homebrew:
     needs: publish-release
