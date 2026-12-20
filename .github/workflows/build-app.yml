@@ -33,6 +33,7 @@ env:
   # Release retries build the tagged source with the current workflow.
   BUILD_REF: ${{ inputs.platform == 'release' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
   TAG_NAME: ${{ inputs.release_tag || github.ref_name }}
+  NPM_PACKAGES: '@nkzw/codiff-core @nkzw/codiff-service'
 
 jobs:
   create-release:
@@ -287,14 +288,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
 
-  publish-npm:
+  build-npm:
     needs: publish-release
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: Release
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     permissions:
       contents: read
-      id-token: write
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -313,8 +315,59 @@ jobs:
 
       - run: vpr build
       - run: vp run test:all
-      - name: Publish to npm
-        run: vp pm publish -r --filter '@nkzw/codiff-core' --filter '@nkzw/codiff-service' --access public --no-git-checks
+
+      - name: Pack npm packages
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/packages"
+          for name in $NPM_PACKAGES; do
+            vp pm pack --filter "$name" --out "$RUNNER_TEMP/packages/${name##*/}.tgz"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages/*.tgz
+          if-no-files-found: error
+
+  publish-npm:
+    needs: build-npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: Release
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-npm.outputs.artifact }}
+          path: packages
+          merge-multiple: true
+
+      - name: Verify and publish the packed packages
+        shell: bash
+        run: |
+          for name in $NPM_PACKAGES; do
+            archive="./packages/${name##*/}.tgz"
+            tar -xOf "$archive" package/package.json | jq -e --arg name "$name" '
+              .name == $name and .private != true and ("v" + .version == env.TAG_NAME)
+            ' > /dev/null
+          done
+          for name in $NPM_PACKAGES; do
+            archive="./packages/${name##*/}.tgz"
+            if ! npm publish "$archive" --access public --ignore-scripts; then
+              # A retry may encounter packages already published by this run.
+              integrity=$(npm view "$name@${TAG_NAME#v}" dist.integrity)
+              test "$integrity" = "sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+            fi
+          done
 
   update-homebrew:
     needs: publish-release
