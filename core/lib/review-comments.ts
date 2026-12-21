@@ -113,6 +113,72 @@ const matchesReviewPatchLine = (
       ? row.additionLineNumber === lineNumber
       : row.deletionLineNumber === lineNumber;
 
+export type ActiveCommentLineHighlight = {
+  endLine: number;
+  itemId: string;
+  side: 'additions' | 'deletions';
+  startLine: number;
+};
+
+const activeCommentLineAttribute = 'data-codiff-comment-line';
+
+const clearCommentLineAttributes = (root: ParentNode) => {
+  for (const element of Array.from(
+    root.querySelectorAll<HTMLElement>(`[${activeCommentLineAttribute}]`),
+  )) {
+    element.removeAttribute(activeCommentLineAttribute);
+  }
+};
+
+export const applyActiveCommentLineHighlight = (
+  renderedItems: ReadonlyArray<{ element: HTMLElement; id: string }>,
+  highlight: ActiveCommentLineHighlight | null,
+) => {
+  for (const { element, id } of renderedItems) {
+    const root = element.shadowRoot;
+    if (!root) {
+      continue;
+    }
+
+    clearCommentLineAttributes(root);
+
+    if (!highlight || highlight.itemId !== id) {
+      continue;
+    }
+
+    const start = Math.min(highlight.startLine, highlight.endLine);
+    const end = Math.max(highlight.startLine, highlight.endLine);
+    const splitColumn = root.querySelector<HTMLElement>(`[data-code][data-${highlight.side}]`);
+    const codeContainer =
+      splitColumn ?? root.querySelector<HTMLElement>('[data-code][data-unified]');
+    if (!codeContainer) {
+      continue;
+    }
+    const isUnified = splitColumn == null;
+
+    for (const row of Array.from(
+      codeContainer.querySelectorAll<HTMLElement>('[data-line], [data-column-number]'),
+    )) {
+      const rawLine = row.getAttribute('data-line') ?? row.getAttribute('data-column-number');
+      const lineNumber = rawLine != null ? Number(rawLine) : Number.NaN;
+      if (!Number.isInteger(lineNumber) || lineNumber < start || lineNumber > end) {
+        continue;
+      }
+      if (isUnified) {
+        const lineType = row.getAttribute('data-line-type');
+        const matchesSide =
+          highlight.side === 'deletions'
+            ? lineType === 'change-deletion'
+            : lineType !== 'change-deletion';
+        if (!matchesSide) {
+          continue;
+        }
+      }
+      row.setAttribute(activeCommentLineAttribute, '');
+    }
+  }
+};
+
 export function updateStickyHeaderState(viewer: CodeViewInstance) {
   for (const item of viewer.getRenderedItems()) {
     const header = item.element.querySelector<HTMLElement>('.codiff-file-header');

@@ -123,6 +123,7 @@ vi.mock('@pierre/diffs/react', async () => {
             }
             props.onScroll?.(scrollTopRef.current, viewer);
           },
+          setSelectedLines: () => {},
         }),
         [props, viewer],
       );
