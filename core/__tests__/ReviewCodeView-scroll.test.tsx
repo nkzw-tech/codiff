@@ -2789,7 +2789,15 @@ const getReviewCodeViewHandlers = () => {
     item,
     onGutterUtilityClick: options.onGutterUtilityClick as unknown as ReviewLineRangeHandler,
     onLineClick: options.onLineClick as unknown as ReviewLineClickHandler,
+    onLineSelectionChange: options.onLineSelectionChange as unknown as ReviewLineRangeHandler,
     onLineSelectionEnd: options.onLineSelectionEnd as unknown as ReviewLineRangeHandler,
+    onLineSelectionStart: options.onLineSelectionStart as unknown as ReviewLineRangeHandler,
+    onPostRender: options.onPostRender as unknown as (
+      node: HTMLElement,
+      instance: unknown,
+      phase: string,
+      context: { item: unknown },
+    ) => void,
   };
 };
 
@@ -3524,6 +3532,156 @@ test('line content clicks only ignore text selected on the clicked line', async 
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(onCreateComment).toHaveBeenCalledTimes(4);
+});
+
+test('line drag selection tracks drag direction and keeps the commented range highlighted', async () => {
+  const file = createChangedFile('src/drag.ts', {
+    patch:
+      'diff --git a/src/drag.ts b/src/drag.ts\n@@ -1,3 +1,3 @@\n-old1\n-old2\n-old3\n+new1\n+new2\n+new3\n',
+  });
+  const onCreateComment = vi.fn();
+  const host = document.createElement('div');
+  const shadow = host.attachShadow({ mode: 'open' });
+  for (const attr of ['data-deletions', 'data-additions'] as const) {
+    const code = document.createElement('code');
+    code.setAttribute('data-code', '');
+    code.setAttribute(attr, '');
+    for (const line of [1, 2, 3]) {
+      const gutter = document.createElement('div');
+      gutter.setAttribute('data-column-number', String(line));
+      const content = document.createElement('div');
+      content.setAttribute('data-line', String(line));
+      code.append(gutter, content);
+    }
+    shadow.append(code);
+  }
+
+  const initialComment: ReviewComment = {
+    body: 'Range note',
+    filePath: file.path,
+    id: 'comment-drag',
+    lineNumber: 3,
+    sectionId: 'src/drag.ts:unstaged',
+    side: 'additions',
+    startLineNumber: 2,
+  };
+
+  await using view = await renderReact(
+    <ReviewCodeViewHarness
+      comments={[initialComment]}
+      files={[file]}
+      onCreateComment={onCreateComment}
+    />,
+  );
+
+  const { item, onLineSelectionChange, onLineSelectionEnd, onLineSelectionStart, onPostRender } =
+    getReviewCodeViewHandlers();
+  codeViewMock.renderedElements.set((item as { id: string }).id, host);
+
+  const renderCountBeforeDrag = codeViewMock.renderCount;
+  await act(async () => {
+    onLineSelectionStart({ end: 2, side: 'additions', start: 2 }, { item });
+  });
+  expect(host.getAttribute('data-codiff-line-selecting')).toBe('down');
+
+  await act(async () => {
+    onLineSelectionChange({ end: 1, side: 'additions', start: 2 }, { item });
+  });
+  expect(host.getAttribute('data-codiff-line-selecting')).toBe('up');
+  expect(codeViewMock.renderCount).toBe(renderCountBeforeDrag);
+
+  await act(async () => {
+    onLineSelectionChange({ end: 3, side: 'additions', start: 2 }, { item });
+    onLineSelectionEnd({ end: 3, side: 'additions', start: 2 }, { item });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(host.hasAttribute('data-codiff-line-selecting')).toBe(false);
+
+  const highlightedLines = () =>
+    [...shadow.querySelectorAll<HTMLElement>('[data-line][data-codiff-comment-line]')].map(
+      (element) =>
+        `${element.closest('[data-additions]') ? 'add' : 'del'}:${element.getAttribute('data-line')}`,
+    );
+  expect(highlightedLines()).toEqual(['add:2', 'add:3']);
+
+  for (const el of shadow.querySelectorAll('[data-codiff-comment-line]')) {
+    el.removeAttribute('data-codiff-comment-line');
+  }
+  await act(async () => {
+    onPostRender(host, null, 'render', { item });
+  });
+  expect(highlightedLines()).toEqual(['add:2', 'add:3']);
+
+  const textarea = view.container.querySelector<HTMLTextAreaElement>('.review-comment-input');
+  if (!textarea) {
+    throw new Error('Expected comment textarea.');
+  }
+  await act(async () => {
+    textarea.focus();
+  });
+  await act(async () => {
+    textarea.blur();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(highlightedLines()).toEqual([]);
+
+  // Cancelled drag clears the selecting state via window pointercancel.
+  await act(async () => {
+    onLineSelectionStart({ end: 1, side: 'additions', start: 1 }, { item });
+  });
+  expect(host.getAttribute('data-codiff-line-selecting')).toBe('down');
+  await act(async () => {
+    window.dispatchEvent(new Event('pointercancel'));
+  });
+  expect(host.hasAttribute('data-codiff-line-selecting')).toBe(false);
+});
+
+test('applyActiveCommentLineHighlight isolates sides in unified diff markup', async () => {
+  const { applyActiveCommentLineHighlight } = await import('../lib/review-comments.ts');
+  const host = document.createElement('div');
+  const shadow = host.attachShadow({ mode: 'open' });
+  const code = document.createElement('code');
+  code.setAttribute('data-code', '');
+  code.setAttribute('data-unified', '');
+  for (const [line, type] of [
+    ['1', 'change-deletion'],
+    ['2', 'change-deletion'],
+    ['1', 'change-addition'],
+    ['2', 'context'],
+  ] as const) {
+    const row = document.createElement('div');
+    row.setAttribute('data-line', line);
+    row.setAttribute('data-line-type', type);
+    code.append(row);
+  }
+  shadow.append(code);
+
+  applyActiveCommentLineHighlight([{ element: host, id: 'item-1' }], {
+    endLine: 2,
+    itemId: 'item-1',
+    side: 'deletions',
+    startLine: 1,
+  });
+  expect(
+    [...shadow.querySelectorAll('[data-codiff-comment-line]')].map(
+      (el) => `${el.getAttribute('data-line-type')}:${el.getAttribute('data-line')}`,
+    ),
+  ).toEqual(['change-deletion:1', 'change-deletion:2']);
+
+  applyActiveCommentLineHighlight([{ element: host, id: 'item-1' }], {
+    endLine: 2,
+    itemId: 'item-1',
+    side: 'additions',
+    startLine: 1,
+  });
+  expect(
+    [...shadow.querySelectorAll('[data-codiff-comment-line]')].map(
+      (el) => `${el.getAttribute('data-line-type')}:${el.getAttribute('data-line')}`,
+    ),
+  ).toEqual(['change-addition:1', 'context:2']);
+
+  applyActiveCommentLineHighlight([{ element: host, id: 'item-1' }], null);
+  expect(shadow.querySelectorAll('[data-codiff-comment-line]')).toHaveLength(0);
 });
 
 test('viewed state and collapse synchronize when switching between tree and walkthrough', async () => {

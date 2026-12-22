@@ -102,6 +102,8 @@ import { isNativeInputTarget, isPrimaryModifier } from '../../lib/keyboard.ts';
 import { sanitizeMarkdownImages } from '../../lib/markdown.tsx';
 import { isGeneratedWalkthroughFile } from '../../lib/narrative-walkthrough-diff.js';
 import {
+  type ActiveCommentLineHighlight,
+  applyActiveCommentLineHighlight,
   getCommentKey,
   getReviewCommentLineLabel,
   getReviewCommentsDigest,
@@ -2824,7 +2826,7 @@ export function ReviewCodeView({
   const [commentLayoutPassByItem, setCommentLayoutPassByItem] = useState<
     Readonly<Record<string, number>>
   >({});
-  const [selectedLines, setSelectedLines] = useState<CodeViewLineSelection | null>(null);
+  const [selectedLineItemId, setSelectedLineItemId] = useState<string | null>(null);
   const [definitionLookup, setDefinitionLookup] = useState<{
     anchor: { x: number; y: number };
     identifier: string;
@@ -2840,6 +2842,10 @@ export function ReviewCodeView({
     setDefinitionLookup(null);
   }
   const selectedLinesRef = useRef<CodeViewLineSelection | null>(null);
+  const activeCommentHighlightRef = useRef<ActiveCommentLineHighlight | null>(null);
+  const selectingItemElementRef = useRef<HTMLElement | null>(null);
+  const selectingItemIdRef = useRef<string | null>(null);
+  const selectingDirectionRef = useRef<'down' | 'up' | null>(null);
   const commitMessageMetadata = source.type === 'commit' ? commitMetadata : null;
   const shouldShowCommitMessage = commitMessageMetadata != null;
   const shouldShowSourceDescription = showSourceDescription && source.type === 'pull-request';
@@ -3344,10 +3350,12 @@ export function ReviewCodeView({
   const highlightedCodeItems = codeViewItems.filter(
     (item) => itemMetadata.get(item.id)?.isSelected,
   );
+  const effectiveSelectedLineItemId = isReadOnly ? null : selectedLineItemId;
   const selectedCodeItemId =
     highlightedCodeItems.find(
       (item) =>
-        item.id === selectedLines?.id && itemMetadata.get(item.id)?.section.kind === 'unstaged',
+        item.id === effectiveSelectedLineItemId &&
+        itemMetadata.get(item.id)?.section.kind === 'unstaged',
     )?.id ??
     highlightedCodeItems.find((item) => itemMetadata.get(item.id)?.section.kind === 'unstaged')
       ?.id ??
@@ -3470,8 +3478,85 @@ export function ReviewCodeView({
   const clearCommentLineHighlight = useCallback(() => {
     codeViewRef.current?.clearSelectedLines();
     navigatedSelectionRef.current = null;
-    setSelectedLines(null);
+    selectedLinesRef.current = null;
+    setSelectedLineItemId(null);
   }, []);
+
+  useEffect(() => {
+    if (isReadOnly) {
+      codeViewRef.current?.clearSelectedLines();
+      navigatedSelectionRef.current = null;
+      selectedLinesRef.current = null;
+    }
+  }, [isReadOnly]);
+
+  const syncActiveCommentHighlight = useCallback(
+    (renderedItems?: ReadonlyArray<{ element: HTMLElement; id: string }>) => {
+      const targets = renderedItems ?? codeViewRef.current?.getInstance()?.getRenderedItems();
+      if (!targets) {
+        return;
+      }
+      applyActiveCommentLineHighlight(targets, activeCommentHighlightRef.current);
+    },
+    [],
+  );
+
+  const setActiveCommentHighlight = useCallback(
+    (next: ActiveCommentLineHighlight | null) => {
+      activeCommentHighlightRef.current = next;
+      syncActiveCommentHighlight();
+    },
+    [syncActiveCommentHighlight],
+  );
+
+  const clearLineSelectingHost = useCallback(() => {
+    selectingItemElementRef.current?.removeAttribute('data-codiff-line-selecting');
+    selectingItemElementRef.current = null;
+    selectingItemIdRef.current = null;
+    selectingDirectionRef.current = null;
+  }, []);
+
+  const updateLineSelectingHost = useCallback(
+    (itemId: string, range: SelectedLineRange | null) => {
+      if (!range) {
+        clearLineSelectingHost();
+        return;
+      }
+      const direction = range.end < range.start ? 'up' : 'down';
+      if (selectingItemIdRef.current === itemId && selectingItemElementRef.current?.isConnected) {
+        if (selectingDirectionRef.current !== direction) {
+          selectingDirectionRef.current = direction;
+          selectingItemElementRef.current.setAttribute('data-codiff-line-selecting', direction);
+        }
+        return;
+      }
+      const element = codeViewRef.current
+        ?.getInstance()
+        ?.getRenderedItems()
+        .find((entry) => entry.id === itemId)?.element;
+      if (selectingItemElementRef.current && selectingItemElementRef.current !== element) {
+        selectingItemElementRef.current.removeAttribute('data-codiff-line-selecting');
+      }
+      if (!element) {
+        selectingItemElementRef.current = null;
+        selectingItemIdRef.current = null;
+        selectingDirectionRef.current = null;
+        return;
+      }
+      selectingItemElementRef.current = element;
+      selectingItemIdRef.current = itemId;
+      selectingDirectionRef.current = direction;
+      element.setAttribute('data-codiff-line-selecting', direction);
+    },
+    [clearLineSelectingHost],
+  );
+
+  useEffect(() => {
+    return () => {
+      clearLineSelectingHost();
+      setActiveCommentHighlight(null);
+    };
+  }, [clearLineSelectingHost, setActiveCommentHighlight, sourceKey]);
 
   const resolvedActiveSearchMatch = useMemo(
     () => resolveRenderedSearchMatch(activeSearchMatch, itemMetadata, searchTargetsByBaseItemId),
@@ -3510,7 +3595,7 @@ export function ReviewCodeView({
     ) {
       navigatedSelectionRef.current = null;
     }
-    setSelectedLines(selection);
+    selectedLinesRef.current = selection;
   }, []);
 
   const deferCommentLineHighlightClear = useCallback(() => {
@@ -3574,10 +3659,14 @@ export function ReviewCodeView({
     };
     const handlePointerEnd = (event: PointerEvent) => {
       activePointerIds.delete(event.pointerId);
+      if (activePointerIds.size === 0) {
+        clearLineSelectingHost();
+      }
       schedulePendingCommentBlurFlush();
     };
     const handleWindowBlur = () => {
       activePointerIds.clear();
+      clearLineSelectingHost();
       schedulePendingCommentBlurFlush();
     };
 
@@ -3599,7 +3688,7 @@ export function ReviewCodeView({
         pendingCommentBlurTimerRef.current = null;
       }
     };
-  }, [schedulePendingCommentBlurFlush]);
+  }, [clearLineSelectingHost, schedulePendingCommentBlurFlush]);
 
   const deferCommentBlurUntilPointerEnd = useCallback((commentId: string, callback: () => void) => {
     if (activePointerIdsRef.current.size > 0 || pendingCommentBlurTimerRef.current != null) {
@@ -3650,6 +3739,7 @@ export function ReviewCodeView({
         filePath: meta.file.path,
         sectionId: meta.section.id,
       });
+      setActiveCommentHighlight(null);
       clearCommentLineHighlight();
     },
     [
@@ -3659,6 +3749,7 @@ export function ReviewCodeView({
       onCreateComment,
       onToggleCollapsed,
       scrollFileItemToTop,
+      setActiveCommentHighlight,
     ],
   );
 
@@ -3689,6 +3780,13 @@ export function ReviewCodeView({
       const start = Math.min(range.start, range.end);
       const end = Math.max(range.start, range.end);
       cancelPendingEmptyCommentDeletes();
+      focusedCommentEditorIdRef.current = null;
+      setActiveCommentHighlight({
+        endLine: end,
+        itemId: context.item.id,
+        side: endSide,
+        startLine: start,
+      });
       onCreateComment({
         filePath: meta.file.path,
         lineNumber: end,
@@ -3704,6 +3802,7 @@ export function ReviewCodeView({
       isReadOnly,
       itemMetadata,
       onCreateComment,
+      setActiveCommentHighlight,
     ],
   );
 
@@ -3746,6 +3845,7 @@ export function ReviewCodeView({
         lineHoverHighlight: 'both',
         loadDiffFiles,
         onGutterUtilityClick: (range, context) => {
+          clearLineSelectingHost();
           if (isReadOnly || context.item.edit) {
             return;
           }
@@ -3839,6 +3939,13 @@ export function ReviewCodeView({
           }
 
           cancelPendingEmptyCommentDeletes();
+          focusedCommentEditorIdRef.current = null;
+          setActiveCommentHighlight({
+            endLine: line.lineNumber,
+            itemId: context.item.id,
+            side,
+            startLine: line.lineNumber,
+          });
           onCreateComment({
             filePath: meta.file.path,
             lineNumber: line.lineNumber,
@@ -3846,10 +3953,18 @@ export function ReviewCodeView({
             side,
           });
         },
-        onLineSelectionEnd: (range, context) => {
+        onLineSelectionChange: (range, context) => {
           if (isReadOnly || context.item.edit) {
             return;
           }
+          updateLineSelectingHost(context.item.id, range);
+        },
+        onLineSelectionEnd: (range, context) => {
+          clearLineSelectingHost();
+          if (isReadOnly || context.item.edit) {
+            return;
+          }
+          setSelectedLineItemId(range ? context.item.id : null);
           if (ignoreNextLineSelectionEndRef.current) {
             ignoreNextLineSelectionEndRef.current = false;
             return;
@@ -3860,6 +3975,13 @@ export function ReviewCodeView({
           }
 
           createCommentForRange(range, context);
+        },
+        onLineSelectionStart: (range, context) => {
+          if (isReadOnly || context.item.edit) {
+            return;
+          }
+          setActiveCommentHighlight(null);
+          updateLineSelectingHost(context.item.id, range);
         },
         onPostRender: (node, _instance, phase, context) => {
           if (phase !== 'unmount') {
@@ -3914,6 +4036,16 @@ export function ReviewCodeView({
             'codiff-loading-summary-item',
             Boolean(metadata && loadingSectionIds.has(metadata.section.id)),
           );
+          if (phase === 'unmount') {
+            if (selectingItemElementRef.current === node) {
+              clearLineSelectingHost();
+            }
+          } else if (activeCommentHighlightRef.current?.itemId === context.item.id) {
+            applyActiveCommentLineHighlight(
+              [{ element: node, id: context.item.id }],
+              activeCommentHighlightRef.current,
+            );
+          }
           if (definitionModifierActiveRef.current) {
             window.requestAnimationFrame(() => {
               if (
@@ -3939,6 +4071,7 @@ export function ReviewCodeView({
     [
       bottomInset,
       cancelPendingEmptyCommentDeletes,
+      clearLineSelectingHost,
       createCommentForRange,
       diffStyle,
       expandUnchanged,
@@ -3954,10 +4087,12 @@ export function ReviewCodeView({
       onLoadSectionContents,
       onReady,
       selectedHeaderItemIds,
+      setActiveCommentHighlight,
       showWhitespace,
       source,
       sourceKey,
       theme,
+      updateLineSelectingHost,
       wordWrap,
     ],
   );
@@ -3967,6 +4102,31 @@ export function ReviewCodeView({
       focusedCommentEditorIdRef.current = comment.id;
       pendingCommentBlursRef.current.delete(comment.id);
       onCommentDraftChange?.({ body: comment.body, id: comment.id });
+      if (isLineReviewComment(comment)) {
+        let matchedItemId: string | null = null;
+        for (const [id, meta] of itemMetadata) {
+          if (meta.section.id === comment.sectionId && meta.file.path === comment.filePath) {
+            matchedItemId = id;
+            break;
+          }
+        }
+        if (matchedItemId) {
+          const startLine =
+            comment.startSide && comment.startSide !== comment.side
+              ? comment.lineNumber
+              : (comment.startLineNumber ?? comment.lineNumber);
+          setActiveCommentHighlight({
+            endLine: comment.lineNumber,
+            itemId: matchedItemId,
+            side: comment.side,
+            startLine,
+          });
+        } else {
+          setActiveCommentHighlight(null);
+        }
+      } else {
+        setActiveCommentHighlight(null);
+      }
       const timer = emptyCommentDeleteTimersRef.current.get(comment.id);
       if (timer == null) {
         return;
@@ -3976,7 +4136,7 @@ export function ReviewCodeView({
       deferredTimersRef.current.delete(timer);
       emptyCommentDeleteTimersRef.current.delete(comment.id);
     },
-    [onCommentDraftChange],
+    [itemMetadata, onCommentDraftChange, setActiveCommentHighlight],
   );
 
   const blurComment = useCallback(
@@ -3985,6 +4145,7 @@ export function ReviewCodeView({
         if (focusedCommentEditorIdRef.current === comment.id) {
           focusedCommentEditorIdRef.current = null;
           onCommentDraftChange?.(null);
+          setActiveCommentHighlight(null);
         }
         flushDraft();
         clearCommentLineHighlight();
@@ -4010,6 +4171,7 @@ export function ReviewCodeView({
       deferCommentBlurUntilPointerEnd,
       onCommentDraftChange,
       onDeleteComment,
+      setActiveCommentHighlight,
     ],
   );
 
@@ -4033,10 +4195,11 @@ export function ReviewCodeView({
 
   const deleteComment = useCallback(
     (commentId: string) => {
+      setActiveCommentHighlight(null);
       clearCommentLineHighlight();
       onDeleteComment(commentId);
     },
-    [clearCommentLineHighlight, onDeleteComment],
+    [clearCommentLineHighlight, onDeleteComment, setActiveCommentHighlight],
   );
 
   const setMarkdownEditorRef = useCallback(
@@ -4273,10 +4436,6 @@ export function ReviewCodeView({
   ]);
 
   useEffect(() => {
-    selectedLinesRef.current = selectedLines;
-  }, [selectedLines]);
-
-  useEffect(() => {
     if (!hunkNavigation || handledHunkNavRef.current === hunkNavigation.request) {
       return;
     }
@@ -4479,7 +4638,9 @@ export function ReviewCodeView({
     if (target.selection) {
       const nextSelection = { id: target.itemId, range: target.selection };
       navigatedSelectionRef.current = nextSelection;
-      setSelectedLines(nextSelection);
+      selectedLinesRef.current = nextSelection;
+      setSelectedLineItemId(target.itemId);
+      handle.setSelectedLines(nextSelection);
     } else {
       clearCommentLineHighlight();
     }
@@ -5107,7 +5268,6 @@ export function ReviewCodeView({
       renderAnnotation={renderAnnotation}
       renderCodeViewHeader={sourceDescriptionItemId ? renderCodeViewHeader : undefined}
       renderCustomHeader={renderCustomHeader}
-      selectedLines={isReadOnly ? null : selectedLines}
       style={codeViewStyle}
     />
   );
@@ -5134,7 +5294,6 @@ export function ReviewCodeView({
         renderAnnotation={renderAnnotation}
         renderCodeViewHeader={sourceDescriptionItemId ? renderCodeViewHeader : undefined}
         renderCustomHeader={renderCustomHeader}
-        selectedLines={isReadOnly ? null : selectedLines}
         style={codeViewStyle}
       />
     </WorkerPoolContextProvider>

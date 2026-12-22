@@ -3397,8 +3397,27 @@ html[data-codiff-platform='darwin'] .sidebar {
   padding: 2px 0 2px 16px;
 }
 
+@keyframes codiff-comment-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 diffs-container .review-comment-thread {
+  animation: codiff-comment-enter 140ms cubic-bezier(0.22, 1, 0.36, 1);
   padding: 8px 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  diffs-container .review-comment-thread {
+    animation: none;
+  }
 }
 
 .review-comment-thread-group {
