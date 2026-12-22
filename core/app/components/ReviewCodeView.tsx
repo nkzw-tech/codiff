@@ -1361,6 +1361,33 @@ function ImageDiffPreview({
   );
 }
 
+const formatReviewHeaderLine = (lineNumber: number, side: ReviewComment['side']) =>
+  side === 'deletions' ? `Old L${lineNumber}` : `L${lineNumber}`;
+
+const getReviewCommentHeaderLineLabel = (
+  comment: Pick<ReviewComment, 'anchor' | 'lineNumber' | 'side' | 'startLineNumber' | 'startSide'>,
+) => {
+  if (isFileReviewComment(comment) || comment.lineNumber == null) {
+    return 'File';
+  }
+
+  const endLine = comment.lineNumber;
+  const startLine = comment.startLineNumber;
+  const startSide = comment.startSide ?? comment.side;
+  if (startLine == null || (startLine === endLine && startSide === comment.side)) {
+    return formatReviewHeaderLine(endLine, comment.side);
+  }
+
+  if (startSide === comment.side) {
+    return `${formatReviewHeaderLine(startLine, comment.side)}–L${endLine}`;
+  }
+
+  return `${formatReviewHeaderLine(startLine, startSide)} to ${formatReviewHeaderLine(
+    endLine,
+    comment.side,
+  )}`;
+};
+
 function ReviewCommentEditor({
   agentId,
   agentLabel,
@@ -1724,6 +1751,9 @@ function ReviewCommentEditor({
             }${comment.isReadOnly ? ' read-only' : ''}`}
           >
             <strong>{displayName}</strong>
+            <span className="review-comment-line-label">
+              {getReviewCommentHeaderLineLabel(comment)}
+            </span>
             {editingExistingComment ? (
               <span className="general-comment-edit-actions">
                 <button

@@ -2407,6 +2407,74 @@ test('an inline reply keeps its author when the active agent changes', async () 
   expect(view.container.querySelector('[aria-label="Codex reply"]')).not.toBeNull();
 });
 
+test('review comment headers display single-line, range, and file labels', async () => {
+  const file = createChangedFile('src/comment.ts', {
+    patch:
+      'diff --git a/src/comment.ts b/src/comment.ts\n@@ -1,2 +1,2 @@\n-old1\n-old2\n+new1\n+new2\n',
+  });
+  const comments: Array<ReviewComment> = [
+    {
+      body: 'Single line note.',
+      filePath: file.path,
+      id: 'comment-single',
+      lineNumber: 1,
+      sectionId: 'src/comment.ts:unstaged',
+      side: 'additions',
+    },
+    {
+      body: 'Multi-line note.',
+      filePath: file.path,
+      id: 'comment-range',
+      lineNumber: 2,
+      sectionId: 'src/comment.ts:unstaged',
+      side: 'additions',
+      startLineNumber: 1,
+    },
+    {
+      body: 'Deleted line note.',
+      filePath: file.path,
+      id: 'comment-old',
+      lineNumber: 1,
+      sectionId: 'src/comment.ts:unstaged',
+      side: 'deletions',
+    },
+    {
+      body: 'Deleted range note.',
+      filePath: file.path,
+      id: 'comment-old-range',
+      lineNumber: 2,
+      sectionId: 'src/comment.ts:unstaged',
+      side: 'deletions',
+      startLineNumber: 1,
+    },
+    {
+      body: 'Cross-side note.',
+      filePath: file.path,
+      id: 'comment-cross-side',
+      lineNumber: 2,
+      sectionId: 'src/comment.ts:unstaged',
+      side: 'additions',
+      startLineNumber: 1,
+      startSide: 'deletions',
+    },
+    {
+      anchor: 'file',
+      body: 'File note.',
+      filePath: file.path,
+      id: 'comment-file',
+      sectionId: 'src/comment.ts:unstaged',
+    },
+  ];
+  await using view = await renderReact(
+    <ReviewCodeViewHarness comments={comments} files={[file]} />,
+  );
+
+  const labels = [...view.container.querySelectorAll('.review-comment-line-label')].map(
+    (element) => element.textContent,
+  );
+  expect(labels).toEqual(['L1', 'L1–L2', 'Old L1', 'Old L1–L2', 'Old L1 to L2', 'File']);
+});
+
 test('failed pull request comments keep their draft and can be retried', async () => {
   const file = createChangedFile('src/comment.ts');
   const comment = {
