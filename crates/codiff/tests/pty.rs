@@ -2388,10 +2388,11 @@ fn returning_to_the_terminal_retries_a_failed_draft_deletion() {
     session.send(b"jd");
     session.wait_for("Could not save drafts");
     db.execute_batch("DROP TRIGGER fail_delete").unwrap();
-    session.send(b"\x1b[I?");
-    session.wait_for(" Keys ");
-    assert_eq!(db.query_row("SELECT count(*) FROM drafts", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
-    session.send(b"?q");
+    session.send(b"\x1b[I");
+    session.wait_until("the draft deletion saved on focus", |_| {
+        db.query_row("SELECT NOT EXISTS (SELECT 1 FROM drafts)", [], |r| r.get(0)).unwrap()
+    });
+    session.send(b"q");
     assert!(session.wait_exit().success());
 }
 

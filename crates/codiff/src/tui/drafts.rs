@@ -235,13 +235,22 @@ impl Store {
         self.restore(app)
     }
 
+    fn has_pending_deletion(&self, app: &App) -> bool {
+        if self.saved.is_empty() {
+            return false;
+        }
+        if app.composer.is_some() || !app.refused.is_empty() || !app.summaries.is_empty() {
+            let current = snapshot(app);
+            return self.saved.keys().any(|id| !current.contains_key(id));
+        }
+        let ids: BTreeSet<_> = app.drafts.written().map(|draft| &draft.shared_id).collect();
+        self.saved.keys().any(|id| !ids.contains(id))
+    }
+
     pub fn restore(&mut self, app: &mut App) -> Result<()> {
         // Keep a failed local deletion pending until the review loop can retry it.
-        if app.state.pull_request.is_none() {
-            let current = snapshot(app);
-            if self.saved.keys().any(|id| !current.contains_key(id)) {
-                return Ok(());
-            }
+        if app.state.pull_request.is_none() && self.has_pending_deletion(app) {
+            return Ok(());
         }
         let mut docs = Vec::new();
         if self.path.exists() {
