@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { ArrowDownIcon } from '@phosphor-icons/react/ArrowDown';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { matchesShortcut } from '../../config/keymap.ts';
 import type { CodiffKeymap } from '../../config/types.ts';
 import type { SidebarMode, WalkthroughError } from '../../lib/app-types.ts';
@@ -8,15 +9,16 @@ import { Button } from './Button.tsx';
 import { DiffSummaryFooter } from './DiffSummaryFooter.tsx';
 import { ReviewFileTree } from './FileTree.tsx';
 import { HistorySidebar } from './HistorySidebar.tsx';
+import { SidebarSearch } from './SidebarSearch.tsx';
 import { NarrativeSidebar } from './walkthrough/NarrativeSidebar.tsx';
 import type { NarrativeNavigation } from './walkthrough/useNarrativeNavigation.ts';
 import { WalkthroughProgress } from './walkthrough/WalkthroughProgress.tsx';
 
 export function Sidebar({
   commitFiles,
-  commitViewOpen,
   currentSource,
   files,
+  findings,
   historyEntries,
   historyHasMore,
   historyLoading,
@@ -25,13 +27,16 @@ export function Sidebar({
   mode,
   narrativeNavigation,
   narrativeWalkthrough,
+  nextUnviewed,
   onActivatePath,
   onLoadMoreHistory,
   onRetryWalkthrough,
   onSearchQueryChange,
   onSelectSource,
   onShareWalkthrough,
-  onToggleCommitView,
+  onSort,
+  productionFirst,
+
   reloadDeltaPaths,
   searchQuery,
   selectedPath,
@@ -44,9 +49,9 @@ export function Sidebar({
   walkthroughProgress,
 }: {
   commitFiles: ReadonlyArray<ChangedFile>;
-  commitViewOpen: boolean;
   currentSource: ReviewSource;
   files: ReadonlyArray<ChangedFile>;
+  findings?: ReactNode;
   historyEntries: ReadonlyArray<HistoryEntry>;
   historyHasMore: boolean;
   historyLoading: boolean;
@@ -55,13 +60,16 @@ export function Sidebar({
   mode: SidebarMode;
   narrativeNavigation: NarrativeNavigation;
   narrativeWalkthrough: NarrativeWalkthrough | null;
+  nextUnviewed: string | null;
   onActivatePath: (path: string) => void;
   onLoadMoreHistory: () => void;
   onRetryWalkthrough?: () => void;
   onSearchQueryChange: (query: string) => void;
   onSelectSource: (source: ReviewSource) => void;
   onShareWalkthrough?: () => void;
-  onToggleCommitView: () => void;
+  onSort: (value: boolean) => void;
+  productionFirst: boolean;
+
   reloadDeltaPaths: ReadonlySet<string>;
   searchQuery: string;
   selectedPath: string | null;
@@ -78,15 +86,16 @@ export function Sidebar({
   };
 }) {
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const showCommitButton =
-    !summaryLoading &&
-    mode === 'tree' &&
-    currentSource.type === 'working-tree' &&
-    commitFiles.length > 0;
-
+  const count = files.filter((file) => viewed[file.path] === file.fingerprint).length;
+  const total = narrativeNavigation.walkthroughView?.sequence.length ?? 0;
+  const step = narrativeNavigation.mode === 'support' ? total : narrativeNavigation.index + 1;
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isNativeInputTarget(event.target) && matchesShortcut(event, keymap, 'fileFilter')) {
+      if (
+        searchInputRef.current &&
+        !isNativeInputTarget(event.target) &&
+        matchesShortcut(event, keymap, 'fileFilter')
+      ) {
         event.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -99,18 +108,26 @@ export function Sidebar({
 
   return (
     <>
-      <div className="sidebar-search-row">
-        <input
-          aria-label="Filter changed files"
-          className="sidebar-search"
-          onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+      {mode === 'walkthrough' ? (
+        total > 0 && (
+          <div className="sidebar-progress">
+            Step {step} of {total}
+            <meter aria-label="Walkthrough progress" max={total} value={step} />
+          </div>
+        )
+      ) : (
+        <SidebarSearch
+          aria-label={mode === 'history' ? 'Filter history' : 'Filter changed files'}
+          keymap={keymap}
+          onChange={(e) => onSearchQueryChange(e.currentTarget.value)}
+          onSort={mode === 'tree' ? onSort : undefined}
           placeholder={mode === 'history' ? 'Filter history' : 'Filter files'}
+          productionFirst={productionFirst}
           ref={searchInputRef}
-          spellCheck={false}
-          type="search"
           value={searchQuery}
         />
-      </div>
+      )}
+      {mode !== 'history' && findings}
       {mode === 'history' ? (
         <HistorySidebar
           currentSource={currentSource}
@@ -159,6 +176,7 @@ export function Sidebar({
         <ReviewFileTree
           files={files}
           onActivatePath={onActivatePath}
+          productionFirst={productionFirst}
           reloadDeltaPaths={reloadDeltaPaths}
           scrollSelectedPathIntoView
           selectedPath={selectedPath}
@@ -166,22 +184,26 @@ export function Sidebar({
           viewed={viewed}
         />
       )}
+      {mode === 'tree' && !summaryLoading && files.length > 0 && (
+        <div className="sidebar-progress review-progress">
+          <div>
+            <span>
+              {count} of {files.length} viewed
+            </span>
+            {nextUnviewed && (
+              <button onClick={() => onActivatePath(nextUnviewed)} type="button">
+                Next unviewed <ArrowDownIcon size={12} />
+              </button>
+            )}
+          </div>
+          <meter aria-label="Viewed files" max={files.length} value={count} />
+        </div>
+      )}
       <DiffSummaryFooter
         files={mode === 'history' ? commitFiles : files}
         loading={summaryLoading}
         showWhitespace={showWhitespace}
-      >
-        {showCommitButton ? (
-          <Button
-            aria-label={commitViewOpen ? 'Show file tree' : 'Open commit view'}
-            className="sidebar-commit-button"
-            onClick={onToggleCommitView}
-            type="button"
-          >
-            {commitViewOpen ? 'Tree' : 'Commit'}
-          </Button>
-        ) : null}
-      </DiffSummaryFooter>
+      />
     </>
   );
 }

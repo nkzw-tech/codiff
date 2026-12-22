@@ -1,5 +1,6 @@
 import type { NativeKeyboardLayout } from './config/keyboard-layout.ts';
 import type { CodiffConfig } from './config/types.ts';
+import type { InboxRequest, InboxResponse } from './inbox.ts';
 import type {
   AgentSkillStatus,
   CodiffFeatureFlags,
@@ -17,6 +18,7 @@ import type {
   NarrativeWalkthroughRequestOptions,
   NarrativeWalkthroughResult,
   OpenReviewSourceKind,
+  PreviousCommit,
   RepositoryHistory,
   RepositoryFileDocument,
   RepositoryState,
@@ -35,6 +37,8 @@ import type {
   SharedWalkthroughSnapshot,
   ShareWalkthroughResult,
   SubmitPullRequestCommentRequest,
+  PullRequestDiscussion,
+  PullRequestThreadAction,
   PullRequestExistingReviewComment,
   SubmitPullRequestReviewRequest,
   TerminalHelperStatus,
@@ -50,6 +54,7 @@ declare module '*.css';
 declare global {
   interface Window {
     codiff: {
+      actOnPullRequestThread?: (request: PullRequestThreadAction) => Promise<void>;
       applyUpdate: () => Promise<CodiffUpdateStatus>;
       askReviewAssistant: (request: ReviewAssistantRequest) => Promise<ReviewAssistantResult>;
       changeReviewDraft?: (
@@ -84,12 +89,14 @@ declare global {
         options?: NarrativeWalkthroughRequestOptions,
       ) => Promise<NarrativeWalkthroughResult>;
       getPreferences: () => Promise<CodiffPreferences>;
+      getPreviousCommit: () => Promise<PreviousCommit | null>;
       getRepositoryFile: (path: string) => Promise<RepositoryFileDocument>;
       getRepositoryHistory: (limit?: number, source?: ReviewSource) => Promise<RepositoryHistory>;
       getRepositoryState: (source?: ReviewSource) => Promise<RepositoryState>;
       getReviewProjects: () => Promise<ReadonlyArray<ReviewProject>>;
       getTerminalHelperStatus: () => Promise<TerminalHelperStatus>;
       getUpdateStatus: () => Promise<CodiffUpdateStatus>;
+      inbox?: <T extends InboxRequest>(request: T) => Promise<InboxResponse<T>>;
       increaseCodeFontSize: () => Promise<void>;
       installAgentSkill: () => Promise<AgentSkillStatus>;
       installTerminalHelper: () => Promise<TerminalHelperStatus>;
@@ -99,6 +106,8 @@ declare global {
       onConfigChanged: (callback: (config: CodiffConfig) => void) => () => void;
       onCopyPendingCommentsRequest: (callback: () => string | Promise<string>) => () => void;
       onFindInDiffs: (callback: () => void) => () => void;
+      onInboxChanged?: (callback: () => void) => () => void;
+      onInboxOpen?: (callback: (id?: string) => void) => () => void;
       onKeyboardLayoutChanged: (callback: (layout: NativeKeyboardLayout) => void) => () => void;
       onMarkdownDocumentChanged: (
         callback: (
@@ -118,6 +127,7 @@ declare global {
       openFile: (path: string, lineNumber?: number) => Promise<void>;
       openReleasePage: () => Promise<void>;
       openRepositoryFolder: () => Promise<void>;
+      readPullRequestDiscussion?: (url: string) => Promise<PullRequestDiscussion>;
       readReviewDrafts?: (
         scope: string,
       ) => ReadonlyArray<import('./types.ts').StoredReviewDraft> | null;
@@ -133,6 +143,7 @@ declare global {
       saveRepositoryFile: (request: SaveRepositoryFileRequest) => Promise<SaveRepositoryFileResult>;
       saveReviewProgress?: (change: ReviewProgressChange) => Promise<void>;
       setDiffStyle: (value: CodiffPreferences['diffStyle']) => Promise<void>;
+      setInboxVisible?: (visible: boolean) => void;
       setPullRequestFileViewed: (request: SetPullRequestFileViewedRequest) => Promise<void>;
       setShowOutdated: (value: boolean) => Promise<void>;
       setWordWrap: (value: boolean) => Promise<void>;

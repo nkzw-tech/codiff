@@ -24,6 +24,10 @@ if [ "${CODIFF_DESKTOP_CLI:-}" != 1 ]; then
   elif [ -x "$script_dir/codiff.exe" ]; then
     exec "$script_dir/codiff.exe" "$@"
   elif [ -f "$script_dir/../crates/codiff/Cargo.toml" ]; then
+    # Local Inbox queries in a source checkout can skip Node once built.
+    if [ "${1:-}" = inbox ] && [ -x "$script_dir/../target/debug/codiff" ]; then
+      exec "$script_dir/../target/debug/codiff" "$@"
+    fi
     CODIFF_APP_PATH="${CODIFF_APP_PATH-$script_dir/codiff-app}" exec node "$script_dir/codiff.js" "$@"
   fi
 fi
@@ -218,9 +222,11 @@ show_help() {
   printf '%s\n' "${blue_bold}Usage:${reset} ${gray}codiff [options] [<ref> | <pr> | <url>] [path]${reset}"
   printf '\n'
   printf '%s\n' "${blue_bold}Commands:${reset}"
+  printf '  %-38s%s%s%s\n' "inbox" "$gray" "Query or manage the Inbox (inbox --help)." "$reset"
   printf '  %-38s%s%s%s\n' "update" "$gray" "Update Codiff to the latest release." "$reset"
   printf '\n'
   printf '%s\n' "${blue_bold}Options:${reset}"
+  printf '  %-38s%s%s%s\n' "--inbox, -i" "$gray" "Open the Inbox." "$reset"
   printf '  %-38s%s%s%s\n' "--app, -a" "$gray" "Open the desktop app for this review." "$reset"
   printf '  %-38s%s%s%s\n' "--tui, -t" "$gray" "Open the terminal for this review (--terminal also works)." "$reset"
   printf '  %-38s%s%s%s\n' "--agent <codex|claude|opencode|pi|agy>" "$gray" "Override the agent backend for this session." "$reset"
@@ -319,6 +325,7 @@ for arg in "$@"; do
   esac
 done
 
+inbox=0
 repository_path=""
 agy_session_id=""
 codex_session_id=""
@@ -496,6 +503,9 @@ for arg in "$@"; do
   fi
 
   case "$arg" in
+    --inbox|-i)
+      inbox=1
+      ;;
     --help|-h)
       show_help
       exit 0
@@ -662,6 +672,9 @@ if [ -n "$pull_request_branch" ]; then
 fi
 
 open_codiff() {
+  if [ "$inbox" -eq 1 ]; then
+    set -- --inbox "$@"
+  fi
   # Prepend optional flags in reverse of their final order so the resulting
   # argument list reads: --codex-session --claude-session --opencode-session
   # --agent --walkthrough-context --walkthrough-file --walkthrough-result-file.

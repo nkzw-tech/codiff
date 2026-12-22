@@ -10,6 +10,7 @@ type ViewedUpdate = {
   pending: boolean;
   root: string;
   sourceKey: string;
+  url: string;
   version: number;
   viewed: boolean;
 };
@@ -61,6 +62,7 @@ export function usePullRequestViewedSync({
         pending: true,
         root: state.root,
         sourceKey,
+        url: state.source.url,
         version: ++versionRef.current,
         viewed,
       };
@@ -117,7 +119,25 @@ export function usePullRequestViewedSync({
       const version = versionRef.current;
       // A refresh after a click must observe the saved state. Keep newer clicks
       // optimistic if they happen while the GitHub lookup is in flight.
-      await Promise.all(queuesRef.current.values());
+      // Switching PRs must not wait for GitHub writes to the previous PR.
+      // An implicit reload can still refer to any source. Compare URLs too,
+      // since an Inbox open only supplies the URL until metadata arrives.
+      if (queuesRef.current.size) {
+        const pending = [];
+        for (const [key, queue] of queuesRef.current) {
+          const update = updatesRef.current.get(key);
+          if (
+            !source ||
+            (source.type === 'pull-request' &&
+              update &&
+              (getSourceKey(source) === update.sourceKey ||
+                source.url.toLowerCase() === update.url.toLowerCase()))
+          ) {
+            pending.push(queue);
+          }
+        }
+        await Promise.all(pending);
+      }
       const state = await window.codiff.getRepositoryState(source);
       if (state.viewedFiles) {
         const viewedFiles = { ...state.viewedFiles };

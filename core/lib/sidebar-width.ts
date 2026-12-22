@@ -7,8 +7,11 @@ export const SIDEBAR_MIN_WIDTH = 220;
 
 type SidebarWidthStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
-export const clampSidebarWidth = (width: number): number =>
-  Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
+export const clampSidebarWidth = (
+  width: number,
+  min = SIDEBAR_MIN_WIDTH,
+  max = SIDEBAR_MAX_WIDTH,
+): number => Math.min(max, Math.max(min, Math.round(width)));
 
 export const readSidebarWidth = (storage: SidebarWidthStorage = localStorage): number => {
   const raw = storage.getItem(SIDEBAR_WIDTH_STORAGE_KEY);

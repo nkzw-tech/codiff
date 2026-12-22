@@ -16,6 +16,7 @@ const { readPullRequestState, readPullRequestViewedFiles, setPullRequestFileView
     readPullRequestState: (
       path: string,
       source: SetPullRequestFileViewedRequest['source'],
+      inbox?: { initial: { head: { sha: string } } },
     ) => Promise<RepositoryState>;
     readPullRequestViewedFiles: (
       path: string,
@@ -121,6 +122,31 @@ process.stdin.on('end', () => {
   };
 };
 
+test('a direct GitHub review uses the base repository default branch for a fork PR', async () => {
+  await using directory = await createTemporaryDirectory('codiff-target-pr-');
+  const fixture = await createFixture(directory.path);
+  using _environment = fixture.environment;
+  using _metadata = createTemporaryEnvironment({
+    CODIFF_PR_TEST_METADATA: JSON.stringify({
+      base: { ref: 'release', repo: { default_branch: 'trunk' } },
+      head: { repo: { default_branch: 'release' }, sha: 'head-sha' },
+    }),
+  });
+  const state = await readPullRequestState(directory.path, source);
+  expect(state.source).toMatchObject({ baseRef: 'release', defaultBranch: 'trunk' });
+});
+
+test('a direct GitHub review carries the confirmed merged state without Inbox', async () => {
+  await using directory = await createTemporaryDirectory('codiff-merged-pr-');
+  const fixture = await createFixture(directory.path);
+  using _environment = fixture.environment;
+  using _metadata = createTemporaryEnvironment({
+    CODIFF_PR_TEST_METADATA: JSON.stringify({ merged: true }),
+  });
+  const state = await readPullRequestState(directory.path, source);
+  expect(state.source).toMatchObject({ merged: true, headSha: 'head-sha' });
+});
+
 test('reloads the file list if the PR head changes during the read', async () => {
   await using directory = await createTemporaryDirectory('codiff-moving-head-');
   const fixture = await createFixture(directory.path);
@@ -133,6 +159,19 @@ test('reloads the file list if the PR head changes during the read', async () =>
   expect(state.files.map((file) => file.path)).toEqual(['new.ts']);
 });
 
+test('rechecks a cached Inbox revision when a push races the page reads', async () => {
+  await using directory = await createTemporaryDirectory('codiff-inbox-moving-head-');
+  const fixture = await createFixture(directory.path);
+  using _environment = fixture.environment;
+  using _push = createTemporaryEnvironment({
+    CODIFF_VIEWED_TEST_PUSH: join(directory.path, 'pushed'),
+  });
+  const state = await readPullRequestState(directory.path, source, {
+    initial: { head: { sha: 'head-sha' } },
+  });
+  expect(state.source).toMatchObject({ headSha: 'new-head' });
+  expect(state.files.map((file) => file.path)).toEqual(['new.ts']);
+});
 test('opens oversized PRs with the available per-file patches', async () => {
   await using directory = await createTemporaryDirectory('codiff-large-pr-');
   const fixture = await createFixture(directory.path);

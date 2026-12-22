@@ -62,4 +62,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
-        run: vp exec void deploy --platform cloudflare --atomic
+          INBOX_WEBHOOK_SECRET: ${{ secrets.INBOX_WEBHOOK_SECRET }}
+        run: |
+          if [ -n "$INBOX_WEBHOOK_SECRET" ]; then
+            vp exec void connect --platform cloudflare
+            printf '%s' "$INBOX_WEBHOOK_SECRET" | vp exec void secret put INBOX_WEBHOOK_SECRET
+          fi
+          vp exec void deploy --platform cloudflare --atomic

@@ -78,6 +78,36 @@ const gitStreaming = (repoPath, args, onOutput) =>
     });
   });
 
+/** @param {string} repoPath */
+const readHead = async (repoPath) => {
+  try {
+    return (await git(repoPath, ['rev-parse', '--verify', '--quiet', 'HEAD'])).trim();
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 1) {
+      return null;
+    }
+    throw error;
+  }
+};
+
+/** @param {string} repoPath */
+const readPreviousCommit = async (repoPath) => {
+  const hash = await readHead(repoPath);
+  if (!hash) {
+    return null;
+  }
+  const message = await git(repoPath, [
+    'show',
+    '-s',
+    '--no-show-signature',
+    '--format=%B',
+    hash,
+    '--',
+  ]);
+  const [subject, ...lines] = message.trimEnd().split(/\r?\n/);
+  return { body: lines.join('\n').trim(), hash, subject: subject.trim() };
+};
+
 /**
  * @param {string} repoPath Absolute repository root.
  * @param {WalkthroughCommitRequest} request
@@ -101,7 +131,11 @@ const createWalkthroughCommit = async (repoPath, request, onOutput) => {
   } catch {
     return { reason: 'A selected file path is invalid.', status: 'failed' };
   }
-  if (paths.length === 0) {
+  const amend = request.amendHead !== undefined;
+  if (
+    paths.length === 0 &&
+    !(amend && Array.isArray(request.paths) && request.paths.length === 0)
+  ) {
     return { reason: 'Select at least one file to commit.', status: 'failed' };
   }
 
@@ -109,14 +143,43 @@ const createWalkthroughCommit = async (repoPath, request, onOutput) => {
   const message = body ? `${subject}\n\n${body}\n` : `${subject}\n`;
 
   try {
+    const previous = amend ? await readPreviousCommit(repoPath) : null;
+    /** @type {WalkthroughCommitResult} */
+    const stale = {
+      reason: 'The previous commit changed. Cancel and reopen Amend Previous Commit.',
+      status: 'failed',
+    };
+    if (amend && (!previous || previous.hash !== request.amendHead)) {
+      return stale;
+    }
+    const keepMessage = previous && previous.subject === subject && previous.body === body;
+    if (keepMessage && paths.length === 0) {
+      return { reason: 'Edit the message or select files to amend.', status: 'failed' };
+    }
     // Stage exactly the chosen paths (covers untracked files too), then commit
     // only those paths so previously-staged work on other files stays staged.
-    await git(repoPath, ['add', '--', ...paths]);
+    if (paths.length) {
+      await git(repoPath, ['--literal-pathspecs', 'add', '--', ...paths]);
+    }
     const tempDirectory = mkdtempSync(join(tmpdir(), 'codiff-commit-message-'));
     const messagePath = join(tempDirectory, 'message.txt');
     try {
       writeFileSync(messagePath, message);
-      await gitStreaming(repoPath, ['commit', '-F', messagePath, '--', ...paths], onOutput);
+      if (previous && (await readHead(repoPath)) !== previous.hash) {
+        return stale;
+      }
+      await gitStreaming(
+        repoPath,
+        [
+          '--literal-pathspecs',
+          'commit',
+          ...(previous ? ['--amend', '--only'] : []),
+          ...(keepMessage ? ['--no-edit'] : ['-F', messagePath]),
+          '--',
+          ...paths,
+        ],
+        onOutput,
+      );
     } finally {
       rmSync(tempDirectory, { force: true, recursive: true });
     }
@@ -130,4 +193,4 @@ const createWalkthroughCommit = async (repoPath, request, onOutput) => {
   }
 };
 
-module.exports = { createWalkthroughCommit };
+module.exports = { createWalkthroughCommit, readPreviousCommit };

@@ -8,6 +8,12 @@ const { parseReviewUrl, resolveReviewUrl } = reviewSource;
 
 export const flagDefinitions = [
   {
+    name: 'inbox',
+    short: 'i',
+    type: 'boolean',
+    description: 'Open the Inbox.',
+  },
+  {
     name: 'app',
     short: 'a',
     type: 'boolean',
@@ -120,6 +126,7 @@ export const flagDefinitions = [
 ];
 
 const usageExamples = [
+  { command: 'codiff inbox list --json', description: 'Query the local Inbox.' },
   { command: 'codiff', description: 'Review staged and unstaged changes.' },
   { command: 'codiff /path/to/repo', description: 'Review changes in a specific repository.' },
   { command: 'codiff --tui [target]', description: 'Open a terminal review.' },
@@ -468,6 +475,7 @@ export const parseArguments = (args) => {
     commitRef,
     ...(completionShell === null ? {} : { completionShell }),
     help: values.help === true,
+    ...(values.inbox === true ? { inbox: true } : {}),
     ...(pullRequestBranch ? { pullRequestBranch } : {}),
     pullRequestNumber,
     ...(pullRequestProvider ? { pullRequestProvider } : {}),

@@ -1,6 +1,24 @@
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { useState, type ReactNode } from 'react';
 
+export function ThreadResolutionButton({
+  onClick,
+  resolved,
+  resolving,
+}: {
+  onClick: () => void;
+  resolved: boolean;
+  resolving: boolean;
+}) {
+  // The thread toggles optimistically. Keep the action that was clicked until it succeeds.
+  const wasResolved = resolving ? !resolved : resolved;
+  return (
+    <button className="review-comment-action" disabled={resolving} onClick={onClick} type="button">
+      {wasResolved ? 'Reopen' : 'Resolve'}
+    </button>
+  );
+}
+
 export function ResolvedThreadDisclosure({
   children,
   commentCount,
@@ -26,8 +44,10 @@ export function ResolvedThreadDisclosure({
   return (
     <div className={`resolved-thread-disclosure${expanded ? ' expanded' : ''}`}>
       <button
+        aria-busy={saving || undefined}
         aria-expanded={expanded}
         className="resolved-thread-toggle"
+        disabled={saving}
         onClick={() =>
           setExpansion({
             expanded: !expanded,
@@ -36,9 +56,7 @@ export function ResolvedThreadDisclosure({
         }
         type="button"
       >
-        <span className="resolved-thread-label">
-          {saving ? 'Saving resolved conversation' : 'Resolved conversation'}
-        </span>
+        <span className="resolved-thread-label">Resolved conversation</span>
         <span className="resolved-thread-count">{countLabel}</span>
         <CaretDown aria-hidden className="resolved-thread-caret" size={14} weight="bold" />
       </button>

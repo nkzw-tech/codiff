@@ -14,12 +14,18 @@
   },
   "files": [
     "dist",
-    "*.ts",
-    "*.tsx"
+    "api.ts",
+    "db.ts",
+    "fate.ts",
+    "index.ts",
+    "react.tsx",
+    "schema.ts",
+    "upload-intent.ts",
+    "views.ts"
   ],
   "type": "module",
   "main": "./dist/index.mjs",
-  "types": "./dist/index.d.ts",
+  "types": "./index.ts",
   "exports": {
     ".": {
       "types": "./index.ts",
@@ -68,7 +74,7 @@
   },
   "dependencies": {
     "@nkzw/codiff-core": "workspace:*",
-    "@nkzw/fate": "^3.2.0",
+    "@nkzw/fate": "^3.3.1",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"
   },

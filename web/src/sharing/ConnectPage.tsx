@@ -1,4 +1,4 @@
-import { Thinking } from '@nkzw/codiff-core/react';
+import { Button, Thinking } from '@nkzw/codiff-core/react';
 import type { UploadIntent } from '@nkzw/codiff-service/views';
 import { useRouter } from '@void/react';
 import { Suspense, useEffect, useMemo, useState } from 'react';
@@ -152,9 +152,18 @@ export default function ConnectPage({ code }: { code: string }) {
 
   return (
     <ErrorBoundary
-      fallbackRender={({ error }) => (
-        <Status detail={errorMessage(error)} title="Unable to authorize upload" />
+      fallbackRender={({ error, resetErrorBoundary }) => (
+        <Status
+          action={
+            <Button onClick={() => resetErrorBoundary()} type="button">
+              Retry
+            </Button>
+          }
+          detail={errorMessage(error)}
+          title="Unable to authorize upload"
+        />
       )}
+      onReset={() => uploadClient.clearFailedReads()}
       resetKeys={[code, secret, session.user.id]}
     >
       <FateClient client={uploadClient}>

@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 import type { CodiffPreferences } from '../../types.ts';
 
 export const CODE_FONT_SIZE_DEFAULT = 13;
-const CODE_FONT_SIZE_MAX = 32;
-const CODE_FONT_SIZE_MIN = 10;
+export const CODE_FONT_SIZE_MAX = 32;
+export const CODE_FONT_SIZE_MIN = 10;
 
 export const normalizeCodeFontSizePreference = (size: number) =>
   Number.isFinite(size)

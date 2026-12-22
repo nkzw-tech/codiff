@@ -805,9 +805,18 @@ test('read-only Markdown previews render additions and deletions', async () => {
   expect(container.querySelector('.codiff-markdown-review-actions')).toBeNull();
 });
 
-test('scroll selection updates do not publish new item versions', async () => {
+test('scroll selection updates reuse the diff items and annotations', async () => {
   const firstFile = createChangedFile('src/first.ts');
   const secondFile = createChangedFile('README.md');
+  const props = {
+    collapsed: new Set<string>(),
+    comments: [],
+    files: [firstFile, secondFile],
+    forceExpandedPaths: new Set<string>(),
+    itemVersionByKey: {},
+    viewed: {},
+    walkthroughNotes: new Map(),
+  };
   const container = document.createElement('div');
   document.body.append(container);
   let root: Root | null = null;
@@ -822,19 +831,15 @@ test('scroll selection updates do not publish new item versions', async () => {
   };
   await act(async () => {
     root = createRoot(container);
-    root.render(
-      <ReviewCodeViewHarness files={[firstFile, secondFile]} selectedPath={firstFile.path} />,
-    );
+    root.render(<ReviewCodeViewHarness {...props} selectedPath={firstFile.path} />);
   });
-  const firstVersions = codeViewMock.lastItems.map((item) => item.version);
+  const firstItems = codeViewMock.lastItems;
   expect(codeViewMock.postRenderNodes[0]?.classList.contains('codiff-selected-item')).toBe(true);
   expect(codeViewMock.postRenderNodes[1]?.classList.contains('codiff-selected-item')).toBe(false);
   await act(async () => {
-    root?.render(
-      <ReviewCodeViewHarness files={[firstFile, secondFile]} selectedPath={secondFile.path} />,
-    );
+    root?.render(<ReviewCodeViewHarness {...props} selectedPath={secondFile.path} />);
   });
-  expect(codeViewMock.lastItems.map((item) => item.version)).toEqual(firstVersions);
+  expect(codeViewMock.lastItems).toBe(firstItems);
   expect(codeViewMock.postRenderNodes[0]?.classList.contains('codiff-selected-item')).toBe(false);
   expect(codeViewMock.postRenderNodes[1]?.classList.contains('codiff-selected-item')).toBe(true);
 });
@@ -1215,6 +1220,31 @@ test('review comment drafts resync clean external updates and reset on comment s
   expect(textarea().value).toBe('Second comment body');
 });
 
+test('a collapsed bot comment keeps the human reply in its thread visible', async () => {
+  const file = createChangedFile('src/review.ts');
+  const note = {
+    filePath: file.path,
+    isReadOnly: true,
+    lineNumber: 1,
+    sectionId: file.sections[0].id,
+    side: 'additions',
+    threadId: 'conversation',
+  } as const;
+  const comments = [
+    { ...note, author: { isBot: true, login: 'ci' }, body: 'Automated message', id: 'github:1' },
+    { ...note, author: { login: 'robotics-dev' }, body: 'Human reply', id: 'github:2' },
+  ];
+  await using view = await renderReact(
+    <ReviewCodeViewHarness comments={comments} files={[file]} supportsReviewCommentActions />,
+  );
+  await waitFor(() => expect(view.container.textContent).toContain('Human reply'));
+  expect(view.container.textContent).not.toContain('Automated message');
+  const toggle = view.container.querySelector<HTMLButtonElement>('.bot-comments-toggle')!;
+  expect(toggle.textContent).toBe('1 bot comment');
+  await act(async () => toggle.click());
+  await waitFor(() => expect(view.container.textContent).toContain('Automated message'));
+});
+
 test('read-only review comments render safe details blocks', async () => {
   const file = createChangedFile('src/review.ts');
   const comment = {
@@ -1317,6 +1347,11 @@ test('resolved review threads collapse inline, expand when focused, and can be r
   );
   await act(async () => reopen?.click());
   expect(onResolveThread).toHaveBeenCalledWith('discussion-1', false);
+  const pending = view.container.querySelector<HTMLButtonElement>(
+    '.review-comment-thread-footer button',
+  );
+  expect(pending?.textContent).toBe('Reopen');
+  expect(pending?.disabled).toBe(true);
   expect(view.container.querySelector('.resolved-thread-toggle')).toBeNull();
   expect(view.container.textContent).toContain('Please keep this explicit.');
   expect(
@@ -1369,6 +1404,9 @@ test('resolving an open review thread collapses it in place', async () => {
   await act(async () => resolve?.click());
 
   expect(onResolveThread).toHaveBeenCalledWith('discussion-1', true);
+  const disclosure = view.container.querySelector<HTMLButtonElement>('.resolved-thread-toggle');
+  expect(disclosure?.disabled).toBe(true);
+  expect(disclosure?.textContent).toMatch(/^Resolved conversation/);
   expect(
     view.container
       .querySelector<HTMLButtonElement>('.resolved-thread-toggle')
@@ -1377,6 +1415,7 @@ test('resolving an open review thread collapses it in place', async () => {
   expect(view.container.textContent).not.toContain('Please keep this explicit.');
 
   await act(async () => finishResolve?.());
+  expect(disclosure?.disabled).toBe(false);
 });
 
 test('comment scroll targets navigate directly to their diff annotation', async () => {
@@ -1527,12 +1566,42 @@ test('read-only walkthroughs can opt into the viewed control', async () => {
   });
   const viewedButton = container.querySelector<HTMLButtonElement>('.codiff-viewed-button');
   expect(viewedButton).not.toBeNull();
-  expect(container.querySelector('.codiff-button')).toBeNull();
+  expect([...container.querySelectorAll('.codiff-button')]).toEqual([viewedButton]);
   await act(async () => {
     viewedButton?.click();
   });
   expect(onToggleViewed).toHaveBeenCalledOnce();
 });
+
+test.each([
+  [1, { align: 'center', lineNumber: 1, side: 'additions', type: 'line' }],
+  [400, { type: 'item' }],
+] as const)(
+  'a finding on line %i scrolls to the diff line or falls back to the file',
+  async (lineNumber, target) => {
+    const path = 'src/second.ts';
+    await using _view = await renderReact(
+      <ReviewCodeViewHarness
+        files={[createChangedFile('src/first.ts'), createChangedFile(path)]}
+        scrollTarget={{ lineNumber, path, request: 1 }}
+        selectedPath={path}
+      />,
+    );
+    await waitFor(() =>
+      expect(codeViewMock.scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ ...target, id: 'diff:src/second.ts:unstaged' }),
+      ),
+    );
+    if (target.type === 'line') {
+      expect(codeViewMock.setSelectedLines).toHaveBeenCalledWith({
+        id: 'diff:src/second.ts:unstaged',
+        range: { end: lineNumber, endSide: target.side, side: target.side, start: lineNumber },
+      });
+    } else {
+      expect(codeViewMock.setSelectedLines).not.toHaveBeenCalled();
+    }
+  },
+);
 
 test('reload scroll target is retried until the selected item renders', async () => {
   const container = document.createElement('div');
@@ -2080,6 +2149,24 @@ const renderLocalReviewComment = async ({
   textarea.focus();
   return { textarea, view };
 };
+
+test('a blur in the same turn as the final inline edit commits the latest text', async () => {
+  const onUpdateComment = vi.fn();
+  const { textarea, view } = await renderLocalReviewComment({
+    body: 'Previous',
+    onAskCodex: vi.fn(),
+    onCommentDraftChange: () => {
+      const active = document.activeElement as HTMLTextAreaElement | null;
+      if (active?.value === 'Latest') {
+        active.blur();
+      }
+    },
+    onUpdateComment,
+  });
+  await using _view = view;
+  await setInputValue(textarea, 'Latest');
+  await waitFor(() => expect(onUpdateComment).toHaveBeenCalledWith('comment-1', 'Latest'));
+});
 
 const pressCommentShortcut = async (textarea: HTMLTextAreaElement, altKey: boolean) => {
   await act(async () => {
@@ -3534,7 +3621,7 @@ test('line content clicks only ignore text selected on the clicked line', async 
   expect(onCreateComment).toHaveBeenCalledTimes(4);
 });
 
-test('line drag selection tracks drag direction and keeps the commented range highlighted', async () => {
+test('line drag selection stays uniform in both directions and keeps the commented range highlighted', async () => {
   const file = createChangedFile('src/drag.ts', {
     patch:
       'diff --git a/src/drag.ts b/src/drag.ts\n@@ -1,3 +1,3 @@\n-old1\n-old2\n-old3\n+new1\n+new2\n+new3\n',
@@ -3582,12 +3669,12 @@ test('line drag selection tracks drag direction and keeps the commented range hi
   await act(async () => {
     onLineSelectionStart({ end: 2, side: 'additions', start: 2 }, { item });
   });
-  expect(host.getAttribute('data-codiff-line-selecting')).toBe('down');
+  expect(host.getAttribute('data-codiff-line-selecting')).toBe('');
 
   await act(async () => {
     onLineSelectionChange({ end: 1, side: 'additions', start: 2 }, { item });
   });
-  expect(host.getAttribute('data-codiff-line-selecting')).toBe('up');
+  expect(host.getAttribute('data-codiff-line-selecting')).toBe('');
   expect(codeViewMock.renderCount).toBe(renderCountBeforeDrag);
 
   await act(async () => {
@@ -3629,7 +3716,7 @@ test('line drag selection tracks drag direction and keeps the commented range hi
   await act(async () => {
     onLineSelectionStart({ end: 1, side: 'additions', start: 1 }, { item });
   });
-  expect(host.getAttribute('data-codiff-line-selecting')).toBe('down');
+  expect(host.getAttribute('data-codiff-line-selecting')).toBe('');
   await act(async () => {
     window.dispatchEvent(new Event('pointercancel'));
   });

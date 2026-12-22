@@ -4,7 +4,7 @@ import { Image } from '@tiptap/extension-image';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableCell, TableHeader, TableKit } from '@tiptap/extension-table';
 import { StarterKit } from '@tiptap/starter-kit';
-import type { BlockContent, ListItem, PhrasingContent, Root, RootContent } from 'mdast';
+import type { BlockContent, Definition, ListItem, PhrasingContent, Root, RootContent } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { frontmatterFromMarkdown } from 'mdast-util-frontmatter';
 import { gfmFromMarkdown, gfmToMarkdown } from 'mdast-util-gfm';
@@ -13,7 +13,7 @@ import { frontmatter } from 'micromark-extension-frontmatter';
 import { gfm } from 'micromark-extension-gfm';
 
 // Display unsupported Markdown as literal text and retain its source on save.
-const sourceNode = (inline: boolean) =>
+const sourceNode = (inline: boolean, selectable: boolean) =>
   Node.create({
     addAttributes: () => ({
       source: { default: '', parseHTML: (element) => element.textContent, rendered: false },
@@ -32,6 +32,7 @@ const sourceNode = (inline: boolean) =>
       },
       node.attrs.source,
     ],
+    selectable,
   });
 
 export const FencedCode = CodeBlock.extend({
@@ -49,7 +50,7 @@ export const FencedCode = CodeBlock.extend({
 
 export const MarkdownImage = Image.configure({ allowBase64: true, inline: true });
 
-export const markdownExtensions = [
+const baseExtensions = [
   StarterKit.configure({
     codeBlock: false,
     link: { openOnClick: false },
@@ -98,8 +99,18 @@ export const markdownExtensions = [
     name: 'markdownTableBreaks',
     priority: 110,
   }),
-  sourceNode(false),
-  sourceNode(true),
+];
+
+// ProseMirror makes selected atoms draggable, even in a read-only document.
+export const markdownExtensions = [
+  ...baseExtensions,
+  sourceNode(false, true),
+  sourceNode(true, true),
+];
+export const previewExtensions = [
+  ...baseExtensions,
+  sourceNode(false, false),
+  sourceNode(true, false),
 ];
 
 type Mark = NonNullable<JSONContent['marks']>[number];
@@ -121,6 +132,22 @@ export function parseEditorMarkdown(
     extensions: [gfm(), frontmatter(['yaml'])],
     mdastExtensions: [gfmFromMarkdown(), frontmatterFromMarkdown(['yaml'])],
   });
+
+  // Reference definitions are invisible in rendered Markdown. Keep their
+  // original source when editing so a round trip cannot discard metadata.
+  const definitions = new Map<string, Definition>();
+  function collectDefinitions(nodes: ReadonlyArray<RootContent>) {
+    for (const node of nodes) {
+      if (node.type === 'definition' && !definitions.has(node.identifier)) {
+        definitions.set(node.identifier, node);
+      } else if (node.type === 'blockquote' || node.type === 'listItem' || node.type === 'list') {
+        collectDefinitions(node.children);
+      }
+    }
+  }
+  if (hideHtml) {
+    collectDefinitions(document.children);
+  }
 
   const raw = (
     node: RootContent,
@@ -167,6 +194,22 @@ export function parseEditorMarkdown(
             : hideHtml
               ? []
               : [raw(node, true, marks)];
+        case 'linkReference':
+        case 'imageReference': {
+          const definition = definitions.get(node.identifier);
+          if (!definition) {
+            return [raw(node, true, marks)];
+          }
+          const { title, url } = definition;
+          return readInline(
+            [
+              node.type === 'linkReference'
+                ? { children: node.children, title, type: 'link', url }
+                : { alt: node.alt, title, type: 'image', url },
+            ],
+            marks,
+          );
+        }
         case 'link':
           return readInline(node.children, [
             ...marks,
@@ -214,6 +257,7 @@ export function parseEditorMarkdown(
   function readBlocks(nodes: Array<RootContent>, nested = false): Array<JSONContent> {
     return nodes.flatMap((node): Array<JSONContent> => {
       switch (node.type) {
+        case 'definition':
         case 'html':
           return hideHtml ? [] : [raw(node, false, [], nested)];
         case 'paragraph': {

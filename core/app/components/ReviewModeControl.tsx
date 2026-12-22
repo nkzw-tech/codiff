@@ -22,12 +22,12 @@ export function ReviewModeControl<Mode extends string>({
     <div aria-label="Review mode" className="review-mode-control" role="tablist">
       {modes.map((item) => (
         <button
-          aria-label={item.ariaLabel}
+          aria-label={item.ariaLabel ?? item.label}
           aria-selected={mode === item.value}
           key={item.value}
           onClick={() => onModeChange(item.value)}
           role="tab"
-          title={item.title}
+          title={item.title ?? item.label}
           type="button"
         >
           {item.icon}

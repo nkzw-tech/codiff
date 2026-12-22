@@ -12,7 +12,7 @@ base64.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 crossterm.workspace = true
-futures-util.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
 regex.workspace = true
 codiff-core.workspace = true
 json-strip-comments.workspace = true
@@ -27,18 +27,23 @@ tempfile.workspace = true
 tokio = { workspace = true, features = [
   "io-util",
   "macros",
+  "net",
   "process",
   "rt-multi-thread",
   "sync",
   "time",
 ] }
 terminal-colorsaurus.workspace = true
+time = { version = "0.3", features = ["formatting", "parsing"] }
 two-face.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11.3"
+
+[target.'cfg(unix)'.dependencies]
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 
 [dev-dependencies]
 insta.workspace = true

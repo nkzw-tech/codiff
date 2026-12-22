@@ -1,5 +1,9 @@
 # Walkthrough evaluations
 
+For Inbox review quality, see the [pinned PR reviews](review/README.md).
+
+For PR and CI questions, see the [CLI benchmark](cli/README.md) and [Astra and Sol results](cli/results.md).
+
 Latest full model comparison: [GPT-6.1 evaluation, 2026-11-15](gpt61-2026-11-15.md).
 
 This suite measures Codiff walkthrough generation on two axes:

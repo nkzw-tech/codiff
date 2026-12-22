@@ -18,7 +18,7 @@ test('supports Void schema generation without runtime provider defaults', () => 
       defaults: {},
       dialect: 'sqlite',
       env: {},
-      request: new Request('http://localhost/api/auth'),
+      origin: 'http://localhost',
     }),
   ).toMatchObject({
     account: { encryptOAuthTokens: true },

@@ -12,9 +12,36 @@ try {
 }
 
 const launchOptions = ipcRenderer.invoke('codiff:getLaunchOptions');
-/** @type {Promise<import('../core/config/types.ts').CodiffConfig> | undefined} */
+/** @type {Promise<import('../core/config/types.ts').CodiffConfig & { supportsPreferencePatches?: boolean }> | undefined} */
 let initialConfig = ipcRenderer.invoke('codiff:getConfig');
-initialConfig.catch(() => {});
+const supportsPreferencePatches = initialConfig.then(
+  (config) => config.supportsPreferencePatches === true,
+  () => false,
+);
+
+// Reloading a development window replaces the preload and renderer while
+// the previous main process can still require complete preferences.
+let legacyWrite = Promise.resolve();
+/** @param {Extract<import('../core/inbox.ts').InboxRequest, {verb: 'preferences'}>} request */
+const savePreferences = async (request) => {
+  if (await supportsPreferencePatches) return ipcRenderer.invoke('codiff:inbox', request);
+
+  // Read after the previous write so rapid edits cannot undo one another.
+  const result = legacyWrite.then(async () => {
+    const current = await ipcRenderer.invoke('codiff:getConfig');
+    return ipcRenderer.invoke('codiff:inbox', {
+      ...request,
+      keymap: { ...current.keymap, ...request.keymap },
+      settings: { ...current.settings, ...request.settings },
+      saveInterface: Object.hasOwn(request.settings, 'interface'),
+    });
+  });
+  legacyWrite = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+};
 // First-run detection can finish between the renderer's initial config read and its subscription.
 /** @type {import('../core/config/types.ts').CodiffConfig | undefined} */
 let startupConfigChange;
@@ -51,6 +78,22 @@ const draftStorageWarnings = new Set();
 
 /** @type {Window['codiff']} */
 const codiff = {
+  inbox: (request) =>
+    request.verb === 'preferences'
+      ? savePreferences(request)
+      : ipcRenderer.invoke('codiff:inbox', request),
+  setInboxVisible: (visible) => ipcRenderer.send('codiff:setInboxVisible', visible),
+  onInboxChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('codiff:inboxChanged', listener);
+    return () => ipcRenderer.removeListener('codiff:inboxChanged', listener);
+  },
+  onInboxOpen: (callback) => {
+    /** @param {Electron.IpcRendererEvent} _event @param {string} [id] */
+    const listener = (_event, id) => callback(id);
+    ipcRenderer.on('codiff:inboxOpen', listener);
+    return () => ipcRenderer.removeListener('codiff:inboxOpen', listener);
+  },
   applyUpdate: () => ipcRenderer.invoke('codiff:applyUpdate'),
   askReviewAssistant: (request) => ipcRenderer.invoke('codiff:askReviewAssistant', request),
   dismissUpdate: () => ipcRenderer.invoke('codiff:dismissUpdate'),
@@ -74,6 +117,7 @@ const codiff = {
   getMarkdownDocument: (request) => ipcRenderer.invoke('codiff:getMarkdownDocument', request),
   getRepositoryFile: (path) => ipcRenderer.invoke('codiff:getRepositoryFile', path),
   getPreferences: () => ipcRenderer.invoke('codiff:getPreferences'),
+  getPreviousCommit: () => ipcRenderer.invoke('codiff:getPreviousCommit'),
   getRepositoryHistory: (limit, source) =>
     ipcRenderer.invoke('codiff:getRepositoryHistory', limit, source),
   getReviewProjects: () => ipcRenderer.invoke('codiff:getReviewProjects'),
@@ -210,6 +254,8 @@ const codiff = {
   saveMarkdownDocument: (request) => ipcRenderer.invoke('codiff:saveMarkdownDocument', request),
   saveRepositoryFile: (request) => ipcRenderer.invoke('codiff:saveRepositoryFile', request),
   showInFolder: (path) => ipcRenderer.invoke('codiff:showInFolder', path),
+  readPullRequestDiscussion: (url) => ipcRenderer.invoke('codiff:readPullRequestDiscussion', url),
+  actOnPullRequestThread: (request) => ipcRenderer.invoke('codiff:actOnPullRequestThread', request),
   submitPullRequestComment: (request) =>
     ipcRenderer.invoke('codiff:submitPullRequestComment', request),
   submitPullRequestReview: (request) =>

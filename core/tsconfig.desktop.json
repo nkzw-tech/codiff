@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "noEmit": true,
+    "types": ["vite-plus/client", "node"]
+  },
+  "include": ["global.d.ts", "index.tsx", "app/**/*.ts", "app/**/*.tsx"]
+}

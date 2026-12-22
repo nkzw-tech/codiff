@@ -8,9 +8,29 @@ import {
   createTemporaryEnvironment,
 } from '../../core/__tests__/helpers/resources.ts';
 
-const { changeDraft, publishDrafts, readDrafts } = createRequire(import.meta.url)(
+const { changeDraft, draftScope, publishDrafts, readDrafts } = createRequire(import.meta.url)(
   '../review-state.cjs',
 );
+
+test('GitHub review summaries are scoped by repository and PR even on the same commit', async () => {
+  await using directory = await createTemporaryDirectory('codiff-review-drafts-');
+  using _env = createTemporaryEnvironment({ CODIFF_CONFIG_DIR: directory.path });
+  const scope = (repo: string, number: number) =>
+    draftScope({
+      root: directory.path,
+      source: {
+        headSha: 'abc',
+        provider: 'github',
+        type: 'pull-request',
+        url: `https://github.com/${repo}/pull/${number}`,
+      },
+    });
+  const summary = { body: 'Feedback', id: 'summary:COMMENT', reviewedHead: 'abc' };
+  changeDraft(scope('owner/project', 9), summary.id, null, summary);
+  expect(readDrafts(scope('owner/other', 9))).toEqual([]);
+  expect(readDrafts(scope('owner/project', 10))).toEqual([]);
+  expect(readDrafts(scope('Owner/Project', 9))).toEqual([summary]);
+});
 
 test('drafts survive reopen, reject stale writes, and leave the store only after publication', async () => {
   await using directory = await createTemporaryDirectory('codiff-review-drafts-');

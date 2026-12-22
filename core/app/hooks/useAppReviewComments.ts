@@ -16,6 +16,8 @@ import type {
   ReviewAssistantRequest,
   ReviewSummaryDraft,
 } from '../../types.ts';
+import { ReviewDraftWriter } from '../data/review-drafts.ts';
+import { useReviewComments } from '../data/useReviewData.ts';
 import { useReviewCommentDrafts } from './useReviewCommentDrafts.ts';
 
 const staleDraftMessage =
@@ -37,7 +39,8 @@ export function useAppReviewComments({
   onCommentFileChange,
   stateRef,
 }: UseAppReviewCommentsOptions) {
-  const [reviewComments, setReviewComments] = useState<ReadonlyArray<ReviewComment>>([]);
+  const [reviewComments, setReviewComments] = useReviewComments();
+  const [discussionVersion, refreshDiscussion] = useState(0);
   const [pullRequestReviewSubmitting, setPullRequestReviewSubmitting] =
     useState<PullRequestReviewEvent | null>(null);
   const commentDrafts = useReviewCommentDrafts({
@@ -72,9 +75,8 @@ export function useAppReviewComments({
     [addComment, stateRef],
   );
 
-  // The editor owns its text until blur. Persist each change while keeping that
-  // fast path and compare against the last body this editor actually saved.
-  const editing = useRef<{ body: string; id: string; scope: string } | null>(null);
+  // A pointer gesture can defer one editor's blur until another has saved.
+  const editing = useRef(new Map<string, ReviewDraftWriter>());
   useEffect(() => {
     const reload = () => {
       const scope = stateRef.current?.draftScope;
@@ -108,7 +110,7 @@ export function useAppReviewComments({
       if (!paths.size) {
         return;
       }
-      editing.current = null;
+      editing.current.clear();
       reviewCommentsRef.current = after;
       setReviewComments(after);
       for (const path of paths) {
@@ -123,6 +125,7 @@ export function useAppReviewComments({
     reviewCommentsRef,
     onCommentFileChange,
     pullRequestReviewSubmitting,
+    setReviewComments,
   ]);
 
   const persist = useCallback(
@@ -138,11 +141,11 @@ export function useAppReviewComments({
       ) {
         return;
       }
-      const previous =
-        editing.current?.scope === scope && editing.current.id === id
-          ? editing.current.body
-          : comment.body;
-      if (body === previous) {
+      let writer = editing.current.get(id);
+      if (writer?.scope !== scope) {
+        writer = new ReviewDraftWriter(scope, id, comment);
+      }
+      if ((writer.saved?.body ?? null) === (body.trim() ? body : null)) {
         return;
       }
       const {
@@ -156,27 +159,23 @@ export function useAppReviewComments({
         startLineNumber,
         startSide,
       } = comment;
-      window.codiff.changeReviewDraft(
-        scope,
-        id,
-        previous.trim() ? previous : null,
-        body.trim()
-          ? {
-              body,
-              filePath,
-              id,
-              lineNumber,
-              lineText,
-              reviewedBase,
-              reviewedHead,
-              sectionId,
-              side,
-              startLineNumber,
-              startSide,
-            }
-          : null,
-      );
-      editing.current = { body, id, scope };
+      writer.write({
+        body,
+        filePath,
+        lineNumber,
+        lineText,
+        reviewedBase,
+        reviewedHead,
+        sectionId,
+        side,
+        startLineNumber,
+        startSide,
+      });
+      if (body === comment.body) {
+        editing.current.delete(id);
+      } else {
+        editing.current.set(id, writer);
+      }
     },
     [stateRef, reviewCommentsRef],
   );
@@ -195,18 +194,23 @@ export function useAppReviewComments({
     [persist, updateActiveReviewCommentDraft],
   );
 
+  const savePendingComment = useCallback(
+    (id: string, body: string) => {
+      persist(id, body);
+      updateLocalComment(id, body);
+      editing.current.delete(id);
+    },
+    [persist, updateLocalComment],
+  );
   const updateComment = useCallback(
     (id: string, body: string) => {
       try {
-        persist(id, body);
+        savePendingComment(id, body);
       } catch (error) {
         window.alert(String(error));
-        return;
       }
-      updateLocalComment(id, body);
-      editing.current = null;
     },
-    [persist, updateLocalComment],
+    [savePendingComment],
   );
 
   const deleteComment = useCallback(
@@ -218,7 +222,7 @@ export function useAppReviewComments({
         return;
       }
       deleteLocalComment(id);
-      editing.current = null;
+      editing.current.delete(id);
     },
     [persist, deleteLocalComment],
   );
@@ -237,7 +241,7 @@ export function useAppReviewComments({
       );
       onCommentFileChange(filePath);
     },
-    [onCommentFileChange],
+    [onCommentFileChange, setReviewComments],
   );
 
   const updateRemoteSubmit = useCallback(
@@ -257,7 +261,7 @@ export function useAppReviewComments({
         onCommentFileChange(comment.filePath);
       }
     },
-    [onCommentFileChange, reviewCommentsRef],
+    [onCommentFileChange, reviewCommentsRef, setReviewComments],
   );
 
   const askCodex = useCallback(
@@ -350,6 +354,8 @@ export function useAppReviewComments({
           source: currentState.source,
         })
         .then((submittedComment) => {
+          refreshDiscussion((version) => version + 1);
+          editing.current.delete(comment.id);
           clearCommentFocus(comment.id);
           setReviewComments((current) =>
             current.map((candidate) =>
@@ -386,6 +392,7 @@ export function useAppReviewComments({
       clearCommentFocus,
       onCommentFileChange,
       reviewCommentsRef,
+      setReviewComments,
       stateRef,
       updateActiveReviewCommentDraft,
       updateRemoteSubmit,
@@ -433,6 +440,10 @@ export function useAppReviewComments({
           source: currentState.source,
         })
         .then(() => {
+          refreshDiscussion((version) => version + 1);
+          for (const id of pendingCommentIds) {
+            editing.current.delete(id);
+          }
           updateActiveReviewCommentDraft(null);
           setReviewComments((current) =>
             current.filter((comment) => !pendingCommentIds.has(comment.id)),
@@ -451,22 +462,29 @@ export function useAppReviewComments({
       isReviewActionDisabled,
       pullRequestReviewSubmitting,
       reviewCommentsRef,
+      setReviewComments,
       stateRef,
       updateActiveReviewCommentDraft,
     ],
   );
 
-  const hasPendingReviewComments =
-    getPendingPullRequestReviewComments(reviewComments, activeReviewCommentDraftState).length > 0;
+  const pendingReviewComments = getPendingPullRequestReviewComments(
+    reviewComments,
+    activeReviewCommentDraftState,
+  );
+  const hasPendingReviewComments = pendingReviewComments.length > 0;
 
   return {
     ...commentDrafts,
     askCodex,
     createComment,
     deleteComment,
+    discussionVersion,
     hasPendingReviewComments,
+    pendingReviewComments,
     pullRequestReviewSubmitting,
     reviewComments,
+    savePendingComment,
     setReviewComments,
     submitPullRequestComment,
     submitPullRequestReview,

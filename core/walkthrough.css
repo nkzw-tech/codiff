@@ -565,13 +565,7 @@
   box-shadow: inset 3px 0 0 var(--tree-selection-focus);
 }
 
-/* The whole order as one continuous scroll: each stop is a block (narration +
-   diff) stacked top-to-bottom, separated by a rule, with the scroll-focused stop
-   lightly accented so the reader can see where the arc's highlight comes from. */
 .wt-stop-block {
-  border-top: 1px solid var(--file-border);
-}
-.wt-stop-block:first-child {
   border-top: 0;
 }
 
@@ -897,23 +891,11 @@
   padding: 16px;
 }
 .wt-commit-msg-input {
-  background: transparent;
-  border: 0;
-  color: var(--text);
-  display: block;
-  field-sizing: content;
-  font: 13px/1.6 var(--font-mono);
-  margin: 0;
+  --markdown-editor-font: var(--font-mono);
+  --markdown-editor-font-size: 13px;
+  --markdown-editor-line-height: 1.6;
+  --markdown-editor-padding: 0;
   min-height: 132px;
-  outline: none;
-  padding: 0;
-  resize: vertical;
-  white-space: pre-wrap;
-  width: 100%;
-  word-break: break-word;
-}
-.wt-commit-msg-input::placeholder {
-  color: var(--muted);
 }
 .wt-commit-msg-foot {
   font: 12px/1.45 var(--font-sans);
@@ -1286,36 +1268,4 @@
 .wt-commit-foot-actions {
   display: flex;
   gap: 8px;
-}
-.codiff-button.wt-commit-btn {
-  background: var(--viewed);
-  border-color: color-mix(in srgb, var(--viewed) 46%, transparent);
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0) inset,
-    0 10px 32px -24px rgb(0 0 0 / 0),
-    0 8px 20px -16px rgb(0 0 0 / 0),
-    0 10px 30px -16px color-mix(in srgb, var(--viewed) 90%, transparent);
-  color: #fff;
-}
-.codiff-button.wt-commit-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--viewed) 92%, #fff);
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.2) inset,
-    0 10px 32px -24px rgb(0 0 0 / 0.92),
-    0 8px 20px -16px rgb(0 0 0 / 0.82),
-    0 10px 30px -16px color-mix(in srgb, var(--viewed) 90%, transparent);
-  transform: scale(1.05);
-}
-.codiff-button.wt-commit-btn:active:not(:disabled) {
-  transform: scale(0.95);
-}
-.codiff-button.wt-commit-btn:disabled {
-  background: var(--hover-wash);
-  border-color: rgb(127 127 127 / 0.18);
-  box-shadow: none;
-  color: var(--muted);
-}
-.wt-commit-btn .lc {
-  color: #fff;
-  font: inherit;
 }

@@ -1,7 +1,8 @@
+import { Button } from '@nkzw/codiff-core/react';
 import type { ShareStats, ShareStatsDay } from '@nkzw/codiff-service/views';
 import { Suspense } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { type ViewRef, useRequest, useView, view } from 'react-fate';
+import { type ViewRef, useFateClient, useRequest, useView, view } from 'react-fate';
 import { usePageTitle } from './utils.ts';
 
 const ShareStatsDayView = view<ShareStatsDay>()({
@@ -195,14 +196,19 @@ const StatsLoading = () => (
 
 export default function StatsPage() {
   usePageTitle('Usage');
+  const client = useFateClient();
 
   return (
     <ErrorBoundary
-      fallbackRender={() => (
+      fallbackRender={({ resetErrorBoundary }) => (
         <main className="codiff-web-page codiff-web-stats">
           <div className="codiff-web-stats-error">Unable to load sharing statistics.</div>
+          <Button onClick={() => resetErrorBoundary()} type="button">
+            Retry
+          </Button>
         </main>
       )}
+      onReset={() => client.clearFailedReads()}
     >
       <Suspense fallback={<StatsLoading />}>
         <StatsRequest />

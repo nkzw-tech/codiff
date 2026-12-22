@@ -167,6 +167,7 @@ const keyboardKeymap = {
   prevHunk: 'p',
   shortcutsHelp: '?',
   toggleSidebar: 'b',
+  toggleViewed: 'v',
   toggleWordWrap: 'z',
 };
 
@@ -185,6 +186,7 @@ const dispatchKey = (type: 'keydown' | 'keyup', key: string, target: EventTarget
 test('app keyboard shortcuts route commands and respect native input and walkthrough guards', async () => {
   let deferHunkNavigation = true;
   const navigateHunks = vi.fn();
+  const onToggleViewed = vi.fn();
   const onFocusFileFilter = vi.fn();
   const onOpenDiffSearch = vi.fn();
   const onOpenSelectedFile = vi.fn();
@@ -207,6 +209,7 @@ test('app keyboard shortcuts route commands and respect native input and walkthr
         onOpenDiffSearch,
         onOpenSelectedFile,
         onToggleSidebar,
+        onToggleViewed,
         onToggleWordWrap,
         shouldDeferHunkNavigation: () => deferHunkNavigation,
         sidebarCollapsed: true,
@@ -242,6 +245,16 @@ test('app keyboard shortcuts route commands and respect native input and walkthr
   document.body.append(input);
   await act(async () => {
     dispatchKey('keydown', 'z', input);
+    dispatchKey('keydown', 'v', input);
+    dispatchKey('keydown', 'n', input);
+    input.focus();
+    dispatchKey('keydown', 'v');
+    dispatchKey('keydown', 'p');
+    input.blur();
+    expect(onToggleViewed).not.toHaveBeenCalled();
+    expect(navigateHunks).toHaveBeenCalledTimes(2);
+    dispatchKey('keydown', 'v');
+    expect(onToggleViewed).toHaveBeenCalledOnce();
   });
   expect(onToggleWordWrap).not.toHaveBeenCalled();
   await act(async () => {

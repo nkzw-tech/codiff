@@ -70,14 +70,13 @@ const { annotateGeneratedFiles } = require('./generated-files.cjs');
 const isBranchOrRange = (source) =>
   source?.type === 'range' || source?.type === 'branch' || source?.type === 'branch-diff';
 
-/** @param {string} launchPath @param {ReviewSource} [source] @param {{showWhitespace?: boolean}} [options] @returns {Promise<RepositoryState>} */
+/** @param {string} launchPath @param {ReviewSource} [source] @param {{showWhitespace?: boolean,inbox?:Parameters<typeof readPullRequestState>[2]}} [options] @returns {Promise<RepositoryState>} */
 const readRepositoryState = async (launchPath, source = { type: 'working-tree' }, options = {}) => {
   const state =
     source.type === 'pull-request'
-      ? await (isGitLabReviewSource(source) ? readMergeRequestState : readPullRequestState)(
-          launchPath,
-          source,
-        )
+      ? isGitLabReviewSource(source)
+        ? await readMergeRequestState(launchPath, source)
+        : await readPullRequestState(launchPath, source, options.inbox)
       : source.type === 'commit'
         ? await readCommitState(launchPath, source.ref)
         : isBranchOrRange(source)

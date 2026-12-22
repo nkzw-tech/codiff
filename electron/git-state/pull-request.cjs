@@ -32,11 +32,11 @@ const { parseReviewUrl } = require('../review-source.cjs');
  * @typedef {import('../../core/types.ts').SubmitPullRequestReviewRequest} SubmitPullRequestReviewRequest
  * @typedef {{owner: string; repo: string}} GitHubRepositoryReference
  * @typedef {{name: string; url: string}} LocalGitRemote
- * @typedef {{full_name?: string; name?: string; owner?: {login?: string}}} GitHubRepositoryMetadata
+ * @typedef {{default_branch?: string; full_name?: string; name?: string; owner?: {login?: string}}} GitHubRepositoryMetadata
  * @typedef {{number: number; owner: string; repo: string; url: string}} PullRequestReference
  * @typedef {{direction: 'fetch' | 'push'; name: string; owner: string; repo: string}} GitHubRemote
  * @typedef {{filename: string; patch?: string; previous_filename?: string; status: string}} GitHubPullRequestFile
- * @typedef {{base?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; body?: string | null; body_html?: string | null; changed_files?: number; head?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; node_id?: string; title?: string; user?: {avatar_url?: string; html_url?: string; login?: string}}} GitHubPullRequestMetadata
+ * @typedef {{base?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; body?: string | null; body_html?: string | null; changed_files?: number; head?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; merged?: boolean; node_id?: string; title?: string; user?: {avatar_url?: string; html_url?: string; login?: string}}} GitHubPullRequestMetadata
  * @typedef {{author?: {avatar_url?: string}; commit?: {author?: {date?: string; email?: string; name?: string}; message?: string}; parents?: ReadonlyArray<{sha?: string}>; sha?: string}} GitHubCommit
  * @typedef {{[key: string]: any}} GitHubReviewComment
  * @typedef {{comments?: {nodes?: ReadonlyArray<{databaseId?: number | null}>} | null; isResolved?: boolean}} GitHubReviewThread
@@ -516,6 +516,7 @@ const normalizeGitHubReviewComment = (comment) => {
   return {
     author: {
       avatarUrl: comment.user?.avatar_url,
+      ...(comment.user?.type === 'Bot' ? { isBot: true } : {}),
       login: comment.user?.login || 'GitHub user',
       url: comment.user?.html_url,
     },
@@ -776,9 +777,12 @@ const createPullRequestSource = (pullRequest, metadata) => {
         }
       : {}),
     ...(description ? { description } : {}),
+    baseRef: metadata.base?.ref,
     baseSha: metadata.base?.sha,
+    defaultBranch: metadata.base?.repo?.default_branch,
     headSha: metadata.head?.sha,
     host: 'github.com',
+    ...(metadata.merged ? { merged: true } : {}),
     number: pullRequest.number,
     owner: pullRequest.owner,
     projectPath: `${pullRequest.owner}/${pullRequest.repo}`,
@@ -815,12 +819,17 @@ const resolvePullRequestContentRefs = async (repoRoot, pullRequest, metadata, se
   const baseRef = `refs/codiff/pull-requests/${pullRequest.number}/base`;
   const headSha = metadata.head?.sha;
   const baseSha = metadata.base?.sha;
-  const localHead = (
-    await gitOrEmpty(repoRoot, ['rev-parse', '--verify', '--quiet', headRef])
-  ).trim();
-  const localBase = (
-    await gitOrEmpty(repoRoot, ['rev-parse', '--verify', '--quiet', baseRef])
-  ).trim();
+  // Other PRs, a regular fetch or an earlier review may have already
+  // supplied both immutable commits without creating our private refs.
+  if (headSha && baseSha && /^[0-9a-f]{40}$/i.test(headSha) && /^[0-9a-f]{40}$/i.test(baseSha)) {
+    const base = (await gitOrEmpty(repoRoot, ['merge-base', baseSha, headSha])).trim();
+    if (base) return { base, head: headSha };
+  }
+  const [localHead, localBase] = await Promise.all(
+    [headRef, baseRef].map(async (ref) =>
+      (await gitOrEmpty(repoRoot, ['rev-parse', '--verify', '--quiet', ref])).trim(),
+    ),
+  );
 
   // Refetch when a ref is missing or has moved -- including when the base branch
   // advanced or the pull request was retargeted (localBase !== base sha) -- so
@@ -922,9 +931,9 @@ const createPullRequestSection = (pullRequest, file, patch, oldFile, newFile) =>
   };
 };
 
-/** @param {string} repoRoot @param {PullRequestReference} pullRequest */
-const readPullRequestSnapshot = async (repoRoot, pullRequest) => {
-  let before = await readPullRequestMetadata(repoRoot, pullRequest);
+/** @param {string} repoRoot @param {PullRequestReference} pullRequest @param {GitHubPullRequestMetadata} [initial] */
+const readPullRequestSnapshot = async (repoRoot, pullRequest, initial) => {
+  let before = initial ?? (await readPullRequestMetadata(repoRoot, pullRequest));
   for (let attempt = 0; attempt < 2; attempt++) {
     const [apiFiles, diff, reviewComments, viewedFiles] = await Promise.all([
       readPullRequestFiles(repoRoot, pullRequest),
@@ -950,27 +959,37 @@ const readPullRequestSnapshot = async (repoRoot, pullRequest) => {
   throw new Error('The pull request changed while loading. Refresh to review the latest diff.');
 };
 
-/** @param {string} launchPath @param {Extract<ReviewSource, {type: 'pull-request'}>} source @returns {Promise<RepositoryState>} */
-const readPullRequestState = async (launchPath, source) => {
+/** @param {string} launchPath @param {Extract<ReviewSource, {type: 'pull-request'}>} source
+ * @param {{initial:GitHubPullRequestMetadata,pending?:ReturnType<typeof readPullRequestSnapshot>}} [inbox]
+ * @returns {Promise<RepositoryState>} */
+const readPullRequestState = async (launchPath, source, inbox) => {
   const repoRoot = (await git(launchPath, ['rev-parse', '--show-toplevel'])).trim();
   const pullRequest = parseGitHubPullRequestUrl(source.url);
 
-  const { metadata, apiFiles, diff, reviewComments, viewedFiles } = await readPullRequestSnapshot(
-    repoRoot,
-    pullRequest,
-  );
-  const remote = await selectPullRequestRemote(repoRoot, pullRequest, metadata.head?.sha);
+  // Once we know the initial tips, overlap local Git work with the paginated
+  // GitHub reads for direct opens and refreshes too. A hover never fetches refs.
+  const initial = inbox?.initial ?? (await readPullRequestMetadata(repoRoot, pullRequest));
+  /** @param {GitHubPullRequestMetadata} revision */
+  const contents = async (revision) => {
+    const remote = await selectPullRequestRemote(repoRoot, pullRequest, revision.head?.sha);
+    return resolvePullRequestContentRefs(repoRoot, pullRequest, revision, remote).catch(() => null);
+  };
+  const load = () => readPullRequestSnapshot(repoRoot, pullRequest, initial);
+  const [{ metadata, apiFiles, diff, reviewComments, viewedFiles }, prepared] = await Promise.all([
+    inbox?.pending?.catch(load) ?? load(),
+    contents(initial),
+  ]);
   const diffByPath = splitPullRequestDiff(diff ?? '');
   // Load every file's base and head contents up front from the local refs, so
   // each diff renders in its final collapsed layout immediately and never shifts
   // as expandable context becomes available. Files larger than the eager limit
   // stay patch-only.
-  const contentRefs = await resolvePullRequestContentRefs(
-    repoRoot,
-    pullRequest,
-    metadata,
-    remote,
-  ).catch(() => null);
+  const contentRefs =
+    initial.head?.sha === metadata.head?.sha &&
+    initial.base?.sha === metadata.base?.sha &&
+    initial.base?.ref === metadata.base?.ref
+      ? prepared
+      : await contents(metadata);
   const reviewFiles = [...apiFiles].map((file) => {
     const patch = diffByPath.get(file.filename) || createPatchFromPullRequestFile(file);
     return {
@@ -1295,6 +1314,7 @@ module.exports = {
   normalizePullRequestComment,
   parseGitHubPullRequestUrl,
   readPullRequestImageContent,
+  readPullRequestSnapshot,
   readPullRequestState,
   readPullRequestViewedFiles,
   resolvePullRequestContentRefs,

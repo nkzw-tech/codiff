@@ -225,7 +225,9 @@ export const matchesShortcut = (
 
 export const getShortcutLabel = (keymap: CodiffKeymap, action: keyof CodiffKeymap): string => {
   // Show the primary combo when an action has alias bindings.
-  const combo = getBindingCombos(keymap[action])[0] ?? '';
+  return formatShortcut(getBindingCombos(keymap[action])[0] ?? '');
+};
+export const formatShortcut = (combo: string) => {
   const mac = isMac();
 
   return combo

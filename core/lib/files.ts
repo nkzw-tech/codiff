@@ -1,4 +1,5 @@
 import type { ChangedFile, GitFileStatus } from '../types.ts';
+import { getDiffFileCategory } from './diff-summary.ts';
 
 export const statusForTree: Record<
   GitFileStatus,
@@ -25,7 +26,7 @@ export const abbreviateHomePath = (path: string) =>
 
 /**
  * Splits a repository path into a shrinkable head and the repository's own
- * directory, so the top bar can keep the repository name visible and put the
+ * directory, so the sidebar can keep the repository name visible and put the
  * ellipsis in the middle when the full path overflows.
  */
 export const splitRepositoryPath = (path: string) => {
@@ -60,8 +61,37 @@ function compareTreePaths(leftPath: string, rightPath: string) {
   return leftParts.length - rightParts.length;
 }
 
-export const sortFiles = (files: ReadonlyArray<ChangedFile>) =>
-  [...files].sort((left, right) => compareTreePaths(left.path, right.path));
+const groupNames = { other: 'Other', prod: 'Production', tests: 'Tests' };
+const groups = [groupNames.prod, groupNames.tests, groupNames.other];
+export const groupedPath = (path: string) => groupNames[getDiffFileCategory(path)] + '/' + path;
+
+export const groupedTreeSort: typeof fileTreeSort = (left, right) =>
+  groups.indexOf(left.path.split('/')[0]) - groups.indexOf(right.path.split('/')[0]) ||
+  fileTreeSort(left, right);
+
+export const sortFiles = (files: ReadonlyArray<ChangedFile>, productionFirst = false) => {
+  const sorted = [...files].sort((a, b) => compareTreePaths(a.path, b.path));
+  if (!productionFirst) {
+    return sorted;
+  }
+  const buckets = Object.groupBy(sorted, (file) => getDiffFileCategory(file.path));
+  return [...(buckets.prod ?? []), ...(buckets.tests ?? []), ...(buckets.other ?? [])];
+};
+
+export function nextUnviewedPath(
+  files: ReadonlyArray<ChangedFile>,
+  viewed: Readonly<Record<string, string>>,
+  path: string | null,
+) {
+  const start = files.findIndex((file) => file.path === path);
+  for (let i = 1; i <= files.length; i++) {
+    const file = files[(start + i) % files.length];
+    if (viewed[file.path] !== file.fingerprint) {
+      return file.path;
+    }
+  }
+  return null;
+}
 
 export const fuzzyMatches = (path: string, query: string) => {
   const normalizedQuery = query.trim().toLowerCase();

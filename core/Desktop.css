@@ -96,6 +96,10 @@
   position: relative;
 }
 
+.update-pill-anchor:has(.update-pill-dismiss) {
+  padding-inline: 34px;
+}
+
 .update-pill-dismiss {
   align-items: center;
   background: transparent;
@@ -110,45 +114,39 @@
   transform: translateY(-50%);
 }
 
-.update-pill-dismiss:hover {
+.update-pill-dismiss:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.update-pill-dismiss:hover:not(:disabled) {
   color: var(--text);
 }
 
-/* The pill is a regular .codiff-button; these rules only give it the accent
-   fill, so the chained selectors must outrank the shared button defaults. */
 .update-pill.codiff-button {
   animation: update-pill-in 360ms cubic-bezier(0.2, 0.82, 0.22, 1) both;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.update-pill.codiff-button-default {
   background: var(--update-accent);
   border-color: color-mix(in srgb, var(--update-accent) 60%, var(--text) 14%);
   color: var(--update-accent-contrast);
-  max-width: 100%;
 }
 
-.update-pill.codiff-button:hover:not(:disabled) {
+.update-pill.codiff-button-default:hover:not(:disabled) {
   background: color-mix(in srgb, var(--update-accent) 90%, #000000);
 }
 
-.update-pill.codiff-button:disabled {
-  cursor: default;
+.update-pill.codiff-button-default:disabled {
+  color: var(--update-accent-contrast);
 }
 
 .update-pill.codiff-button.available {
   animation:
     update-pill-in 360ms cubic-bezier(0.2, 0.82, 0.22, 1) both,
     update-pill-glow 2.6s ease-in-out 460ms 3;
-}
-
-.update-pill.codiff-button.error {
-  background: color-mix(in srgb, var(--danger) 82%, var(--text) 6%);
-  border-color: color-mix(in srgb, var(--danger) 60%, var(--text) 14%);
-}
-
-.update-pill.codiff-button.error:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 78%, #000000);
-}
-
-.update-pill-spinner {
-  animation: update-pill-spin 900ms linear infinite;
 }
 
 @keyframes update-pill-in {
@@ -164,15 +162,29 @@
   }
 }
 
-@keyframes update-pill-spin {
-  to {
-    transform: rotate(360deg);
+@media (prefers-reduced-motion: reduce) {
+  .update-pill.codiff-button,
+  .update-pill.codiff-button.available {
+    animation: none;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .update-pill,
-  .update-pill-spinner {
-    animation: none;
-  }
+.app-shell:not(.sidebar-collapsed) .wt-arc {
+  display: none;
+}
+.app-shell
+  :is(
+    .wt-focus-label,
+    .wt-toc-chapter-title,
+    .wt-arc-chapter-label,
+    .wt-stage-importance,
+    .wt-importance
+  ) {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+}
+.app-shell .wt-stage-title {
+  font-size: 20px;
+  letter-spacing: -0.6px;
 }

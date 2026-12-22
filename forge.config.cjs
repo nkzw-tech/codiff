@@ -167,7 +167,10 @@ module.exports = {
       /^\/\.DS_Store$/,
       /^\/\.cache(?:$|\/)/,
       /^\/\.enum_manifest\.json$/,
-      /^\/\.env(?:$|[.])/,
+      /\/\.(?:env|dev\.vars)(?:$|[.])/,
+      // These workspaces contain local Worker state, test fixtures and agent runs.
+      /^\/(?:web|service|test|evals)(?:$|\/)/,
+      /^\/electron\/(?:__tests__|benchmarks)(?:$|\/)/,
       /^\/\.git(?:$|\/)/,
       /^\/\.gitignore$/,
       /^\/\.github(?:$|\/)/,

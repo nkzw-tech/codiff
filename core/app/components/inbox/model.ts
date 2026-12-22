@@ -1,0 +1,341 @@
+import type { InboxFinding, InboxItem, InboxSnapshot, InboxStatus } from '../../../inbox.ts';
+import type { ReviewSource } from '../../../types.ts';
+
+export const labels = {
+  decision: 'Your decision',
+  feedback: 'Needs feedback',
+  merged: 'Merged',
+  ready: 'Ready to merge',
+  removed: 'Removed',
+  reviewing: 'In review',
+  snoozed: 'Snoozed',
+  unreviewed: 'Needs review',
+  waiting: 'Waiting',
+} as const;
+export const commentSnoozes = {
+  any: 'Until anyone comments',
+  author: 'Until PR author comments',
+} as const;
+export type Folder = keyof typeof labels | 'inbox';
+export type ListItem = InboxItem & { reviewJob?: InboxSnapshot['jobs'][number] };
+export const sections: Array<InboxStatus | 'unreviewed' | 'reviewing'> = [
+  'ready',
+  'feedback',
+  'decision',
+  'unreviewed',
+  'reviewing',
+  'waiting',
+  'merged',
+];
+export const folders: Array<Folder> = ['inbox', ...sections, 'snoozed', 'removed'];
+export type Filter = { author: string; folder: Folder; query: string; repo: string };
+export const initialFilter: Filter = { author: '', folder: 'inbox', query: '', repo: '' };
+
+export function prTitle(item: InboxItem) {
+  return `#${item.number}: ${item.title}`;
+}
+
+export function needsAgentReview(item: InboxItem) {
+  return (
+    (item.status === 'decision' || item.status === 'waiting') &&
+    !item.draft &&
+    !item.closed &&
+    !item.queued &&
+    !item.removed &&
+    !item.snoozedUntil &&
+    item.reviewedAt == null &&
+    !item.viewerReview &&
+    !item.verdict &&
+    !item.agentSummary
+  );
+}
+
+export function checkSummary(selected: InboxItem, loading = false) {
+  const checks = selected.checks ?? [];
+  const failed = checks.filter((c) => c.status === 'failure').length;
+  const pending = checks.filter((c) => c.status === 'pending').length;
+  const passing = checks.length - failed - pending;
+  const ciApproval =
+    selected.workflowState === 'ACTION_REQUIRED' || selected.checkState === 'ACTION_REQUIRED';
+  const ciFailed =
+    selected.workflowState === 'FAILURE' ||
+    selected.checkState === 'FAILURE' ||
+    selected.checkState === 'ERROR';
+  const ciPending =
+    selected.workflowState === 'PENDING' ||
+    selected.checkState === 'PENDING' ||
+    selected.checkState === 'EXPECTED';
+  const ciNote =
+    selected.workflowState === 'UNKNOWN'
+      ? 'GitHub Actions unavailable'
+      : selected.workflowState === 'NONE'
+        ? 'No GitHub Actions runs'
+        : '';
+  const summary =
+    [
+      passing && passing + ' passed',
+      !checks.length &&
+        selected.checkState === 'SUCCESS' &&
+        selected.workflowState === 'SUCCESS' &&
+        'CI passed',
+      failed ? failed + ' failed' : ciFailed && 'Checks failed',
+      pending ? pending + ' pending' : ciPending && 'Checks pending',
+      ciApproval && 'CI approval required',
+      ciNote,
+    ]
+      .filter(Boolean)
+      .join(', ') || (loading ? 'Loading checks…' : 'No checks');
+  return {
+    blockedByCI: ciApproval || ciFailed || ciPending || failed > 0 || pending > 0,
+    checks,
+    summary,
+  };
+}
+
+// GitHub state can change independently of the review. Keep the complete
+// check rollup in Merge and surface only failures in the Inbox.
+const quietStatuses = new Set([
+  'Review needed',
+  'Awaiting review',
+  'Checks failed',
+  'Checks running',
+  'CI approval required',
+  'CI not verified',
+  'No successful CI workflow',
+]);
+
+export function reviewStatus(item: InboxItem) {
+  const { agentSummary, summary } = item;
+  return summary && summary !== agentSummary && !quietStatuses.has(summary) ? summary : undefined;
+}
+
+type Decision = {
+  link?: 'workflows' | 'conflicts' | 'checks' | 'requirements';
+  question: string;
+  recommendation?: string;
+};
+
+// Use the same decision for the compact list row and the full PR. Live
+// blockers can change independently of the agent's last assessment.
+export function decisionFor(item: InboxItem): Decision | undefined {
+  if (sectionFor(item) !== 'decision') {
+    return;
+  }
+  const author = item.author && item.author !== 'ghost' ? '@' + item.author : 'the author';
+  const target = item.baseRef || 'the target branch';
+  if (item.summary === 'Review failed') {
+    return {
+      question: 'Retry the failed review or inspect the diff yourself?',
+      recommendation: 'Check the error below. Retry the review if the cause was temporary.',
+    };
+  }
+  if (item.conflicts || item.mergeState === 'DIRTY' || item.summary === 'Merge conflicts') {
+    return {
+      link: 'conflicts',
+      question: `Ask ${author} to resolve conflicts with ${target}?`,
+      recommendation:
+        'Check the conflicting files on GitHub. Ask for an updated branch, then re-review the resolution.',
+    };
+  }
+  if (item.summary === 'CI approval required') {
+    return {
+      link: 'workflows',
+      question: `Approve workflow runs for ${author}’s changes?`,
+      recommendation:
+        'Inspect the diff for changes to workflows and build scripts. If you trust the code, approve the runs on GitHub and wait for the results.',
+    };
+  }
+  if (item.failedCheck || item.summary === 'Checks failed') {
+    const check =
+      item.failedCheck && item.failedCheck !== 'Checks' ? item.failedCheck : 'failed checks';
+    return {
+      link: 'checks',
+      question: `Retry ${check} or request a fix?`,
+      recommendation:
+        'Check the first failure in the logs. Rerun a flaky job or ask the author to fix a regression.',
+    };
+  }
+  if (item.summary === 'CI not verified' || item.summary === 'No successful CI workflow') {
+    return {
+      link: 'checks',
+      question: 'Wait for a verified run or test this revision locally?',
+      recommendation:
+        'Check whether a workflow covers this commit. If none does, run the affected tests locally before merging.',
+    };
+  }
+  const reviewed = item.verdict === 'ready' || item.viewerReview === 'APPROVED';
+  if (reviewed && item.mergeState === 'BEHIND') {
+    return {
+      link: 'requirements',
+      question: `Ask ${author} to update from ${target} before merging?`,
+      recommendation: `Check the branch requirements on GitHub. Update from ${target} and retest if the branch must be current.`,
+    };
+  }
+  if (reviewed && item.summary === 'Review complete. Check merge requirements.') {
+    return {
+      link: 'requirements',
+      question: 'Wait for merge requirements or consider an override?',
+      recommendation:
+        'Check the merge box on GitHub for outstanding reviews or branch rules before overriding.',
+    };
+  }
+  const summary = item.agentSummary?.trim();
+  if (summary?.endsWith('?')) {
+    return { question: summary };
+  }
+  if (summary && summary !== 'Review incomplete. Verification required.') {
+    // Older reviews often describe successes first and the remaining gap last.
+    const gap = summary.split(/;\s+/).at(-1) || summary;
+    const blocked = gap.match(/^(.+) (?:is|remains|was) (?:sandbox-)?blocked[.]?$/i);
+    if (blocked) {
+      return {
+        question: `Require a test for ${blocked[1]} before merging?`,
+        recommendation: `Ask ${author} for a passing run or reproduce the blocked case locally. Hold the merge until you have that evidence.`,
+      };
+    }
+    return {
+      question: 'Request changes or proceed? · ' + gap,
+      recommendation:
+        'Check the unresolved behavior in the diff. Request changes if it can affect users.',
+    };
+  }
+  return {
+    question: 'Re-review this revision or verify it yourself?',
+    recommendation:
+      'The review did not establish that the change works. Re-run it or check the affected code and tests in the diff.',
+  };
+}
+
+export function reviewSummary(item: InboxItem) {
+  const decision = decisionFor(item);
+  if (decision) {
+    return decision.question;
+  }
+  const failure = item.failedCheck && item.failedCheck + ' failed';
+  return [failure, reviewStatus(item), item.agentSummary || item.description]
+    .filter(Boolean)
+    .join(' · ');
+}
+export function sectionFor(item: ListItem) {
+  if (item.status === 'decision' && needsAgentReview(item) && item.summary !== 'Review failed') {
+    return item.reviewJob ? 'reviewing' : 'unreviewed';
+  }
+  return item.status;
+}
+// SQLite clears expired timers on read. The provider refreshes the cache at
+// the next expiry, so renderers can classify visible items synchronously.
+export function itemFolder(item: ListItem, now = 0) {
+  if (item.removed) {
+    return 'removed';
+  }
+  if (item.snoozedUntil && item.snoozedUntil > now) {
+    return 'snoozed';
+  }
+  return sectionFor(item);
+}
+export function inFolder(item: ListItem, folder: Folder, now = 0) {
+  const current = itemFolder(item, now);
+  return folder === 'inbox'
+    ? current !== 'removed' &&
+        current !== 'snoozed' &&
+        ['ready', 'feedback', 'decision'].includes(item.status)
+    : current === folder;
+}
+export function matchesFilter(item: ListItem, author: string, repo: string, term: string) {
+  return (
+    (!author || item.author === author) &&
+    (!repo || repo === item.repo) &&
+    (!term ||
+      [item.title, item.repo, '@' + item.author, '#' + item.number]
+        .join(' ')
+        .toLowerCase()
+        .includes(term))
+  );
+}
+export function filterItems(items: ReadonlyArray<ListItem>, filter: Filter, now = 0) {
+  const { author, folder, query, repo } = filter;
+  const term = query.trim().toLowerCase();
+  return items.filter(
+    (item) => inFolder(item, folder, now) && matchesFilter(item, author, repo, term),
+  );
+}
+
+export function currentPR(source: ReviewSource | undefined): InboxItem | null {
+  if (source?.type !== 'pull-request' || source.provider === 'gitlab' || !source.headSha) {
+    return null;
+  }
+  const match = source.url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)(?:[/?#]|$)/i);
+  if (!match) {
+    return null;
+  }
+  const repo = match[1],
+    number = Number(match[2]),
+    id = repo + '#' + number;
+  return {
+    author: source.author?.login ?? '',
+    baseRef: source.baseRef,
+    baseSha: source.baseSha,
+    defaultBranch: source.defaultBranch,
+    draft: source.draft,
+    headSha: source.headSha,
+    id,
+    number,
+    repo,
+    status: source.merged ? 'merged' : 'waiting',
+    title: source.title || 'Pull request',
+    updatedAt: 0,
+    url: source.url,
+  };
+}
+export function reviewedPR(
+  source: InboxItem | null,
+  revision: InboxItem | undefined,
+  merged?: ReadonlySet<string>,
+): InboxItem | null {
+  const pinned =
+    source &&
+    revision &&
+    source.id.toLowerCase() === revision.id.toLowerCase() &&
+    source.headSha === revision.headSha
+      ? revision
+      : source;
+  if (pinned && (source?.status === 'merged' || merged?.has(pinned.id.toLowerCase()))) {
+    return { ...pinned, closed: false, queued: false, status: 'merged', summary: 'Merged' };
+  }
+  return pinned;
+}
+
+export { elapsed, message } from '../review/format.ts';
+
+export type Page = 'activity' | 'settings' | 'inbox' | 'filters';
+export type Detail = 'summary' | 'review' | 'merge' | 'agent' | 'menu' | 'clone';
+type Destination = {
+  anchor?: DOMRect;
+  discussion?: boolean;
+  finding?: InboxFinding;
+  page: Detail;
+  previousDraft?: string;
+};
+export type Screen =
+  | { page: Page }
+  | (Destination & { headSha?: string; id: string; pending?: boolean });
+export type Target = { page: Page } | (Destination & { item: InboxItem });
+
+// The selected revision stays fixed while its PR continues receiving updates.
+export function selectScreen(target: Target): Screen {
+  if (!('item' in target)) {
+    return target;
+  }
+  const { item, ...destination } = target;
+  return { ...destination, headSha: item.headSha, id: item.id };
+}
+export type NoticeOptions = { merged?: boolean; undo?: string };
+export type Actions = {
+  close: () => void;
+  notify: (text: string, options?: NoticeOptions) => void;
+  open: (
+    item: InboxItem,
+    options?: { clone?: boolean; finding?: InboxFinding; path?: string },
+  ) => Promise<void>;
+  show: (target: Target) => void;
+};

@@ -4,6 +4,7 @@ mod cli;
 mod config;
 mod gateway;
 mod generation;
+mod inbox;
 mod review_state;
 mod rex;
 mod setup_rex;
@@ -21,7 +22,13 @@ use codiff_core::source::Source;
 use crate::cli::Cli;
 
 fn main() -> ExitCode {
-    match gateway::run(std::env::args_os().collect()) {
+    let args: Vec<_> = std::env::args_os().collect();
+    let result = if args.get(1).is_some_and(|word| word == "inbox") {
+        inbox::command(args.into_iter().skip(1)).map(|_| ExitCode::SUCCESS)
+    } else {
+        gateway::run(args)
+    };
+    match result {
         Ok(code) => code,
         Err(error) => {
             eprintln!("codiff: {}", tui::text::printable(&format!("{error:#}")));
@@ -32,6 +39,9 @@ fn main() -> ExitCode {
 
 #[tokio::main]
 async fn run(mut cli: Cli) -> Result<()> {
+    if cli.inbox {
+        return tui::inbox::run().await;
+    }
     let mut result_file = cli.walkthrough_result_file.take();
     let result = run_review(cli, &mut result_file).await;
     if let (Err(error), Some(path)) = (&result, result_file) {

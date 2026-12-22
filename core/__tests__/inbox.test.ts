@@ -1,0 +1,71 @@
+import { expect, test } from 'vite-plus/test';
+import {
+  currentPR,
+  needsAgentReview,
+  decisionFor,
+  sectionFor,
+  reviewedPR,
+  filterItems,
+  initialFilter,
+  selectScreen,
+} from '../app/components/inbox/model.ts';
+import type { InboxItem } from '../inbox.ts';
+
+const item: InboxItem = {
+  author: 'sam',
+  headSha: 'abc',
+  id: 'org/project#9',
+  number: 9,
+  repo: 'org/project',
+  status: 'ready',
+  title: 'Filename parser',
+  updatedAt: 400,
+  url: 'https://github.com/org/project/pull/9',
+};
+test('Inbox keeps snoozed and removed PRs out of the active folders', () => {
+  const removed = { ...item, removed: true };
+  const snoozed = { ...item, snoozedUntil: 500 };
+  const items = [item, snoozed, removed, { ...item, status: 'waiting' as const }];
+  expect(filterItems(items, initialFilter, 450)).toEqual([item]);
+  expect(filterItems(items, { ...initialFilter, folder: 'removed' }, 450)).toEqual([removed]);
+  expect(filterItems(items, { ...initialFilter, folder: 'snoozed' }, 450)).toEqual([snoozed]);
+  expect(filterItems(items, { ...initialFilter, folder: 'ready' }, 500)).toEqual([item, snoozed]);
+});
+test('Inbox search supports handles, numbers and qualified repository filters', () => {
+  const items = [item, { ...item, repo: 'another/project' }];
+  expect(filterItems(items, { ...initialFilter, query: '@SAM', repo: item.repo }, 450)).toEqual([
+    item,
+  ]);
+  expect(filterItems(items, { ...initialFilter, author: 'sam', query: '#9' }, 450)).toEqual(items);
+});
+test('A personal review keeps blockers out of the agent review batch', () => {
+  const blocked = {
+    ...item,
+    status: 'decision' as const,
+    summary: 'Review complete. Check merge requirements.',
+    viewerReview: 'APPROVED' as const,
+  };
+  expect(sectionFor(blocked)).toBe('decision');
+  expect(decisionFor(blocked)?.link).toBe('requirements');
+  expect(needsAgentReview({ ...item, status: 'waiting', viewerReview: 'CHANGES_REQUESTED' })).toBe(
+    false,
+  );
+  expect(needsAgentReview({ ...blocked, viewerReview: undefined })).toBe(true);
+});
+
+test('Only matching GitHub revisions reuse cached feedback', () => {
+  const cached = { ...item, feedback: 'Please revise.' };
+  const source = { headSha: item.headSha, type: 'pull-request', url: item.url } as const;
+  expect(reviewedPR(currentPR(source), cached)?.feedback).toBe(cached.feedback);
+  expect(reviewedPR(currentPR({ ...source, headSha: 'new' }), cached)?.feedback).toBeUndefined();
+  expect(currentPR(source)?.id).toBe(item.id);
+  expect(currentPR({ ...source, provider: 'gitlab' })).toBeNull();
+  expect(currentPR({ type: 'working-tree' })).toBeNull();
+});
+
+test('Review navigation holds only the ID and revision, never a detached copy of a PR', () => {
+  const selection = selectScreen({ item: { ...item, feedback: 'stale' }, page: 'review' });
+  expect(selection).toEqual({ headSha: item.headSha, id: item.id, page: 'review' });
+  expect(reviewedPR(item, { ...item, id: 'other/project#9' })).toBe(item);
+  expect(reviewedPR(item, { ...item, feedback: 'new', id: 'ORG/project#9' })?.feedback).toBe('new');
+});

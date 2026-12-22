@@ -8,11 +8,13 @@ type UseAppKeyboardShortcutsOptions = {
   navigateHunks: (direction: 1 | -1) => void;
   onFocusFileFilter: () => void;
   onOpenDiffSearch: () => void;
-  onOpenSelectedFile: () => void;
+  onOpenSelectedFile?: () => void;
   onToggleSidebar: () => void;
-  onToggleWordWrap: () => void;
+  onToggleViewed?: () => void;
+  onToggleWordWrap?: () => void;
   shouldDeferHunkNavigation: () => boolean;
   sidebarCollapsed: boolean;
+  web?: boolean;
 };
 
 export function useAppKeyboardShortcuts({
@@ -22,9 +24,11 @@ export function useAppKeyboardShortcuts({
   onOpenDiffSearch,
   onOpenSelectedFile,
   onToggleSidebar,
+  onToggleViewed,
   onToggleWordWrap,
   shouldDeferHunkNavigation,
   sidebarCollapsed,
+  web = false,
 }: UseAppKeyboardShortcutsOptions) {
   const [commandBarVisible, setCommandBarVisible] = useState(false);
   const [shortcutsHelpVisible, setShortcutsHelpVisible] = useState(false);
@@ -32,7 +36,13 @@ export function useAppKeyboardShortcuts({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        (web &&
+          (isNativeInputTarget(event.target) || isNativeInputTarget(document.activeElement))) ||
+        document.querySelector('[aria-modal="true"],dialog[open]')
+      ) {
         return;
       }
       if (matchesShortcut(event, keymap, 'commandBar')) {
@@ -45,7 +55,11 @@ export function useAppKeyboardShortcuts({
         onToggleSidebar();
         return;
       }
-      if (!isNativeInputTarget(event.target) && matchesShortcut(event, keymap, 'toggleWordWrap')) {
+      if (
+        onToggleWordWrap &&
+        !isNativeInputTarget(event.target) &&
+        matchesShortcut(event, keymap, 'toggleWordWrap')
+      ) {
         event.preventDefault();
         onToggleWordWrap();
         return;
@@ -55,12 +69,31 @@ export function useAppKeyboardShortcuts({
         onOpenDiffSearch();
         return;
       }
-      if (!isNativeInputTarget(event.target) && matchesShortcut(event, keymap, 'openFile')) {
+      if (
+        onOpenSelectedFile &&
+        !isNativeInputTarget(event.target) &&
+        matchesShortcut(event, keymap, 'openFile')
+      ) {
         event.preventDefault();
         onOpenSelectedFile();
         return;
       }
-      if (!isNativeInputTarget(event.target)) {
+      if (
+        !isNativeInputTarget(event.target) &&
+        !isNativeInputTarget(document.activeElement) &&
+        !commandBarVisible
+      ) {
+        if (
+          onToggleViewed &&
+          keymap.toggleViewed &&
+          matchesShortcut(event, keymap, 'toggleViewed')
+        ) {
+          event.preventDefault();
+          if (!event.repeat) {
+            onToggleViewed();
+          }
+          return;
+        }
         if (
           shouldDeferHunkNavigation() &&
           (matchesShortcut(event, keymap, 'nextHunk') || matchesShortcut(event, keymap, 'prevHunk'))
@@ -78,7 +111,7 @@ export function useAppKeyboardShortcuts({
           return;
         }
       }
-      if (sidebarCollapsed && matchesShortcut(event, keymap, 'fileFilter')) {
+      if ((web || sidebarCollapsed) && matchesShortcut(event, keymap, 'fileFilter')) {
         event.preventDefault();
         event.stopImmediatePropagation();
         onFocusFileFilter();
@@ -88,6 +121,7 @@ export function useAppKeyboardShortcuts({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    commandBarVisible,
     keymap,
     navigateHunks,
     onFocusFileFilter,
@@ -95,13 +129,22 @@ export function useAppKeyboardShortcuts({
     onOpenSelectedFile,
     onToggleSidebar,
     onToggleWordWrap,
+    onToggleViewed,
     shouldDeferHunkNavigation,
     sidebarCollapsed,
+    web,
   ]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || isNativeInputTarget(event.target)) {
+      if (
+        event.repeat ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        isNativeInputTarget(event.target) ||
+        isNativeInputTarget(document.activeElement) ||
+        document.querySelector('[aria-modal="true"],dialog[open]')
+      ) {
         return;
       }
       if (matchesShortcut(event, keymap, 'shortcutsHelp')) {

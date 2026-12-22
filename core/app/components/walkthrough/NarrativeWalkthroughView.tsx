@@ -7,8 +7,11 @@ import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/GitBranch';
 import { PathIcon as Path } from '@phosphor-icons/react/Path';
 import { ShareNetworkIcon as ShareNetwork } from '@phosphor-icons/react/ShareNetwork';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { matchesShortcut } from '../../../config/keymap.ts';
+import type { CodiffKeymap } from '../../../config/types.ts';
 import type { ReviewIdentity } from '../../../lib/app-types.ts';
 import type { ReviewScrollBehavior } from '../../../lib/app-types.ts';
+import { isNativeInputTarget } from '../../../lib/keyboard.ts';
 import {
   buildCommitModel,
   focusChangedFileForHunks,
@@ -490,13 +493,11 @@ function Arc({
                 ) : null}
                 {onShareWalkthrough ? (
                   <button
-                    aria-label={
-                      shareWalkthroughDisabled ? 'Sharing walkthrough' : 'Share walkthrough'
-                    }
+                    aria-label="Share walkthrough"
                     className="wt-arc-node wt-arc-share-node"
                     disabled={shareWalkthroughDisabled}
                     onClick={onShareWalkthrough}
-                    title={shareWalkthroughDisabled ? 'Sharing walkthrough' : 'Share walkthrough'}
+                    title="Share walkthrough"
                     type="button"
                   >
                     <ShareNetwork aria-hidden size={13} />
@@ -517,6 +518,7 @@ function Arc({
 export function NarrativeWalkthroughView({
   allowCommit = true,
   files,
+  keymap,
   navigation,
   onActiveReviewTargetChange,
   onCommit,
@@ -531,6 +533,7 @@ export function NarrativeWalkthroughView({
 }: {
   allowCommit?: boolean;
   files: ReadonlyArray<ChangedFile>;
+  keymap?: CodiffKeymap;
   navigation: NarrativeNavigation;
   onActiveReviewTargetChange: (target: WalkthroughReviewTarget | null) => void;
   onCommit: CommitHandler;
@@ -613,24 +616,35 @@ export function NarrativeWalkthroughView({
   // hunk navigation. Ignore while typing into a comment or input.
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
       if (
-        target &&
-        (target.isContentEditable || /^(input|textarea|select)$/i.test(target.tagName))
+        event.defaultPrevented ||
+        event.isComposing ||
+        isNativeInputTarget(event.target) ||
+        isNativeInputTarget(document.activeElement) ||
+        document.querySelector('[aria-modal="true"],dialog[open]')
       ) {
         return;
       }
       if (hasStatus || !walkthroughView) {
         return;
       }
-      const direction = getWalkthroughNavigationKeyDirection(event);
+      const direction = keymap
+        ? matchesShortcut(event, keymap, 'nextHunk')
+          ? 1
+          : matchesShortcut(event, keymap, 'prevHunk')
+            ? -1
+            : 0
+        : getWalkthroughNavigationKeyDirection(event);
       if (direction === 1) {
         event.preventDefault();
         if (navigation.mode === 'stop') {
-          const targetIndex = getWalkthroughKeyboardForwardIndex({
-            index: navigation.index,
-            scrollRequest: navigation.scrollTarget.nonce,
-          });
+          // The desktop step counter already identifies the first stop as current.
+          const targetIndex = keymap
+            ? navigation.index + 1
+            : getWalkthroughKeyboardForwardIndex({
+                index: navigation.index,
+                scrollRequest: navigation.scrollTarget.nonce,
+              });
           if (targetIndex < walkthroughView.sequence.length) {
             navigation.goStop(targetIndex);
           } else if (supportAvailable) {
@@ -656,7 +670,7 @@ export function NarrativeWalkthroughView({
         }
       }
     },
-    [committable, hasStatus, navigation, supportAvailable, walkthroughView],
+    [committable, hasStatus, keymap, navigation, supportAvailable, walkthroughView],
   );
 
   useEffect(() => {

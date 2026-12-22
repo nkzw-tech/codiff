@@ -111,7 +111,43 @@ pub async fn run(
     prompt: &str,
     schema: &Value,
     timeout: Duration,
+    progress: impl FnMut(Progress) + Send,
+) -> Result<Answer> {
+    run_with_policy(settings, root, prompt, schema, timeout, progress, false).await
+}
+
+/// PRs may originate outside the user's organization. Keep the CLI's existing
+/// provider and policy configuration and turn off interactive capabilities.
+pub(crate) const INBOX_CODEX_ARGS: &[&str] = &[
+    "-c",
+    "features.shell_tool=false",
+    "-c",
+    "features.apps=false",
+    "-c",
+    "features.multi_agent=false",
+    "-c",
+    "web_search=\"disabled\"",
+    "-c",
+    "mcp_servers={}",
+];
+
+pub(crate) async fn inbox_answer(
+    settings: &Settings,
+    root: &Path,
+    prompt: &str,
+    schema: &Value,
+) -> Result<Answer> {
+    run_with_policy(settings, root, prompt, schema, Duration::from_secs(300), |_| {}, true).await
+}
+
+async fn run_with_policy(
+    settings: &Settings,
+    root: &Path,
+    prompt: &str,
+    schema: &Value,
+    timeout: Duration,
     mut progress: impl FnMut(Progress) + Send,
+    inbox: bool,
 ) -> Result<Answer> {
     let label = settings.agent.label();
     let bridge = matches!(settings.agent, Agent::Opencode | Agent::Agy)
@@ -143,7 +179,12 @@ pub async fn run(
                     command.args(["-c", &format!("model_reasoning_effort={effort:?}")]);
                 }
                 command.arg("--cd").arg(root);
-                command.args(["--sandbox", "read-only", "--ephemeral", "--ignore-rules"]);
+                command.args(["--sandbox", "read-only", "--ephemeral"]);
+                if inbox {
+                    command.args(INBOX_CODEX_ARGS);
+                } else {
+                    command.arg("--ignore-rules");
+                }
                 command.args(["--color", "never", "--json", "--output-schema"]);
                 command.arg(&schema_path).arg("--output-last-message");
                 command.arg(&answer_path).arg("-");

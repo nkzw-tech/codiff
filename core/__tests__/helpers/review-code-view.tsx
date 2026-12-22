@@ -15,6 +15,7 @@ const codeViewMockState = vi.hoisted(() => ({
   renderCount: 0,
   renderedElements: new Map<string, HTMLElement>(),
   scrollTo: vi.fn(),
+  setSelectedLines: vi.fn(),
   unrenderedItemIds: new Set<string>(),
 }));
 export const codeViewMock = codeViewMockState;
@@ -27,6 +28,7 @@ export const resetCodeViewMock = () => {
   codeViewMock.renderedElements.clear();
   codeViewMock.renderCount = 0;
   codeViewMock.scrollTo.mockClear();
+  codeViewMock.setSelectedLines.mockClear();
   codeViewMock.unrenderedItemIds.clear();
 };
 
@@ -64,6 +66,9 @@ vi.mock('@pierre/diffs/react', async () => {
       const scrollAttemptByIdRef = React.useRef(new Map<string, number>());
       const scrollTopRef = React.useRef(0);
 
+      // Pierre also reports newly mounted items when scrolling without
+      // replacing the items or their options.
+      const viewport = JSON.stringify([...codeViewMock.unrenderedItemIds]);
       React.useLayoutEffect(() => {
         codeViewMock.renderCount += 1;
         itemsRef.current = props.items;
@@ -78,7 +83,7 @@ vi.mock('@pierre/diffs/react', async () => {
           codeViewMock.postRenderNodes[index] = node;
           props.options?.onPostRender?.(node, {}, 'update', { item });
         });
-      }, [props.items, props.options]);
+      }, [props.items, props.options, viewport]);
 
       const viewer = React.useMemo(
         () => ({
@@ -123,7 +128,7 @@ vi.mock('@pierre/diffs/react', async () => {
             }
             props.onScroll?.(scrollTopRef.current, viewer);
           },
-          setSelectedLines: () => {},
+          setSelectedLines: codeViewMock.setSelectedLines,
         }),
         [props, viewer],
       );

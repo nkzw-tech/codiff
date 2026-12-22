@@ -355,6 +355,7 @@ pub struct App {
     pub notice: Option<String>,
     pub chooser: Option<Choice>,
     pub browser: Option<Browser>,
+    pub inbox_request: Option<Action>,
     /// What to send to GitHub in turn, whether something is on its way, and why the last
     /// sending failed.
     pub send: VecDeque<Send>,
@@ -576,6 +577,7 @@ impl App {
             notice: None,
             chooser: None,
             browser: None,
+            inbox_request: None,
             send: VecDeque::new(),
             refused: VecDeque::new(),
             sending: false,
@@ -2211,6 +2213,7 @@ impl App {
                 let tab = if action == Action::History { Tab::History } else { Tab::PullRequests };
                 self.browser = Some(Browser::new(&self.state, tab));
             }
+            Action::OpenInbox | Action::MergePullRequest => self.inbox_request = Some(action),
             Action::SearchDiffs => self.search = Some(Search::default()),
             Action::Help => {
                 self.show_help = true;

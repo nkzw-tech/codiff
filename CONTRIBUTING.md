@@ -70,6 +70,23 @@ vp run electron
 Changes to `core/`, Electron code, or CLI behavior should include focused tests
 under the corresponding `__tests__` directory.
 
+### Desktop data
+
+Each window creates one client-only Fate client in `core/app/data/Provider.tsx`.
+Register desktop records and mutations in `core/app/data/`. Read only the
+fields a component needs with a Fate view. Keep focus, open panels, and other
+transient interactions in React. Desktop schema changes need no code generation.
+
+Inbox and Review share a pull request keyed by owner, repository, and number.
+Use the latest record for status and the revision keyed by head SHA for findings
+and feedback. A push must leave the open diff and draft on the reviewed commit.
+
+Rust owns the Inbox SQLite database. Electron watches for commits and snooze
+deadlines, shares one read across windows, and signals visible renderers to
+refresh. Send changes through the typed IPC bridge. Local actions can use
+optimistic mutations with rollback. Wait for confirmation before updating a
+GitHub review or merge.
+
 ## Public Web Service
 
 The public service is a Cloudflare Worker backed by D1, R2, and a Durable

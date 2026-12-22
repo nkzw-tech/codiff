@@ -3,23 +3,29 @@ import { clampSidebarWidth } from '../../lib/sidebar-width.ts';
 
 type UseResizableSidebarOptions = {
   collapseThreshold?: number;
+  maxWidth?: number;
+  minContentWidth?: number;
+  minWidth?: number;
   onCollapse?: () => void;
   onWidthCommit: (width: number) => void;
-  position: 'left' | 'right';
+  position?: 'left' | 'right';
   readWidth: () => number;
 };
 
 export function useResizableSidebar({
   collapseThreshold,
+  maxWidth: limit,
+  minContentWidth = 0,
+  minWidth,
   onCollapse,
   onWidthCommit,
-  position,
+  position = 'left',
   readWidth,
 }: UseResizableSidebarOptions) {
   const [sidebarWidth, setSidebarWidth] = useState(readWidth);
 
   const resizeSidebar = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
+    (event: ReactPointerEvent<HTMLDivElement>, collapse = onCollapse) => {
       if (event.button !== 0) {
         return;
       }
@@ -33,10 +39,14 @@ export function useResizableSidebar({
       }
 
       const shellRect = shell.getBoundingClientRect();
+      const maxWidth =
+        minContentWidth && shellRect.width
+          ? Math.max(shellRect.width / 2, shellRect.width - minContentWidth)
+          : Infinity;
       handle.setPointerCapture(event.pointerId);
       handle.classList.add('dragging');
       document.body.style.cursor = 'col-resize';
-      let collapsed = false;
+      let width = sidebarWidth;
 
       const cleanup = () => {
         handle.releasePointerCapture(event.pointerId);
@@ -53,30 +63,42 @@ export function useResizableSidebar({
             ? shellRect.right - moveEvent.clientX
             : moveEvent.clientX - shellRect.left;
         if (collapseThreshold != null && rawWidth < collapseThreshold) {
-          collapsed = true;
-          onCollapse?.();
           cleanup();
+          // Dragging through the minimum to collapse must not shrink the other pane.
+          setSidebarWidth(sidebarWidth);
+          collapse?.();
           return;
         }
-        setSidebarWidth(clampSidebarWidth(rawWidth));
+        width = clampSidebarWidth(Math.min(rawWidth, maxWidth), minWidth, limit);
+        setSidebarWidth(width);
       };
 
       const handleEnd = () => {
         cleanup();
-        if (!collapsed) {
-          setSidebarWidth((width) => {
-            onWidthCommit(width);
-            return width;
-          });
-        }
+        onWidthCommit(width);
       };
 
       handle.addEventListener('pointermove', handleMove);
       handle.addEventListener('pointerup', handleEnd);
       handle.addEventListener('pointercancel', handleEnd);
     },
-    [collapseThreshold, onCollapse, onWidthCommit, position],
+    [
+      collapseThreshold,
+      minContentWidth,
+      minWidth,
+      limit,
+      onCollapse,
+      onWidthCommit,
+      position,
+      sidebarWidth,
+    ],
   );
 
-  return { resizeSidebar, sidebarWidth };
+  // A narrow window can temporarily constrain the divider without overwriting the saved width.
+  const track = minContentWidth
+    ? `min(${sidebarWidth}px, max(50%, 100% - ${minContentWidth}px))`
+    : `${sidebarWidth}px`;
+  return { gridTemplateColumns: `${track} 0 minmax(0, 1fr)`, resizeSidebar, sidebarWidth };
 }
+
+export type ResizableSidebar = ReturnType<typeof useResizableSidebar>;

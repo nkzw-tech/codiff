@@ -55,6 +55,7 @@ export type ChangedFile = {
 
 export type ReviewAuthor = {
   avatarUrl?: string;
+  isBot?: boolean;
   login: string;
   name?: string;
   url?: string;
@@ -167,14 +168,17 @@ export type ReviewSource =
     }
   | {
       author?: ReviewAuthor;
+      baseRef?: string;
       baseSha?: string;
       canEditDescription?: boolean;
       canEditReviewers?: boolean;
       canEditTitle?: boolean;
+      defaultBranch?: string;
       description?: string;
       draft?: boolean;
       headSha?: string;
       host?: string;
+      merged?: boolean;
       mergeState?: PullRequestMergeState;
       number?: number;
       owner?: string;
@@ -206,6 +210,7 @@ export type ReviewRequestSort = 'newest' | 'oldest' | 'updated';
 export type ReviewRequestSummary = {
   author?: string;
   draft: boolean;
+  headSha?: string;
   source: Extract<ReviewSource, { type: 'pull-request' }> & { number: number; title: string };
   state: ReviewRequestState;
   updatedAt: number;
@@ -382,10 +387,7 @@ export type SharedWalkthroughSnapshot = {
   exportedAt: string;
   files: ReadonlyArray<ChangedFile>;
   kind: 'codiff-walkthrough-share';
-  preferences: Pick<
-    CodiffPreferences,
-    'codeFontFamily' | 'codeFontSize' | 'diffStyle' | 'showWhitespace' | 'theme' | 'wordWrap'
-  >;
+  preferences: ReviewPreferences;
   repository: {
     generalComments?: ReadonlyArray<PullRequestGeneralCommentThread>;
     root: string;
@@ -453,6 +455,7 @@ export type CodiffLaunchOptions = {
   applyUpdate?: boolean;
   claudeSessionId?: string;
   codexSessionId?: string;
+  inbox?: boolean;
   opencodeSessionId?: string;
   piSessionId?: string;
   repositoryPathProvided: boolean;
@@ -653,8 +656,16 @@ export type NarrativeWalkthroughRequestOptions = {
   previousWalkthrough?: NarrativeWalkthrough;
 };
 
+export type PreviousCommit = {
+  body: string;
+  hash: string;
+  subject: string;
+};
+
 /** Commit the selected files from a walkthrough's staging set. */
 export type WalkthroughCommitRequest = {
+  /** Only amend if HEAD still matches the commit loaded into the editor. */
+  amendHead?: string;
   /** Body of the commit message (everything after the subject line). */
   body: string;
   /** Repo-relative paths to commit; other staged changes are left untouched. */
@@ -827,11 +838,11 @@ export type CodiffPreferences = {
   openAIReasoningEffort: string;
   opencodeModel: string;
   piModel: string;
+  productionFirst?: boolean;
   renderMarkdownAs: 'preview' | 'source';
   reviewCommentsPrefix: string;
   showOutdated: boolean;
   showWhitespace: boolean;
-  sidebarPosition: 'left' | 'right';
   theme: CodiffTheme;
   walkthroughPrompt: string;
   wordWrap: boolean;
@@ -840,7 +851,8 @@ export type CodiffPreferences = {
 export type ReviewPreferences = Pick<
   CodiffPreferences,
   'codeFontFamily' | 'codeFontSize' | 'diffStyle' | 'showWhitespace' | 'theme' | 'wordWrap'
->;
+> &
+  Partial<Pick<CodiffPreferences, 'productionFirst' | 'renderMarkdownAs'>>;
 
 export type CodiffUpdatePhase = 'available' | 'error' | 'idle' | 'installerReady' | 'updating';
 
@@ -886,6 +898,31 @@ export type PullRequestGeneralComment = {
   submittedAt?: string;
   url?: string;
 };
+
+export type PullRequestDiscussionEntry = PullRequestGeneralComment & {
+  inline?: {
+    canReply: boolean;
+    canResolve: boolean;
+    filePath: string;
+    line?: number;
+    outdated: boolean;
+    resolved: boolean;
+    rootId: number;
+    threadId?: string;
+  };
+  review?: 'approved' | 'requested changes' | 'dismissed';
+};
+
+export type PullRequestDiscussion = {
+  entries: ReadonlyArray<PullRequestDiscussionEntry>;
+  unavailable: ReadonlyArray<string>;
+};
+
+export type PullRequestThreadAction = {
+  rootId: number;
+  threadId: string;
+  url: string;
+} & ({ action: 'resolve' } | { action: 'reply'; body: string });
 
 export type PullRequestGeneralCommentThread = {
   canReply?: boolean;

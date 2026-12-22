@@ -4,6 +4,7 @@
 
 import { act } from 'react';
 import { expect, test, vi } from 'vite-plus/test';
+import { CodiffProvider } from '../app/data/Provider.tsx';
 import { useAppWalkthrough } from '../app/hooks/useAppWalkthrough.ts';
 import { createDefaultConfig } from '../config/defaults.ts';
 import type { NarrativeWalkthrough, RepositoryState, WalkthroughProgressEvent } from '../types.ts';
@@ -41,19 +42,16 @@ function AppWalkthroughHarness({
   onController,
   preferencesRef,
   state,
-  stateGenerationRef,
   stateRef,
 }: {
   onController: (controller: AppWalkthroughController) => void;
   preferencesRef: Parameters<typeof useAppWalkthrough>[0]['preferencesRef'];
   state: RepositoryState;
-  stateGenerationRef: Parameters<typeof useAppWalkthrough>[0]['stateGenerationRef'];
   stateRef: Parameters<typeof useAppWalkthrough>[0]['stateRef'];
 }) {
   const controller = useAppWalkthrough({
     preferencesRef,
     state,
-    stateGenerationRef,
     stateRef,
   });
   onController(controller);
@@ -69,7 +67,6 @@ const renderWalkthroughController = async ({
 }) => {
   window.codiff = codiff as Window['codiff'];
   const stateRef = { current: state };
-  const stateGenerationRef = { current: 0 };
   const preferencesRef = {
     current: {
       ...createDefaultConfig().settings,
@@ -84,17 +81,18 @@ const renderWalkthroughController = async ({
   };
   return {
     ...(await renderReact(
-      <AppWalkthroughHarness
-        onController={(nextController) => (controller = nextController)}
-        preferencesRef={preferencesRef}
-        state={state}
-        stateGenerationRef={stateGenerationRef}
-        stateRef={stateRef}
-      />,
+      <CodiffProvider>
+        {' '}
+        <AppWalkthroughHarness
+          onController={(nextController) => (controller = nextController)}
+          preferencesRef={preferencesRef}
+          state={state}
+          stateRef={stateRef}
+        />
+      </CodiffProvider>,
     )),
     getController,
     preferencesRef,
-    stateGenerationRef,
     stateRef,
   };
 };
@@ -110,7 +108,7 @@ test('walkthrough controller lazily generates, refreshes, and transitions modes'
       onWalkthroughProgress: vi.fn(() => () => {}),
     },
   });
-  const { getController, stateGenerationRef, stateRef } = view;
+  const { getController, stateRef } = view;
 
   expect(getController().sidebarMode).toBe('tree');
   await act(async () => {
@@ -128,7 +126,6 @@ test('walkthrough controller lazily generates, refreshes, and transitions modes'
     files: [...stateRef.current.files, createChangedFile('src/added.ts')],
   };
   await act(async () => {
-    stateGenerationRef.current += 1;
     stateRef.current = refreshedState;
     getController().refreshWalkthroughForState(refreshedState);
   });
@@ -143,7 +140,7 @@ test('walkthrough controller lazily generates, refreshes, and transitions modes'
     getController().openCommitView();
   });
   expect(getController().showPlainCommitView).toBe(true);
-  expect(getController().sidebarMode).toBe('tree');
+  expect(getController().sidebarMode).toBe('walkthrough');
   await act(async () => {
     getController().closeCommitView();
   });

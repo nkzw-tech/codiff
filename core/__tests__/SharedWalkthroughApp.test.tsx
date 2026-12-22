@@ -9,6 +9,8 @@ import { expect, test, vi } from 'vite-plus/test';
 import { ReviewTopBar } from '../app/components/ReviewTopBar.tsx';
 import { getVisibleDiffSections } from '../lib/diff.ts';
 import {
+  PendingReviewDraftContext,
+  PullRequestReview,
   ReviewSurface,
   type ReviewCommenting,
   type ReviewContentLoader,
@@ -165,44 +167,60 @@ test('keeps the merge request header interactive through walkthrough generation 
     <ReviewSurface
       initialMode="walkthrough"
       interactive={{ ...interactive, walkthroughError: 'Please retry.', walkthroughStatus }}
+      reviewers={<button type="button">Manage reviewers</button>}
       snapshot={
         walkthroughStatus === 'ready'
           ? snapshot
           : { ...snapshot, walkthrough: { ...snapshot.walkthrough, chapters: [] } }
       }
-      sourceDescriptionFooterAside={<button type="button">Manage reviewers</button>}
     />
   );
   await using view = await renderReact(renderSurface('generating'));
   const main = view.container.querySelector('main')!;
   await waitFor(() => {
-    expect(main.querySelector('textarea[aria-label="Edit title"]')).not.toBeNull();
+    expect(
+      view.container.querySelector('[contenteditable="true"][aria-label="Edit title"]'),
+    ).not.toBeNull();
     expect(main.textContent).toContain('Generating walkthrough');
   });
-  const title = main.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit title"]')!;
-  expect(title.value).toBe(source.title);
-  expect(main.textContent).toContain('Manage reviewers');
+  const title = view.container.querySelector<HTMLElement & { editor: Editor }>(
+    '[contenteditable="true"][aria-label="Edit title"]',
+  )!;
+  expect(title.textContent).toBe(source.title);
+  expect(view.container.querySelector('[aria-label="Comments"]')).toBeNull();
+  expect(view.container.querySelector('.sidebar .review-navigation')).not.toBeNull();
+  expect(view.container.querySelector('.ib-side')).toBeNull();
+  await act(async () =>
+    view.container.querySelector<HTMLButtonElement>('[aria-label="Review & discuss"]')!.click(),
+  );
+  expect(view.container.querySelector('.ib-side')?.textContent).toContain('Manage reviewers');
   expect(main.querySelector('.wt-arc')).toBeNull();
   const editDescription = [...main.querySelectorAll('button')].find(
     (button) => button.textContent === 'Edit',
   );
   expect(editDescription?.disabled).toBe(false);
-  const approve = [...main.querySelectorAll('button')].find(
-    (button) => button.textContent === 'Approve',
+  const approve = [...view.container.querySelectorAll<HTMLButtonElement>('.ib-side button')].find(
+    (button) => button.textContent?.includes('Approve'),
   );
   expect(approve?.disabled).toBe(false);
   await act(async () => approve!.click());
   expect(interactive.onSubmitReview).toHaveBeenCalledWith('APPROVE', []);
-  await setInputValue(title, 'An unsaved title edit');
+  await act(async () => {
+    title.editor.commands.setContent('An unsaved title edit');
+  });
   title.focus();
-  title.setSelectionRange(3, 9);
+  await act(async () => {
+    title.editor.commands.setTextSelection({ from: 3, to: 9 });
+  });
 
   await view.rerender(renderSurface('failed'));
   await waitFor(() => expect(main.textContent).toContain('Walkthrough unavailable'));
-  expect(main.querySelector('textarea[aria-label="Edit title"]')).toBe(title);
-  expect(title.value).toBe('An unsaved title edit');
+  expect(view.container.querySelector('[contenteditable="true"][aria-label="Edit title"]')).toBe(
+    title,
+  );
+  expect(title.textContent).toBe('An unsaved title edit');
   expect(document.activeElement).toBe(title);
-  expect([title.selectionStart, title.selectionEnd]).toEqual([3, 9]);
+  expect(window.getSelection()?.toString()).toBe('unsave');
   const retry = [...main.querySelectorAll('button')].find(
     (button) => button.textContent === 'Try again',
   )!;
@@ -210,7 +228,9 @@ test('keeps the merge request header interactive through walkthrough generation 
   expect(onGenerateWalkthrough).toHaveBeenCalledOnce();
 
   await view.rerender(renderSurface('generating'));
-  expect(main.querySelector('textarea[aria-label="Edit title"]')).toBe(title);
+  expect(view.container.querySelector('[contenteditable="true"][aria-label="Edit title"]')).toBe(
+    title,
+  );
   await act(async () => editDescription!.click());
   await waitFor(() => {
     expect(main.querySelector('.source-description-edit-shell.ready')).not.toBeNull();
@@ -235,11 +255,13 @@ test('keeps the merge request header interactive through walkthrough generation 
   expect(window.getSelection()?.toString()).toBe('unsave');
   await view.rerender(renderSurface('ready'));
   await waitFor(() => expect(main.querySelector('.wt-arc')).not.toBeNull());
-  expect(main.querySelector('textarea[aria-label="Edit title"]')).toBe(title);
-  expect(title.value).toBe('An unsaved title edit');
-  expect(main.querySelector('[contenteditable="true"][aria-label="Edit source description"]')).toBe(
-    description,
+  expect(view.container.querySelector('[contenteditable="true"][aria-label="Edit title"]')).toBe(
+    title,
   );
+  expect(title.textContent).toBe('An unsaved title edit');
+  expect(
+    view.container.querySelector('[contenteditable="true"][aria-label="Edit source description"]'),
+  ).toBe(description);
   expect(description.textContent).toBe('An unsaved description edit');
   expect(document.activeElement).toBe(description);
   expect(window.getSelection()?.toString()).toBe('unsave');
@@ -251,18 +273,19 @@ test('keeps the merge request header interactive through walkthrough generation 
 
   await view.rerender(renderSurface('generating'));
   title.focus();
-  title.setSelectionRange(3, 9);
+  await act(async () => {
+    title.editor.commands.setTextSelection({ from: 3, to: 9 });
+  });
   await view.rerender(renderSurface('ready'));
-  expect(main.querySelector('textarea[aria-label="Edit title"]')).toBe(title);
-  expect(title.value).toBe('An unsaved title edit');
+  expect(view.container.querySelector('[contenteditable="true"][aria-label="Edit title"]')).toBe(
+    title,
+  );
+  expect(title.textContent).toBe('An unsaved title edit');
   expect(document.activeElement).toBe(title);
-  expect([title.selectionStart, title.selectionEnd]).toEqual([3, 9]);
+  expect(window.getSelection()?.toString()).toBe('unsave');
 });
 
-test.each([
-  { iconTransform: null, position: 'left' },
-  { iconTransform: 'scale(-1, 1)', position: 'right' },
-] as const)('review top bar places its sidebar control on the $position', async (testCase) => {
+test('review top bar keeps its sidebar control beside the logo', async () => {
   await using view = await renderReact(
     <ReviewTopBar
       leading={
@@ -276,7 +299,6 @@ test.each([
       onToggleSidebar={() => {}}
       repository="cloudflare/voidzero/codiff-web"
       sidebarCollapsed={false}
-      sidebarPosition={testCase.position}
       toggleTitle="Collapse sidebar"
     />,
   );
@@ -287,26 +309,18 @@ test.each([
   expect(leftRegion?.nextElementSibling?.nextElementSibling?.className).toBe(
     'review-top-bar-right',
   );
-  const toggle = view.container.querySelector(
-    `.review-top-bar-${testCase.position} > .sidebar-toggle-button`,
-  );
-  expect(toggle).not.toBeNull();
-  expect(toggle?.querySelector('svg')?.getAttribute('transform')).toBe(testCase.iconTransform);
+  expect(
+    leftRegion?.firstElementChild?.nextElementSibling?.classList.contains('sidebar-toggle-button'),
+  ).toBe(true);
 });
 
-test.each([
-  { columns: '292px 0px minmax(0px, 1fr)', position: 'left' },
-  { columns: 'minmax(0px, 1fr) 0px 292px', position: 'right' },
-] as const)('$position review surface layout', async (testCase) => {
+test('the shared review surface places the sidebar on the left', async () => {
   window.localStorage.clear();
-  await using view = await renderReact(
-    <ReviewSurface sidebarPosition={testCase.position} snapshot={sharedWalkthroughSnapshot} />,
-  );
+  await using view = await renderReact(<ReviewSurface snapshot={sharedWalkthroughSnapshot} />);
 
   const shell = view.container.querySelector<HTMLElement>('.app-shell');
-  expect(shell?.dataset.sidebarPosition).toBe(testCase.position);
   await waitFor(() => {
-    expect(shell?.style.gridTemplateColumns).toBe(testCase.columns);
+    expect(shell?.style.gridTemplateColumns).toBe('292px 0px minmax(0px, 1fr)');
   });
 });
 
@@ -364,6 +378,40 @@ test('review surface starts with the sidebar collapsed on mobile viewports', asy
     window.localStorage.clear();
     matchMedia.mockRestore();
   }
+});
+
+test('the shared review registers a draft only until the comment is sent', async () => {
+  const clear = vi.fn();
+  const register = vi.fn(() => clear);
+  const submit = vi.fn(async () => {});
+  await using view = await renderReact(
+    <PendingReviewDraftContext value={register}>
+      <ReviewSurface
+        commenting={{ ...commenting, canComment: true, onSubmitGeneralComment: submit }}
+        initialMode="comments"
+        snapshot={sharedWalkthroughSnapshot}
+      />
+    </PendingReviewDraftContext>,
+  );
+  const editor = () =>
+    view.container.querySelector<HTMLElement & { editor: Editor }>(
+      '[aria-label="Add comment"][contenteditable="true"]',
+    )?.editor;
+  await waitFor(() => expect(editor()).toBeTruthy());
+  expect(register).not.toHaveBeenCalled();
+  await act(async () => {
+    editor()!.commands.setContent('A draft');
+  });
+  await act(async () => {
+    editor()!.commands.setContent('Final comment');
+  });
+  expect(register).toHaveBeenCalledOnce();
+  expect(clear).not.toHaveBeenCalled();
+  await act(async () =>
+    view.container.querySelector<HTMLButtonElement>('[title="Submit comment"]')!.click(),
+  );
+  expect(submit).toHaveBeenCalledWith('Final comment');
+  expect(clear).toHaveBeenCalledOnce();
 });
 
 test('a resolved general discussion stays collapsed unless its hash targets the thread', async () => {
@@ -870,7 +918,8 @@ test('a read-only review surface loads a deferred section through its content lo
     loadButton?.click();
     loadButton?.click();
   });
-  expect(loadButton?.textContent).toBe('Loading...');
+  expect(loadButton?.textContent).toBe('Load');
+  expect(loadButton?.disabled).toBe(true);
   expect(contentLoader.loadSectionContent.mock.calls).toEqual([
     [
       {
@@ -1108,4 +1157,204 @@ test('hosts can offer a refresh for local changes and mark a comparison as loadi
   );
   expect(view.container.querySelector('.review-source-loading')).not.toBeNull();
   expect(view.container.querySelector('.code-view')).toBeNull();
+});
+
+test('the MR badge counts published human comments and replies once across the timeline and diff', async () => {
+  const author = { login: 'ada' };
+  const render = (replies: number) => (
+    <PullRequestReview
+      onGenerateWalkthrough={async () => {}}
+      onHome={vi.fn()}
+      onSubmitComment={commenting.onSubmitComment}
+      onSubmitGeneralComment={commenting.onSubmitGeneralComment}
+      onSubmitReview={async () => {}}
+      onUpdateComment={commenting.onUpdateComment}
+      onUpdateGeneralComment={commenting.onUpdateGeneralComment}
+      state={{
+        branch: 'feature',
+        files: sharedWalkthroughSnapshot.files,
+        generalComments: [
+          {
+            comments: [
+              { author: { isBot: true, login: 'ci' }, body: 'Deployed', id: 'bot' },
+              ...Array.from({ length: replies }, (_, id) => ({
+                author,
+                body: 'Reply',
+                id: String(id),
+              })),
+            ],
+            id: 'thread',
+          },
+        ],
+        generatedAt: 1,
+        launchPath: 'team/project',
+        reviewComments: replies
+          ? [
+              {
+                author,
+                body: 'Inline',
+                filePath: 'src/app.ts',
+                id: 'line',
+                lineNumber: 1,
+                side: 'additions',
+              },
+              { author, body: 'Outdated', filePath: 'removed.ts', id: 'old', isOutdated: true },
+            ]
+          : [],
+        root: 'team/project',
+        source: {
+          number: 42,
+          provider: 'gitlab',
+          title: 'A change',
+          type: 'pull-request',
+          url: 'https://gitlab.example.com/team/project/-/merge_requests/42',
+        },
+      }}
+      title="A change"
+      walkthrough={null}
+      walkthroughStatus="idle"
+    />
+  );
+  await using view = await renderReact(render(2));
+  const button = view.container.querySelector('[aria-label="Review & discuss"]')!;
+  const badge = button.querySelector('.ib-count')!;
+  expect(badge.textContent).toBe('4');
+  await view.rerender(render(100));
+  expect(badge.textContent).toBe('99+');
+  expect(button.getAttribute('aria-description')).toBe('102 comments');
+  await view.rerender(render(0));
+  expect(badge.textContent).toBe('');
+  expect(button.hasAttribute('aria-description')).toBe(false);
+});
+
+test('interactive review keeps its draft across panels, guards revision changes and isolates requests', async () => {
+  const onHome = vi.fn();
+  const onSubmitReview = vi.fn(async () => {});
+  const render = (number: number, headSha: string) => (
+    <PullRequestReview
+      onGenerateWalkthrough={async () => {}}
+      onHome={onHome}
+      onSubmitComment={commenting.onSubmitComment}
+      onSubmitGeneralComment={commenting.onSubmitGeneralComment}
+      onSubmitReview={onSubmitReview}
+      onUpdateComment={commenting.onUpdateComment}
+      onUpdateGeneralComment={commenting.onUpdateGeneralComment}
+      state={{
+        branch: 'feature',
+        files: sharedWalkthroughSnapshot.files,
+        generatedAt: 1,
+        launchPath: 'team/project',
+        root: 'team/project',
+        source: {
+          headSha,
+          mergeState: {
+            autoMergeEnabled: false,
+            canCancelAutoMerge: false,
+            canMerge: false,
+            canSetAutoMerge: false,
+            checks: [],
+            forceRemoveSourceBranch: false,
+            options: { removeSourceBranch: false, squash: false },
+            sha: headSha,
+            status: 'blocked',
+            statusLabel: 'Waiting for approval',
+          },
+          number,
+          provider: 'gitlab',
+          title: 'A change',
+          type: 'pull-request',
+          url: 'https://gitlab.example.com/team/project/-/merge_requests/' + number,
+        },
+      }}
+      title="A change"
+      walkthrough={null}
+      walkthroughStatus="idle"
+    />
+  );
+  await using view = await renderReact(render(1, 'a'));
+  const { container } = view;
+  const click = async (label: string) =>
+    act(async () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]')!.click(),
+    );
+  const editor = () =>
+    container.querySelector<HTMLElement & { editor: Editor }>('[aria-label="Review draft"]')
+      ?.editor;
+  const diff = container.querySelector('main');
+  await click('Review & discuss');
+  await waitFor(() => expect(editor()).toBeTruthy());
+  expect(container.querySelector('.ib-review header strong')?.textContent).toBe('Review & discuss');
+  const heading = (panel: string) =>
+    [...container.querySelectorAll(panel + ' .ib-pad > :is(.ib-title, .ib-request-revision)')].map(
+      (node) => node.textContent,
+    );
+  expect(heading('.ib-review')).toEqual(['!1: A change', 'a']);
+  await act(async () => {
+    editor()!.commands.setContent('Draft for 1');
+  });
+  await click('Merge');
+  expect(heading('.ib-merge')).toEqual(['!1: A change', 'a']);
+  expect(container.querySelector('.ib-merge')?.textContent).toContain('Waiting for approval');
+  await click('Review & discuss');
+  await waitFor(() => expect(editor()?.getText()).toBe('Draft for 1'));
+  expect(container.querySelector('main')).toBe(diff);
+  await view.rerender(render(1, 'b'));
+  expect(container.textContent).toContain('earlier revision');
+  expect(container.querySelector<HTMLButtonElement>('.ib-approve')?.disabled).toBe(true);
+  await view.rerender(render(2, 'b'));
+  expect(container.querySelector('.ib-side')).toBeNull();
+  await click('Review & discuss');
+  await waitFor(() => expect(editor()?.getText()).toBe(''));
+  expect(onSubmitReview).not.toHaveBeenCalled();
+  await click('Inbox');
+  expect(onHome).toHaveBeenCalledOnce();
+});
+
+const press = async (key: string, init: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ...init });
+  await act(async () => {
+    (document.activeElement ?? window).dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+};
+
+test('web review shares the command bar, diff search and file shortcuts without handling typing', async () => {
+  await using view = await renderReact(
+    <ReviewSurface initialMode="tree" snapshot={sharedWalkthroughSnapshot} />,
+  );
+  const { container } = view;
+  const mod = navigator.platform.toLowerCase().includes('mac')
+    ? { metaKey: true }
+    : { ctrlKey: true };
+  const filter = container.querySelector<HTMLInputElement>('.sidebar-search')!;
+  expect(await press('p', mod)).toBe(true);
+  await waitFor(() => expect(document.activeElement).toBe(filter));
+  expect(await press('v')).toBe(false);
+  expect(await press('j')).toBe(false);
+  expect(await press('Escape')).toBe(true);
+  expect(await press('v')).toBe(true);
+  await waitFor(() =>
+    expect(container.querySelector('.codiff-viewed-button')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    ),
+  );
+  expect(await press('j')).toBe(true);
+  expect(await press('k')).toBe(true);
+  expect(await press('f', mod)).toBe(true);
+  const search = container.querySelector<HTMLInputElement>('.diff-search-input')!;
+  await waitFor(() => expect(document.activeElement).toBe(search));
+  await press('Escape');
+  expect(container.querySelector('.diff-search-input')).toBeNull();
+  expect(await press('k', mod)).toBe(true);
+  expect(container.querySelector('.command-bar')?.textContent).toContain('Find in diffs');
+  await press('Escape');
+  expect(await press('?', { shiftKey: true })).toBe(true);
+  expect(container.querySelector('.shortcuts-help')?.textContent).toContain('Next unviewed file');
+  expect(container.querySelector('.shortcuts-help')?.textContent).not.toContain(
+    'Open file in editor',
+  );
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: '?' }));
+  });
+  expect(container.querySelector('.shortcuts-help')).toBeNull();
 });

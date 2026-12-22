@@ -159,6 +159,7 @@ export const codeViewUnsafeCSS = `
   :host(.codiff-walkthrough-header-item) pre,
   :host(.codiff-walkthrough-header-item) code,
   :host(.codiff-walkthrough-header-item) [data-code],
+  :host(.codiff-walkthrough-header-item) [data-content],
   :host(.codiff-walkthrough-header-item) [data-line-annotation] {
     background: var(--app-bg);
     border-radius: 0;
@@ -320,15 +321,16 @@ export const codeViewUnsafeCSS = `
     display: none;
   }
 
-  [data-column-number][data-selected-line] {
+  /* Split diffs mark both columns as selected. Only the active gutter owns the comment button. */
+  [data-gutter]:has([data-gutter-utility-slot]) [data-column-number][data-selected-line] {
     border-right-color: var(--codiff-selection-accent);
   }
 
-  :host([data-codiff-line-selecting]) [data-column-number][data-selected-line="single"] {
+  :host([data-codiff-line-selecting]) [data-gutter]:has([data-gutter-utility-slot]) [data-column-number][data-selected-line="single"] {
     border-right-color: var(--diffs-bg);
   }
 
-  :host([data-codiff-line-selecting]) [data-column-number][data-selected-line="first"] {
+  :host([data-codiff-line-selecting]) [data-gutter]:has([data-gutter-utility-slot]) [data-column-number][data-selected-line="first"] {
     background-clip: border-box;
     background-image: linear-gradient(
       to bottom,
@@ -342,7 +344,7 @@ export const codeViewUnsafeCSS = `
     border-right-color: transparent;
   }
 
-  :host([data-codiff-line-selecting]) [data-column-number][data-selected-line="last"] {
+  :host([data-codiff-line-selecting]) [data-gutter]:has([data-gutter-utility-slot]) [data-column-number][data-selected-line="last"] {
     background-clip: border-box;
     background-image: linear-gradient(
       to bottom,
@@ -356,7 +358,7 @@ export const codeViewUnsafeCSS = `
     border-right-color: transparent;
   }
 
-  :host([data-codiff-line-selecting]) [data-column-number][data-selected-line="first"]::after {
+  :host([data-codiff-line-selecting]) [data-gutter]:has([data-gutter-utility-slot]) [data-column-number][data-selected-line="first"]::after {
     background-color: var(--codiff-selection-accent);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 3.25a.75.75 0 0 1 .75.75v3.25H12a.75.75 0 0 1 0 1.5H8.75V12a.75.75 0 0 1-1.5 0V8.75H4a.75.75 0 0 1 0-1.5h3.25V4a.75.75 0 0 1 .75-.75Z' fill='%23ffffff'/%3E%3C/svg%3E");
     background-position: center;
@@ -372,16 +374,6 @@ export const codeViewUnsafeCSS = `
     top: 2px;
     width: var(--codiff-utility-size);
     z-index: 4;
-  }
-
-  :host([data-codiff-line-selecting="down"]) [data-line][data-selected-line="last"],
-  :host([data-codiff-line-selecting="down"]) [data-line][data-selected-line="single"],
-  :host([data-codiff-line-selecting="up"]) [data-line][data-selected-line="first"],
-  :host([data-codiff-line-selecting="up"]) [data-line][data-selected-line="single"] {
-    --mix-selection-dark: 66%;
-    --mix-selection-light: 74%;
-    border-radius: 2px;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--codiff-selection-accent) 88%, transparent);
   }
 
   [data-line][data-codiff-comment-line] {

@@ -2629,3 +2629,78 @@ fn a_pr_only_generated_rule_uses_the_fetched_head_and_leaves_the_checkout_alone(
     );
     repo.git(&["diff", "--cached", "--quiet"]);
 }
+
+#[test]
+fn default_view_only_applies_to_bare_codiff_in_either_interface() {
+    let home = TempDir::new().unwrap();
+    let launch = |args: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_codiff"))
+            .env("CODIFF_CONFIG_DIR", home.path())
+            .env("CODIFF_APP_PATH", "/bin/echo")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+    };
+    assert_eq!(launch(&[]), "");
+    assert_eq!(launch(&["-i"]), "-i");
+    std::fs::write(
+        home.path().join("codiff.jsonc"),
+        r#"{"settings":{"interface":"app", "defaultView":"inbox",}}"#,
+    )
+    .unwrap();
+    assert_eq!(launch(&[]), "--inbox");
+    assert_eq!(launch(&["--app"]), "");
+    assert_eq!(launch(&["."]), ".");
+    assert_eq!(launch(&["pr", "1312"]), "pr 1312");
+    assert_eq!(launch(&["-w"]), "-w");
+    assert_eq!(launch(&["-i"]), "-i");
+
+    let repo = review();
+    let config = r#"{"settings":{"interface":"tui","defaultView":"inbox"}}"#;
+    let mut inbox = Session::start(&repo, &[], Some(config));
+    inbox.wait_for("Subscribe to owner/repo");
+    inbox.send(b"q");
+    assert!(inbox.wait_exit().success());
+    let mut local = Session::start(&repo, &["."], Some(config));
+    local.wait_for("fn top() {}");
+    local.send(b"q");
+    assert!(local.wait_exit().success());
+}
+
+#[test]
+fn inbox_starts_from_the_interface_preference_and_persists_subscriptions() {
+    let repo = review();
+    let mut session = Session::start(&repo, &["-i"], Some(r#"{"settings":{"interface":"tui"}}"#));
+    session.wait_for("Subscribe to owner/repo");
+    session.send(b"+org/project\r");
+    session.wait_for("Subscribed.");
+    session.send(b"b");
+    session.wait_for("org/project");
+    session.send(b"\x03");
+    assert!(session.wait_exit().success());
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_codiff"))
+        .env("CODIFF_CONFIG_DIR", &session.codiff_home)
+        .env("CODIFF_APP_PATH", "/usr/bin/false")
+        .env("PATH", "")
+        .args(["inbox", "list", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let state: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(state["subscriptions"], serde_json::json!([{"repo":"org/project"}]));
+}
+
+#[test]
+fn inbox_returns_to_the_same_local_review() {
+    let repo = review();
+    let mut session = Session::start(&repo, &[], None);
+    session.wait_for("fn top() {}");
+    session.send(b"I");
+    session.wait_for("Subscribe to owner/repo");
+    session.send(b"q");
+    session.wait_for("fn top() {}");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}

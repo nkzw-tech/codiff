@@ -162,9 +162,6 @@ const normalizeTheme = (theme) =>
 const normalizeDiffStyle = (diffStyle) =>
   diffStyle === 'split' || diffStyle === 'unified' ? diffStyle : 'split';
 
-/** @param {unknown} position @returns {'left' | 'right'} */
-const normalizeSidebarPosition = (position) => (position === 'right' ? 'right' : 'left');
-
 /** @param {unknown} backend @returns {'codex' | 'claude' | 'opencode' | 'pi' | 'agy'} */
 const normalizeAgentBackend = (backend) =>
   backend === 'codex' ||
@@ -263,6 +260,10 @@ const mergeConfig = (raw) => {
         typeof rawKeymap.fileFilter === 'string'
           ? rawKeymap.fileFilter
           : defaults.keymap.fileFilter,
+      toggleViewed:
+        typeof rawKeymap.toggleViewed === 'string'
+          ? rawKeymap.toggleViewed
+          : defaults.keymap.toggleViewed,
       nextHunk: normalizeKeyComboBinding(rawKeymap.nextHunk, defaults.keymap.nextHunk),
       nextSearchMatch:
         typeof rawKeymap.nextSearchMatch === 'string'
@@ -283,6 +284,14 @@ const mergeConfig = (raw) => {
         typeof rawKeymap.submitComment === 'string'
           ? rawKeymap.submitComment
           : defaults.keymap.submitComment,
+      switchToInbox:
+        typeof rawKeymap.switchToInbox === 'string'
+          ? rawKeymap.switchToInbox
+          : defaults.keymap.switchToInbox,
+      switchToReview:
+        typeof rawKeymap.switchToReview === 'string'
+          ? rawKeymap.switchToReview
+          : defaults.keymap.switchToReview,
       toggleSidebar:
         typeof rawKeymap.toggleSidebar === 'string'
           ? rawKeymap.toggleSidebar
@@ -317,6 +326,7 @@ const mergeConfig = (raw) => {
         typeof rawSettings.copyCommentsOnClose === 'boolean'
           ? rawSettings.copyCommentsOnClose
           : defaults.settings.copyCommentsOnClose,
+      defaultView: rawSettings.defaultView === 'inbox' ? 'inbox' : defaults.settings.defaultView,
       diffStyle: normalizeDiffStyle(rawSettings.diffStyle),
       ...(rawSettings.interface === 'tui' || rawSettings.interface === 'terminal'
         ? { interface: 'tui' }
@@ -351,11 +361,14 @@ const mergeConfig = (raw) => {
         typeof rawSettings.reviewCommentsPrefix === 'string'
           ? rawSettings.reviewCommentsPrefix
           : defaults.settings.reviewCommentsPrefix,
-      sidebarPosition: normalizeSidebarPosition(rawSettings.sidebarPosition),
       showOutdated:
         typeof rawSettings.showOutdated === 'boolean'
           ? rawSettings.showOutdated
           : defaults.settings.showOutdated,
+      productionFirst:
+        typeof rawSettings.productionFirst === 'boolean'
+          ? rawSettings.productionFirst
+          : defaults.settings.productionFirst,
       showWhitespace:
         typeof rawSettings.showWhitespace === 'boolean'
           ? rawSettings.showWhitespace
@@ -437,8 +450,9 @@ const readTerminalSettings = () => {
 /**
  * Write a config object to the config file as JSONC with a $schema reference.
  * @param {CodiffConfig} config
+ * @param {{saveInterface?: boolean}} [options]
  */
-const writeConfig = (config) => {
+const writeConfig = (config, { saveInterface = false } = {}) => {
   const configDir = getConfigDir();
   if (!existsSync(configDir)) {
     mkdirSync(configDir, { recursive: true });
@@ -449,11 +463,14 @@ const writeConfig = (config) => {
     $schema: SCHEMA_URL,
     keymap: config.keymap,
     // The launcher can save its choice while this window has older settings.
-    settings: { ...config.settings, interface: interfaceByPath.get(getConfigPath()) },
+    settings: saveInterface
+      ? config.settings
+      : { ...config.settings, interface: interfaceByPath.get(getConfigPath()) },
     ...(terminal === undefined ? {} : { terminal }),
   };
 
   writeFileSync(getConfigPath(), JSON.stringify(output, null, 2) + '\n');
+  rememberTerminalSettings(getConfigPath(), output);
 };
 
 // Other startup work can save preferences before the login-shell lookup completes.

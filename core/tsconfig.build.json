@@ -17,8 +17,6 @@
     "react.ts",
     "types.ts",
     "SharedWalkthroughApp.tsx",
-    "app/**/*.ts",
-    "app/**/*.tsx",
     "config/**/*.ts",
     "lib/**/*.js",
     "lib/**/*.ts"

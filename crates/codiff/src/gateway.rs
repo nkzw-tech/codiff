@@ -109,10 +109,16 @@ fn request(args: &[OsString]) -> Request {
     request
 }
 
-fn preference(path: &Path) -> Result<Option<Interface>> {
+#[derive(Debug, Default, Clone, Copy)]
+struct Preferences {
+    interface: Option<Interface>,
+    inbox: bool,
+}
+
+fn preferences(path: &Path) -> Result<Preferences> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Preferences::default()),
         Err(e) => return Err(e.into()),
     };
     let file: serde_json::Value = serde_json::from_slice(&crate::config::json(&text)?)?;
@@ -120,18 +126,20 @@ fn preference(path: &Path) -> Result<Option<Interface>> {
         file.is_object() && file.get("settings").is_none_or(|s| s.is_object()),
         "Invalid settings"
     );
-    match file.pointer("/settings/interface") {
-        None => Ok(None),
-        Some(value) if value == "tui" || value == "terminal" => Ok(Some(Interface::Terminal)),
-        Some(value) if value == "app" => Ok(Some(Interface::App)),
+    let interface = match file.pointer("/settings/interface") {
+        None => None,
+        Some(value) if value == "tui" || value == "terminal" => Some(Interface::Terminal),
+        Some(value) if value == "app" => Some(Interface::App),
         _ => bail!("Unknown settings.interface"),
-    }
+    };
+    let inbox = file.pointer("/settings/defaultView").is_some_and(|view| view == "inbox");
+    Ok(Preferences { interface, inbox })
 }
 
 fn remember(path: &Path, choice: Interface) -> Result<()> {
     use jsonc_parser::cst::CstRootNode;
     // Another client may have set the preference while the question was on screen.
-    if preference(path)?.is_some() {
+    if preferences(path)?.interface.is_some() {
         return Ok(());
     }
     // Replace the underlying file atomically while preserving dotfile symlinks.
@@ -250,12 +258,16 @@ fn desktop() -> Option<Command> {
 
 pub fn run(args: Vec<OsString>) -> Result<ExitCode> {
     use clap::Parser;
-    let request = request(&args);
+    let mut request = request(&args);
     let app = desktop();
     let path = crate::config::location();
     // Only a successfully read, genuinely absent preference may trigger a write.
-    let preference = path.as_deref().and_then(|path| preference(path).ok());
-    let choice = choose(&request, preference.flatten(), app.is_some())?;
+    let saved = path.as_deref().and_then(|path| preferences(path).ok());
+    // Only bare `codiff` uses the default. Check before stripping interface flags.
+    if args.len() == 1 && saved.is_some_and(|prefs| prefs.inbox) {
+        request.args.push("--inbox".into());
+    }
+    let choice = choose(&request, saved.and_then(|prefs| prefs.interface), app.is_some())?;
     if choice == Interface::App {
         let mut command = app.context("Missing desktop app")?;
         if request.args.first().is_some_and(|arg| arg == "setup")
@@ -279,7 +291,7 @@ pub fn run(args: Vec<OsString>) -> Result<ExitCode> {
         && !cli.remove_rex
         && !request.prints
         && app.is_some()
-        && preference == Some(None)
+        && saved.is_some_and(|prefs| prefs.interface.is_none())
         && let Some(path) = path
         && std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
@@ -356,28 +368,28 @@ mod tests {
         std::os::unix::fs::symlink(&target, &link).unwrap();
         remember(&link, Interface::Terminal).unwrap();
         assert!(link.is_symlink());
-        assert_eq!(preference(&target).unwrap(), Some(Interface::Terminal));
+        assert_eq!(preferences(&target).unwrap().interface, Some(Interface::Terminal));
     }
 
     #[test]
     fn only_saves_missing_preferences_and_preserves_jsonc_and_agent_detection() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("codiff.jsonc");
-        assert_eq!(preference(&path).unwrap(), None);
+        assert_eq!(preferences(&path).unwrap().interface, None);
         remember(&path, Terminal).unwrap();
         assert!(directory.path().join(AGENT_DETECTION_MARKER).is_file());
-        assert_eq!(preference(&path).unwrap(), Some(Terminal));
+        assert_eq!(preferences(&path).unwrap().interface, Some(Terminal));
         remember(&path, App).unwrap();
-        assert_eq!(preference(&path).unwrap(), Some(Terminal));
+        assert_eq!(preferences(&path).unwrap().interface, Some(Terminal));
         std::fs::write(&path, "{\n// keep this\n\"settings\":{\"theme\":\"dark\",},\n}").unwrap();
         remember(&path, App).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("// keep this"));
-        assert_eq!(preference(&path).unwrap(), Some(App));
+        assert_eq!(preferences(&path).unwrap().interface, Some(App));
         for text in
             ["{", r#"{"settings":{"interface":null}}"#, r#"{"settings":{"interface":"web"}}"#]
         {
             std::fs::write(&path, text).unwrap();
-            assert!(preference(&path).is_err());
+            assert!(preferences(&path).is_err());
             assert!(remember(&path, Terminal).is_err());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         }

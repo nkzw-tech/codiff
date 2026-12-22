@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 
-import { act, Suspense } from 'react';
+import { PendingReviewDraftContext } from '@nkzw/codiff-core/react';
+import { act, Suspense, use } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 const fate = vi.hoisted(() => ({
   client: {
+    clearFailedReads: vi.fn(),
     mutations: {
       shareComment: {
         createThread: vi.fn(),
@@ -23,19 +25,23 @@ const fate = vi.hoisted(() => ({
   useView: vi.fn(),
 }));
 const router = vi.hoisted(() => ({ visit: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('@void/react', () => ({ useRouter: () => router }));
+const guard = vi.hoisted(() => ({ asking: false, leave: vi.fn(), stay: vi.fn() }));
+const useConfirmLeave = vi.hoisted(() => vi.fn(() => ({ ...guard })));
+vi.mock('@void/react', () => ({ useConfirmLeave, useRouter: () => router }));
 const auth = vi.hoisted(() => ({
   signIn: { social: vi.fn() },
   useSession: vi.fn(),
 }));
 const rendered = vi.hoisted(() => ({
   props: null as null | Record<string, unknown>,
+  register: null as null | (() => () => void),
 }));
 
 vi.mock('@nkzw/codiff-service/react', () => ({
   resolveSubmittedShareReply: vi.fn(),
   resolveSubmittedShareThread: vi.fn(),
   SharedWalkthroughApp: (props: Record<string, unknown>) => {
+    rendered.register = use(PendingReviewDraftContext);
     rendered.props = props;
     return <div>Walkthrough</div>;
   },
@@ -73,8 +79,10 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   window.localStorage.clear();
+  guard.asking = false;
   rendered.props = null;
   router.visit.mockClear();
+  rendered.register = null;
   fate.useFateClient.mockReset().mockReturnValue(fate.client);
   fate.useRequest.mockReset().mockReturnValue({
     walkthroughBySlug: { __typename: 'Walkthrough', id: 'walkthrough-id' },
@@ -193,6 +201,8 @@ test('passes device-local review preferences and settings to the public viewer',
       codeFontFamily: 'JetBrains Mono',
       codeFontSize: 15,
       diffStyle: 'unified',
+      productionFirst: false,
+      renderMarkdownAs: 'source',
       showWhitespace: true,
       theme: 'dark',
       wordWrap: true,
@@ -214,6 +224,8 @@ test('passes device-local review preferences and settings to the public viewer',
     codeFontFamily: 'JetBrains Mono',
     codeFontSize: 15,
     diffStyle: 'unified',
+    productionFirst: false,
+    renderMarkdownAs: 'source',
     showWhitespace: true,
     theme: 'dark',
     wordWrap: true,
@@ -263,6 +275,8 @@ test('preserves snapshot defaults for missing device-local preferences', async (
     codeFontFamily: 'JetBrains Mono',
     codeFontSize: 18,
     diffStyle: 'split',
+    productionFirst: true,
+    renderMarkdownAs: 'preview',
     showWhitespace: true,
     theme: 'light',
     wordWrap: true,
@@ -294,7 +308,43 @@ test('returns home after removing the shared walkthrough', async () => {
   expect(fate.client.mutations.walkthrough.delete).toHaveBeenCalledWith(
     expect.objectContaining({ input: { id: 'owned-id' } }),
   );
-  expect(router.visit).toHaveBeenCalledWith('/', { replace: true });
+  expect(router.visit).toHaveBeenCalledWith('/', { confirmLeave: false, replace: true });
+});
+
+test('protects the walkthrough until the last unsent comment is cleared', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  await act(async () => root.render(<WalkthroughPage slug="drafts" />));
+  expect(useConfirmLeave).toHaveBeenLastCalledWith(false);
+  let clearFirst!: () => void;
+  let clearSecond!: () => void;
+  await act(async () => {
+    clearFirst = rendered.register!();
+    clearSecond = rendered.register!();
+  });
+  guard.asking = true;
+  await act(async () => clearFirst());
+  expect(useConfirmLeave).toHaveBeenLastCalledWith(true);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(guard.stay).toHaveBeenCalledOnce();
+  expect(guard.leave).not.toHaveBeenCalled();
+  guard.asking = false;
+  await act(async () => clearSecond());
+  expect(useConfirmLeave).toHaveBeenLastCalledWith(false);
+});
+
+test('retries a failed walkthrough read without reloading the page', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  fate.useRequest.mockImplementation(() => {
+    if (!fate.client.clearFailedReads.mock.calls.length) {
+      throw new Error('Network unavailable');
+    }
+    return { walkthroughBySlug: { id: 'example' } };
+  });
+  await act(async () => root.render(<WalkthroughPage slug="retry" />));
+  expect(container.textContent).toContain('Network unavailable');
+  await act(async () => container.querySelector('button')!.click());
+  expect(fate.client.clearFailedReads).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain('Walkthrough');
 });
 
 test('leaving while deletion is pending does not redirect the next page', async () => {

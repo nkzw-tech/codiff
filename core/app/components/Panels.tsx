@@ -3,7 +3,6 @@ import { CaretUpIcon as CaretUp } from '@phosphor-icons/react/CaretUp';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { CheckIcon as Check } from '@phosphor-icons/react/Check';
 import { CheckCircleIcon as CheckCircle } from '@phosphor-icons/react/CheckCircle';
-import { CircleNotchIcon as CircleNotch } from '@phosphor-icons/react/CircleNotch';
 import { PowerIcon as Power } from '@phosphor-icons/react/Power';
 import { SealQuestionIcon as SealQuestion } from '@phosphor-icons/react/SealQuestion';
 import { WarningOctagonIcon as WarningOctagon } from '@phosphor-icons/react/WarningOctagon';
@@ -28,12 +27,12 @@ import {
 import type {
   ChangedFile,
   CodiffUpdateStatus,
-  PullRequestMergeOptions,
   PullRequestMergeState,
   PullRequestReviewEvent,
   ReviewSummaryDraft,
   PullRequestReviewStatus,
 } from '../../types.ts';
+import { useReviewSummaryDraft } from '../hooks/useReviewSummaryDraft.ts';
 import { Button, buttonVariants } from './Button.tsx';
 import { MarkdownEditor } from './LazyMarkdownEditor.tsx';
 import type { MarkdownEditorHandle } from './MarkdownEditor.tsx';
@@ -67,25 +66,50 @@ export function RepositoryChangeBanner({
   if (!visible && dismissed) {
     setDismissed(false);
   }
-  const isVisible = visible && !dismissed;
-
   return (
-    <div aria-live="polite" className={`repository-change-banner${isVisible ? ' visible' : ''}`}>
-      <span className="repository-change-banner-content">
-        <span>Local changes detected,</span>
-        <button className="repository-change-reload" onClick={onRefresh} type="button">
-          refresh to see them.
-        </button>
-      </span>
-      <button
-        aria-label="Dismiss update banner"
-        className="repository-change-dismiss"
-        onClick={() => setDismissed(true)}
-        title="Dismiss"
-        type="button"
-      >
-        <X aria-hidden className="diff-search-icon" size={15} weight="bold" />
+    <ChangeBanner onDismiss={() => setDismissed(true)} tone="green" visible={visible && !dismissed}>
+      <span>Local changes detected,</span>
+      <button className="repository-change-reload" onClick={onRefresh} type="button">
+        refresh to see them.
       </button>
+    </ChangeBanner>
+  );
+}
+
+export function ChangeBanner({
+  children,
+  className = '',
+  onDismiss,
+  role = 'status',
+  tone = 'neutral',
+  visible = true,
+}: {
+  children: ReactNode;
+  className?: string;
+  onDismiss?: () => void;
+  role?: 'status' | 'alert';
+  tone?: 'neutral' | 'green';
+  visible?: boolean;
+}) {
+  return (
+    <div
+      className={`repository-change-banner${visible ? ' visible' : ''} ${className}`.trim()}
+      data-tone={tone}
+      inert={!visible}
+      role={role}
+    >
+      <div className="repository-change-banner-content">{children}</div>
+      {onDismiss && (
+        <button
+          aria-label={role === 'alert' ? 'Dismiss error' : 'Dismiss update banner'}
+          className="repository-change-dismiss"
+          onClick={onDismiss}
+          title="Dismiss"
+          type="button"
+        >
+          <X aria-hidden className="diff-search-icon" size={15} weight="bold" />
+        </button>
+      )}
     </div>
   );
 }
@@ -102,6 +126,10 @@ export function UpdatePill({
   status: CodiffUpdateStatus;
 }) {
   const { currentVersion, message, phase, strategy, version } = status;
+
+  const [retry, setRetry] = useState(false);
+  const updating = phase === 'updating';
+  const failed = phase === 'error' || (updating && retry);
 
   if (phase === 'idle') {
     return null;
@@ -130,31 +158,31 @@ export function UpdatePill({
   return (
     <div aria-live="polite" className="update-pill-anchor">
       <Button
-        className={`update-pill ${phase === 'installerReady' ? 'installer-ready' : phase}`}
+        aria-busy={updating || undefined}
+        className={`update-pill ${phase === 'installerReady' ? 'installer-ready' : failed ? 'error' : 'available'}`}
         disabled={!actionable}
-        onClick={onApply}
+        onClick={() => {
+          setRetry(phase === 'error');
+          onApply();
+        }}
         title={title}
         type="button"
+        variant={failed ? 'destructive' : 'default'}
       >
-        {phase === 'updating' ? (
-          <CircleNotch aria-hidden className="update-pill-spinner" size={14} weight="bold" />
-        ) : phase === 'error' ? (
-          <WarningOctagon aria-hidden size={14} weight="bold" />
-        ) : null}
+        {failed ? <WarningOctagon aria-hidden size={14} weight="bold" /> : null}
         <span>
-          {phase === 'available'
-            ? 'Update'
-            : phase === 'updating'
-              ? 'Updating…'
-              : phase === 'installerReady'
-                ? 'Quit to finish update'
-                : 'Update failed. Try again'}
+          {phase === 'installerReady'
+            ? 'Quit to finish update'
+            : failed
+              ? 'Update failed. Try again'
+              : 'Update'}
         </span>
       </Button>
-      {actionable && onDismiss ? (
+      {(actionable || updating) && onDismiss ? (
         <button
           aria-label="Dismiss update"
           className="update-pill-dismiss"
+          disabled={updating}
           onClick={onDismiss}
           title="Dismiss"
           type="button"
@@ -226,11 +254,11 @@ export function FirstRunPanel({
       </p>
       <div className="empty-panel-actions">
         <button disabled={installing} onClick={onInstallTerminalHelper} type="button">
-          {installing ? 'Installing...' : 'Install Terminal Helper'}
+          Install Terminal Helper
         </button>
         {!agentSkillInstalled ? (
           <button disabled={agentSkillInstalling} onClick={onInstallAgentSkill} type="button">
-            {agentSkillInstalling ? 'Installing...' : `Install ${agentSkillLabel}`}
+            Install {agentSkillLabel}
           </button>
         ) : null}
       </div>
@@ -530,35 +558,23 @@ function PullRequestReviewAction({
   reviewedHead?: string;
   title: string;
 }) {
-  const [body, setBody] = useState('');
   const [open, setOpen] = useState(false);
-  const saved = useRef<ReviewSummaryDraft | null>(null);
   const id = 'summary:' + event;
-  const changeBody = (value: string) => {
-    if (value === body) {
-      return;
-    }
-    if (draftScope && window.codiff?.changeReviewDraft) {
-      const next = value.trim() ? { body: value, id, reviewedBase, reviewedHead } : null;
-      try {
-        window.codiff.changeReviewDraft(draftScope, id, saved.current?.body ?? null, next);
-      } catch (error) {
-        window.alert(String(error));
-        return;
-      }
-      saved.current = next;
-    }
-    setBody(value);
-  };
+  const {
+    change: changeBody,
+    latest: latestSummary,
+    reset,
+    summary,
+  } = useReviewSummaryDraft(draftScope, id, reviewedHead, reviewedBase);
+  const { body = '', error: saveError } = summary;
   const toggle = () => {
-    if (!open && draftScope && window.codiff?.readReviewSummary) {
+    if (!open && draftScope) {
       try {
-        saved.current = window.codiff.readReviewSummary(draftScope, id);
+        reset(window.codiff?.readReviewSummary?.(draftScope, id));
       } catch (error) {
         window.alert(String(error));
         return;
       }
-      setBody(saved.current?.body ?? '');
     }
     setOpen(!open);
   };
@@ -623,27 +639,24 @@ function PullRequestReviewAction({
   }
 
   const submitWithComment = useCallback(() => {
-    if (disabled || !trimmedBody) {
+    const { body, error, saved } = latestSummary.current;
+    const text = body?.trim();
+    if (disabled || error || !text) {
       return;
     }
-    if (saved.current && isDraftFromEarlierRevision(saved.current, reviewedHead, reviewedBase)) {
+    if (saved && isDraftFromEarlierRevision(saved, reviewedHead, reviewedBase)) {
       window.alert(
         'This summary was written on an earlier PR revision. Review and edit it before submitting.',
       );
       return;
     }
-    void Promise.resolve(
-      saved.current
-        ? onSubmitReview(event, trimmedBody, saved.current)
-        : onSubmitReview(event, trimmedBody),
-    )
+    void Promise.resolve(saved ? onSubmitReview(event, text, saved) : onSubmitReview(event, text))
       .then(() => {
-        saved.current = null;
-        setBody('');
+        reset();
         setOpen(false);
       })
       .catch(() => {});
-  }, [disabled, event, onSubmitReview, reviewedHead, reviewedBase, trimmedBody]);
+  }, [latestSummary, disabled, event, onSubmitReview, reset, reviewedHead, reviewedBase]);
 
   const submitWithoutComment = useCallback(() => {
     if (primaryDisabled) {
@@ -724,6 +737,7 @@ function PullRequestReviewAction({
             className="review-comment-markdown-editor review-submit-popover-editor"
             contentClassName="review-comment-input general-comment-input"
             density="compact"
+            emojiShortcodes
             onChange={changeBody}
             onKeyDown={handleEditorKeyDown}
             placeholder={placeholder}
@@ -733,12 +747,18 @@ function PullRequestReviewAction({
             value={body}
             variant="embedded"
           />
+          {saveError && (
+            <div className="review-comment-error" role="alert">
+              {saveError}
+            </div>
+          )}
           <div className="review-submit-popover-footer">
             <Button
               className={`review-submit-popover-submit ${variant}`}
-              disabled={disabled || !trimmedBody}
+              disabled={disabled || !!saveError || !trimmedBody}
               onClick={submitWithComment}
               type="button"
+              variant={isApprove ? 'positive' : isComment ? 'default' : 'destructive'}
             >
               {icon}
               <span>{label}</span>
@@ -866,7 +886,6 @@ export function PullRequestReviewButtons({
           aria-label="Mark merge request as ready"
           className="review-submit-button ready"
           disabled={disabled}
-          pendingPlaceholder="Marking ready…"
           title={markReadyStatus.reason ?? 'Mark merge request as ready'}
           type="button"
         >
@@ -880,7 +899,6 @@ export function PullRequestReviewButtons({
           aria-label="Close merge request"
           className="review-submit-button close"
           disabled={disabled}
-          pendingPlaceholder="Closing…"
           title={closeStatus.reason ?? 'Close merge request'}
           type="button"
         >
@@ -892,10 +910,15 @@ export function PullRequestReviewButtons({
   );
 }
 
-export const isTerminalPullRequestMergeState = (mergeState: PullRequestMergeState) =>
-  mergeState.status === 'closed' || mergeState.status === 'merged';
+export const isTerminalPullRequestMergeState = (
+  mergeState: Pick<PullRequestMergeState, 'status'>,
+) => mergeState.status === 'closed' || mergeState.status === 'merged';
 
-export function PullRequestMergeStatusBadge({ mergeState }: { mergeState: PullRequestMergeState }) {
+export function PullRequestMergeStatusBadge({
+  mergeState,
+}: {
+  mergeState: Pick<PullRequestMergeState, 'status' | 'statusLabel' | 'reason'>;
+}) {
   if (!isTerminalPullRequestMergeState(mergeState)) {
     return null;
   }
@@ -913,208 +936,5 @@ export function PullRequestMergeStatusBadge({ mergeState }: { mergeState: PullRe
       )}
       <span>{mergeState.statusLabel}</span>
     </span>
-  );
-}
-
-const mergeCheckTitle = (check: PullRequestMergeState['checks'][number]) =>
-  [check.label, check.detail].filter(Boolean).join(': ');
-
-const MergeRequirementIcon = ({
-  status,
-}: {
-  status: PullRequestMergeState['checks'][number]['status'];
-}) =>
-  status === 'success' ? (
-    <CheckCircle
-      aria-hidden
-      className="pull-request-merge-requirement-icon success"
-      size={16}
-      weight="fill"
-    />
-  ) : (
-    <WarningOctagon
-      aria-hidden
-      className="pull-request-merge-requirement-icon failed"
-      size={16}
-      weight="fill"
-    />
-  );
-
-const getMergePrimaryLabel = (mergeState: PullRequestMergeState) => {
-  if (mergeState.canMerge) {
-    return 'Merge';
-  }
-  if (mergeState.canSetAutoMerge) {
-    return 'Auto-Merge';
-  }
-  return 'Cannot Merge';
-};
-
-export function PullRequestMergeControls({
-  disabled,
-  isPending = false,
-  mergeState,
-  onCancelAutoMerge,
-  onMergePullRequest,
-}: {
-  disabled: boolean;
-  isPending?: boolean;
-  mergeState: PullRequestMergeState;
-  onCancelAutoMerge?: () => Promise<void> | void;
-  onMergePullRequest?: (
-    options: PullRequestMergeOptions & { autoMerge: boolean },
-  ) => Promise<void> | void;
-}) {
-  const optionsKey = `${mergeState.sha}:${String(mergeState.options.removeSourceBranch)}:${String(mergeState.options.squash)}`;
-  const defaultOptions = {
-    key: optionsKey,
-    removeSourceBranch: mergeState.options.removeSourceBranch,
-    squash: mergeState.options.squash,
-  };
-  const [selectedOptions, setSelectedOptions] = useState(defaultOptions);
-  const currentOptions = selectedOptions.key === optionsKey ? selectedOptions : defaultOptions;
-  const { removeSourceBranch, squash } = currentOptions;
-
-  const primaryActionDisabled =
-    disabled || !onMergePullRequest || (!mergeState.canMerge && !mergeState.canSetAutoMerge);
-  const cancelDisabled = disabled || !onCancelAutoMerge || !mergeState.canCancelAutoMerge;
-  const primaryLabel = getMergePrimaryLabel(mergeState);
-  const primaryTitle =
-    mergeState.reason ??
-    (mergeState.canMerge
-      ? 'Merge this merge request'
-      : mergeState.canSetAutoMerge
-        ? 'Merge this merge request when GitLab checks pass'
-        : primaryLabel);
-  const submitMerge = async () => {
-    if (primaryActionDisabled || !onMergePullRequest) {
-      return;
-    }
-    await onMergePullRequest({
-      autoMerge: !mergeState.canMerge && mergeState.canSetAutoMerge,
-      removeSourceBranch,
-      squash,
-    });
-  };
-  const cancelAutoMerge = async () => {
-    if (cancelDisabled || !onCancelAutoMerge) {
-      return;
-    }
-    await onCancelAutoMerge();
-  };
-  const pendingLabel = <em>Thinking…</em>;
-  if (isTerminalPullRequestMergeState(mergeState)) {
-    return null;
-  }
-
-  return (
-    <section
-      aria-label="Merge status"
-      className="review-comment-body source-description-body pull-request-merge-panel"
-      data-status={mergeState.status}
-    >
-      <div className="review-comment-header read-only pull-request-merge-summary">
-        <strong>{mergeState.statusLabel}</strong>
-      </div>
-      <div className="pull-request-merge-content">
-        <div className="pull-request-merge-state">
-          <div className="pull-request-merge-requirements">
-            {mergeState.checks.map((check) => {
-              const content = (
-                <span className="pull-request-merge-requirement-content">
-                  <MergeRequirementIcon status={check.status} />
-                  <span className="pull-request-merge-requirement-text">{check.label}</span>
-                </span>
-              );
-              return (
-                <span
-                  className="pull-request-merge-requirement"
-                  data-status={check.status}
-                  key={`${check.label}:${check.status}`}
-                  title={mergeCheckTitle(check)}
-                >
-                  {check.url ? (
-                    <a href={check.url} rel="noreferrer" target="_blank">
-                      {content}
-                    </a>
-                  ) : (
-                    content
-                  )}
-                </span>
-              );
-            })}
-          </div>
-        </div>
-        <div className="pull-request-merge-controls">
-          <div className="pull-request-merge-options">
-            <label className="pull-request-merge-option">
-              <input
-                checked={squash}
-                className="pull-request-merge-input"
-                disabled={disabled}
-                onChange={(event) =>
-                  setSelectedOptions({
-                    ...currentOptions,
-                    squash: event.currentTarget.checked,
-                  })
-                }
-                type="checkbox"
-              />
-              <span aria-hidden className="codiff-viewed-checkbox">
-                {squash ? <Check className="codiff-viewed-check" size={11} weight="bold" /> : null}
-              </span>
-              <span>Squash commits</span>
-            </label>
-            <label className="pull-request-merge-option">
-              <input
-                checked={removeSourceBranch}
-                className="pull-request-merge-input"
-                disabled={disabled || mergeState.forceRemoveSourceBranch}
-                onChange={(event) =>
-                  setSelectedOptions({
-                    ...currentOptions,
-                    removeSourceBranch: event.currentTarget.checked,
-                  })
-                }
-                type="checkbox"
-              />
-              <span aria-hidden className="codiff-viewed-checkbox">
-                {removeSourceBranch ? (
-                  <Check className="codiff-viewed-check" size={11} weight="bold" />
-                ) : null}
-              </span>
-              <span>Delete source branch</span>
-            </label>
-          </div>
-          <div className="pull-request-merge-actions">
-            {mergeState.autoMergeEnabled ? (
-              <Button
-                action={cancelAutoMerge}
-                className="pull-request-merge-button cancel"
-                disabled={cancelDisabled}
-                pendingPlaceholder={pendingLabel}
-                title={
-                  mergeState.canCancelAutoMerge ? 'Cancel GitLab auto-merge' : mergeState.reason
-                }
-                type="button"
-              >
-                {isPending ? pendingLabel : 'Cancel Auto-Merge'}
-              </Button>
-            ) : (
-              <Button
-                action={submitMerge}
-                className="pull-request-merge-button primary"
-                disabled={primaryActionDisabled}
-                pendingPlaceholder={pendingLabel}
-                title={primaryTitle}
-                type="button"
-              >
-                {isPending ? pendingLabel : primaryLabel}
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
-    </section>
   );
 }

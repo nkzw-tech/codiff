@@ -62,10 +62,10 @@ const readReviewProjects = async (repoRoot) => {
 };
 
 /**
- * @param {{url: string; title: string; updatedAt: string; state: ReviewRequestSummary['state']; draft?: boolean; author?: string}} entry
+ * @param {{url: string; title: string; updatedAt: string; state: ReviewRequestSummary['state']; draft?: boolean; author?: string; headSha?: string}} entry
  * @returns {ReviewRequestSummary | null}
  */
-const normalizeEntry = ({ url, title, updatedAt, state, draft, author }) => {
+const normalizeEntry = ({ url, title, updatedAt, state, draft, author, headSha }) => {
   const parsed = parseReviewUrl(url);
   const timestamp = Date.parse(updatedAt);
   if (!parsed || !Number.isFinite(timestamp)) {
@@ -73,6 +73,7 @@ const normalizeEntry = ({ url, title, updatedAt, state, draft, author }) => {
   }
   return {
     author,
+    ...(headSha ? { headSha } : {}),
     draft: state === 'open' && Boolean(draft),
     source: {
       host: parsed.host,
@@ -120,6 +121,7 @@ const listGitHubRequests = async (repoRoot, project, { cursor, filter, search, s
     const summary = normalizeEntry({
       author: entry.user?.login,
       draft: entry.draft,
+      headSha: entry.head?.sha,
       state,
       title: entry.title,
       updatedAt: entry.updated_at,
@@ -178,6 +180,7 @@ const listGitHubRequests = async (repoRoot, project, { cursor, filter, search, s
     const summary = normalizeEntry({
       author: entry.author?.login,
       draft: entry.isDraft,
+      headSha: entry.headRefOid,
       state: entry.state === 'MERGED' ? 'merged' : entry.state === 'CLOSED' ? 'closed' : 'open',
       title: entry.title,
       updatedAt: entry.updatedAt,

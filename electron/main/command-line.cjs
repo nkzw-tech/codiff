@@ -111,6 +111,7 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
     allowPositionals: true,
     args,
     options: {
+      inbox: { type: 'boolean', short: 'i' },
       'apply-update': {
         type: 'boolean',
       },
@@ -329,6 +330,7 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
   );
   return {
     launchOptions: {
+      ...(values.inbox ? { inbox: true } : {}),
       ...(values['apply-update'] === true ? { applyUpdate: true } : {}),
       ...(agentBackend ? { agentBackend } : {}),
       ...(agyExecutablePath ? { agyExecutablePath: resolve(agyExecutablePath) } : {}),

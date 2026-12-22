@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
 import type { ReviewIdentity } from '../../lib/app-types.ts';
 import {
   getFileReviewIdentity,
@@ -13,15 +13,23 @@ type UseReviewFileStateOptions = {
   onViewedChange?: (viewed: Record<string, string>) => void;
 };
 
-export function useReviewFileState({
-  initialSelectedPath = null,
-  onViewedChange,
-}: UseReviewFileStateOptions = {}) {
+// Shared web walkthroughs keep their progress in the host page. The desktop
+// passes the same controls a Fate subscription shared with the review window.
+export function useReviewFileState(options: UseReviewFileStateOptions = {}) {
+  return useReviewFileControls(useState<Record<string, string>>({}), options);
+}
+
+export function useReviewFileControls(
+  [viewed, setViewed]: readonly [
+    Record<string, string>,
+    Dispatch<SetStateAction<Record<string, string>>>,
+  ],
+  { initialSelectedPath = null, onViewedChange }: UseReviewFileStateOptions,
+) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [expandedReviewKeys, setExpandedReviewKeys] = useState<Set<string>>(() => new Set());
   const [itemVersionByKey, setItemVersionByKey] = useState<Record<string, number>>({});
   const [selectedPath, setSelectedPath] = useState<string | null>(initialSelectedPath);
-  const [viewed, setViewed] = useState<Record<string, string>>({});
 
   const bumpItemVersion = useCallback((key: string) => {
     setItemVersionByKey((current) => ({
@@ -91,7 +99,7 @@ export function useReviewFileState({
       }
       bumpItemVersion(reviewIdentity.key);
     },
-    [bumpItemVersion, onViewedChange],
+    [bumpItemVersion, onViewedChange, setViewed],
   );
 
   return {

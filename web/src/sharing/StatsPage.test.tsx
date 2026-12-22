@@ -5,10 +5,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 
 const fate = vi.hoisted(() => ({
+  clearFailedReads: vi.fn(),
   useRequest: vi.fn(),
 }));
 
 vi.mock('react-fate', () => ({
+  useFateClient: () => fate,
   useRequest: fate.useRequest,
   useView: (_view: unknown, ref: unknown) => ref,
   view: () => (selection: unknown) => selection,
@@ -71,4 +73,19 @@ test('matches the Codiff stats layout with public share series', async () => {
       view: expect.any(Object),
     },
   });
+});
+
+test('retries a failed statistics read without reloading the page', async () => {
+  using _log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  fate.useRequest.mockImplementation(() => {
+    if (!fate.clearFailedReads.mock.calls.length) {
+      throw new Error('Network unavailable');
+    }
+    return { sharingStats: stats };
+  });
+  await act(async () => root.render(<StatsPage />));
+  expect(container.textContent).toContain('Unable to load');
+  await act(async () => container.querySelector('button')!.click());
+  expect(fate.clearFailedReads).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain('567');
 });

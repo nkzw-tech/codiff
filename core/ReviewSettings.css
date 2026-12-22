@@ -1,0 +1,58 @@
+.share-shell > .review-top-bar::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-bottom: 0.5px solid var(--sidebar-border);
+  pointer-events: none;
+}
+
+.ib-settings .shortcuts-help-grid {
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+
+.ib-settings .shortcuts-help-group:first-child {
+  grid-row: auto;
+}
+
+@media (max-width: 580px) {
+  .ib-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .ib-settings-grid nav {
+    display: flex;
+    padding: 6px;
+    border-right: 0;
+    border-bottom: var(--ib-edge);
+  }
+  .ib-settings-grid nav .ib-nav {
+    flex: 1;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .ib-settings-grid .ib-pad {
+    padding-inline: 14px;
+  }
+  .ib-settings-heading {
+    margin-inline: 14px;
+  }
+  .ib-settings .shortcuts-help-row {
+    gap: 8px;
+  }
+}
+@media (max-width: 400px) {
+  .ib-settings-grid nav svg {
+    display: none;
+  }
+}
+
+.share-shell .diff-search-panel {
+  top: 46px;
+}
+@media (max-width: 580px) {
+  .share-shell .diff-search-panel {
+    left: 10px;
+    grid-template-columns: minmax(0, 1fr) 48px repeat(3, 28px);
+  }
+}

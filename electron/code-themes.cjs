@@ -22,11 +22,11 @@ const isTheme = (theme) =>
   isRecord(theme.style);
 
 /**
- * @param {CodeThemeSetting} setting
+ * @param {CodeThemeSetting} [setting]
  * @param {string} [configDir]
  * @returns {Partial<Record<'dark' | 'light', CodeTheme>>}
  */
-const readCodeThemes = (setting, configDir = getConfigDir()) => {
+const readCodeThemes = (setting = '', configDir = getConfigDir()) => {
   const paths = typeof setting === 'string' ? { dark: setting, light: setting } : setting;
   /** @type {Partial<Record<'dark' | 'light', CodeTheme>>} */
   const result = {};

@@ -7,6 +7,7 @@ query SearchPullRequests($search: String!, $after: String, $first: Int!) {
         url
         updatedAt
         state
+        headRefOid
         isDraft
         author {
           login

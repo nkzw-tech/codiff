@@ -1,4 +1,5 @@
 import { Node } from '@tiptap/core';
+import { UndoRedo } from '@tiptap/extensions';
 import { Slice } from '@tiptap/pm/model';
 import { Selection } from '@tiptap/pm/state';
 import {
@@ -23,9 +24,11 @@ import {
   MarkdownImage,
   markdownExtensions,
   parseEditorMarkdown,
+  previewExtensions,
   serializeEditorMarkdown,
 } from '../../lib/editor-markdown.ts';
 import { MarkdownImageSourceContext } from '../../lib/markdownImageSource.ts';
+import { expandDraft, expandEmoji, expandShortcodes, GitHubEmoji, inProse } from './GitHubEmoji.ts';
 import { MermaidNodeView } from './MermaidCodeBlock.tsx';
 
 type FocusOptions = { defaultSelection?: 'rootStart' | 'rootEnd'; preventScroll?: boolean };
@@ -39,6 +42,7 @@ export type MarkdownEditorProps = {
   className?: string;
   contentClassName?: string;
   density?: 'compact' | 'document';
+  emojiShortcodes?: boolean;
   onBlur?: (event: FocusEvent<HTMLDivElement>) => void;
   onChange?: (markdown: string) => void;
   onFocus?: (event: FocusEvent<HTMLDivElement>) => void;
@@ -54,6 +58,88 @@ export type MarkdownEditorProps = {
   value?: string;
   variant?: 'embedded' | 'plain';
 };
+
+// PR titles are literal, single-line text. Keep Markdown punctuation intact.
+const titleContent = (text: string) => ({
+  content: text ? [{ text: expandShortcodes(text), type: 'text' }] : [],
+  type: 'doc',
+});
+const titleExtensions = [
+  Node.create({ content: 'text*', name: 'doc', topNode: true }),
+  Node.create({ group: 'inline', name: 'text' }),
+  UndoRedo,
+  GitHubEmoji,
+];
+
+export function TitleEditor({
+  ariaLabel = 'Edit title',
+  contentClassName = 'codiff-file-path source-description-title source-description-title-editor',
+  error,
+  onBlur,
+  onCancel,
+  onChange,
+  value,
+}: {
+  ariaLabel?: string;
+  contentClassName?: string;
+  error?: string | null;
+  onBlur?: () => void;
+  onCancel?: () => void;
+  onChange: (text: string) => void;
+  value: string;
+}) {
+  const editor = useEditor({
+    content: titleContent(value),
+    editorProps: {
+      attributes: {
+        'aria-label': ariaLabel,
+        'aria-multiline': 'false',
+        class: contentClassName,
+        role: 'textbox',
+        spellcheck: 'true',
+      },
+      handleKeyDown(view, event) {
+        if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) {
+          return false;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+          onCancel?.();
+        }
+        view.dom.blur();
+        return true;
+      },
+      handlePaste(view, event) {
+        const text = event.clipboardData?.getData('text/plain');
+        if (text) {
+          view.dispatch(
+            view.state.tr.insertText(expandShortcodes(text.replaceAll(/[\r\n]+/g, ' '))),
+          );
+        }
+        return true;
+      },
+    },
+    extensions: titleExtensions,
+    onBlur,
+    onUpdate({ editor }) {
+      onChange(editor.state.doc.textContent);
+    },
+    shouldRerenderOnTransaction: false,
+  });
+  useLayoutEffect(() => {
+    if (editor && expandShortcodes(value) !== editor.state.doc.textContent) {
+      editor.commands.setContent(titleContent(value), { emitUpdate: false });
+    }
+  }, [editor, value]);
+  return (
+    <EditorContent
+      className={'source-title-input' + (error ? ' has-error' : '')}
+      editor={editor}
+      title={error ?? undefined}
+    />
+  );
+}
 
 const MermaidDiagram = Node.create({
   addAttributes: () => ({ code: { default: '' } }),
@@ -110,6 +196,7 @@ export function MarkdownEditor({
   className,
   contentClassName,
   density = 'document',
+  emojiShortcodes = false,
   onBlur,
   onChange,
   onFocus,
@@ -131,7 +218,10 @@ export function MarkdownEditor({
   const parseMode = useRef({ diagrams, suppressHtmlProcessing });
   const lastHeight = useRef<number | null>(null);
   const container = useRef<HTMLDivElement>(null);
-  const [initial] = useState(() => parseEditorMarkdown(value, suppressHtmlProcessing, diagrams));
+  const [initial] = useState(() => {
+    const content = parseEditorMarkdown(value, suppressHtmlProcessing, diagrams);
+    return emojiShortcodes ? expandDraft(content) : content;
+  });
   const [empty, setEmpty] = useState(!value.trim());
   const [uploadError, setUploadError] = useState(false);
 
@@ -190,21 +280,36 @@ export function MarkdownEditor({
         if (
           text &&
           !event.clipboardData?.getData('text/html') &&
-          !view.state.selection.$from.parent.type.spec.code &&
-          /(?:^|\n)\s*(?:#{1,6} |[-+*>] |\d+\. |```)|\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*/.test(text)
+          inProse(view.state.selection.$from) &&
+          /(?:^|\n)\s*(?:#{1,6} |[-+*>] |\d+\. |```)|\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|`[^`\n]+`/.test(
+            text,
+          )
         ) {
           const content = view.state.schema.nodeFromJSON(parseEditorMarkdown(text));
-          view.dispatch(view.state.tr.replaceSelection(Slice.maxOpen(content.content, false)));
+          view.dispatch(
+            view.state.tr.replaceSelection(
+              Slice.maxOpen(
+                emojiShortcodes ? expandEmoji(content.content) : content.content,
+                false,
+              ),
+            ),
+          );
           return true;
         }
         return false;
       },
+      transformPasted(slice, view) {
+        return emojiShortcodes && inProse(view.state.selection.$from)
+          ? new Slice(expandEmoji(slice.content), slice.openStart, slice.openEnd)
+          : slice;
+      },
     },
     extensions: [
-      ...markdownExtensions.map((extension) =>
+      ...(readOnly ? previewExtensions : markdownExtensions).map((extension) =>
         extension.name === 'image' ? ResolvedMarkdownImage : extension,
       ),
       MermaidDiagram,
+      ...(emojiShortcodes ? [GitHubEmoji] : []),
     ],
     onUpdate({ editor }) {
       const markdown = serializeEditorMarkdown(editor.getJSON());
@@ -226,12 +331,13 @@ export function MarkdownEditor({
     ) {
       lastMarkdown.current = value;
       parseMode.current = { diagrams, suppressHtmlProcessing };
-      editor.commands.setContent(parseEditorMarkdown(value, suppressHtmlProcessing, diagrams), {
+      const content = parseEditorMarkdown(value, suppressHtmlProcessing, diagrams);
+      editor.commands.setContent(emojiShortcodes ? expandDraft(content) : content, {
         emitUpdate: false,
       });
       setEmpty(editor.isEmpty);
     }
-  }, [diagrams, editor, suppressHtmlProcessing, value]);
+  }, [diagrams, editor, emojiShortcodes, suppressHtmlProcessing, value]);
   useLayoutEffect(() => {
     editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);

@@ -963,7 +963,10 @@ function createTestContext({
     prevSearchMatch: 'Shift+Enter',
     shortcutsHelp: 'Shift+?',
     submitComment: 'Mod+Enter',
+    switchToInbox: 'Mod+1',
+    switchToReview: 'Mod+2',
     toggleSidebar: 'Mod+Shift+b',
+    toggleViewed: 'v',
     toggleWordWrap: 'Alt+z',
     ...overrides,
   } satisfies CodiffKeymap;

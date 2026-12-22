@@ -14,10 +14,13 @@ import {
 } from '../../core/__tests__/helpers/resources.ts';
 
 const require = createRequire(import.meta.url);
-const { createWalkthroughCommit } = require('../walkthrough-commit.cjs') as {
+const { createWalkthroughCommit, readPreviousCommit } = require('../walkthrough-commit.cjs') as {
+  readPreviousCommit: (
+    repoPath: string,
+  ) => Promise<import('../../core/types.ts').PreviousCommit | null>;
   createWalkthroughCommit: (
     repoPath: string,
-    request: { body?: string; paths?: ReadonlyArray<string>; subject?: string },
+    request: { amendHead?: string; body?: string; paths?: ReadonlyArray<string>; subject?: string },
     onOutput?: (chunk: string) => void,
   ) => Promise<{ hash: string; status: 'committed' } | { reason: string; status: 'failed' }>;
 };
@@ -86,6 +89,74 @@ test('commits only selected files and leaves unrelated staged files alone', asyn
       'selected.txt\n',
     );
     expect(await git(repoPath, ['diff', '--name-only', '--cached'])).toBe('other.txt\n');
+  });
+});
+
+test('amend replaces only the tip and leaves other staged files alone', async () => {
+  await withRepo(async (repoPath) => {
+    expect(await readPreviousCommit(repoPath)).toBeNull();
+    await git(repoPath, ['commit', '--allow-empty', '-m', 'Initial']);
+    const parent = await git(repoPath, ['rev-parse', 'HEAD']);
+    await git(repoPath, [
+      'commit',
+      '--allow-empty',
+      '-m',
+      'Subject',
+      '-m',
+      'Summary\n\nTrailer: value',
+    ]);
+    const previous = (await readPreviousCommit(repoPath))!;
+    expect(previous).toMatchObject({ subject: 'Subject', body: 'Summary\n\nTrailer: value' });
+    await writeFile(join(repoPath, 'other.txt'), 'unrelated');
+    await git(repoPath, ['add', 'other.txt']);
+    await writeFile(join(repoPath, 'selected.txt'), 'selected');
+    const result = await createWalkthroughCommit(repoPath, {
+      amendHead: previous.hash,
+      subject: previous.subject,
+      body: previous.body,
+      paths: ['selected.txt'],
+    });
+    expect(result.status).toBe('committed');
+    expect(await git(repoPath, ['rev-parse', 'HEAD^'])).toBe(parent);
+    expect(await git(repoPath, ['show', 'HEAD:selected.txt'])).toBe('selected');
+    expect(await git(repoPath, ['diff', '--cached', '--name-only'])).toBe('other.txt\n');
+    const amended = (await readPreviousCommit(repoPath))!;
+    expect(amended.hash).not.toBe(previous.hash);
+    expect(amended.body).toBe(previous.body);
+    expect(
+      await createWalkthroughCommit(repoPath, {
+        amendHead: amended.hash,
+        subject: 'New subject',
+        body: 'Updated summary',
+        paths: [],
+      }),
+    ).toMatchObject({ status: 'committed' });
+    expect(await readPreviousCommit(repoPath)).toMatchObject({
+      subject: 'New subject',
+      body: 'Updated summary',
+    });
+    expect(await git(repoPath, ['diff', '--cached', '--name-only'])).toBe('other.txt\n');
+    expect(await git(repoPath, ['rev-parse', 'HEAD^'])).toBe(parent);
+  });
+});
+
+test('amend rejects a changed HEAD before staging files', async () => {
+  await withRepo(async (repoPath) => {
+    await git(repoPath, ['commit', '--allow-empty', '-m', 'Initial']);
+    const previous = (await readPreviousCommit(repoPath))!;
+    await git(repoPath, ['commit', '--allow-empty', '-m', 'Another commit']);
+    await writeFile(join(repoPath, 'selected.txt'), 'selected');
+    const result = await createWalkthroughCommit(repoPath, {
+      amendHead: previous.hash,
+      subject: 'Updated subject',
+      paths: ['selected.txt'],
+    });
+    expect(result).toMatchObject({
+      status: 'failed',
+      reason: expect.stringContaining('previous commit changed'),
+    });
+    expect((await readPreviousCommit(repoPath))?.subject).toBe('Another commit');
+    expect(await git(repoPath, ['diff', '--cached', '--name-only'])).toBe('');
   });
 });
 

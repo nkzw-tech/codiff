@@ -139,7 +139,9 @@ export function useReviewCommentDrafts({
   const deleteComment = useCallback(
     (commentId: string) => {
       const comment = reviewCommentsRef.current.find((candidate) => candidate.id === commentId);
-      updateActiveReviewCommentDraft(null);
+      if (activeReviewCommentDraftRef.current?.id === commentId) {
+        updateActiveReviewCommentDraft(null);
+      }
       clearCommentFocus(commentId);
       setComments((current) => current.filter((candidate) => candidate.id !== commentId));
       if (comment) {

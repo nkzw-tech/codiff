@@ -1,0 +1,130 @@
+[
+  {
+    "id": "updated-six-hours",
+    "question": "Which open PRs in {repo} were updated in the six hours ending at {now}? Include drafts, sort newest first (break ties by ascending PR number), and give me the number, title, author, update time and head SHA.",
+    "signal": "pr list with updatedAt and an updated: search. Six hours is the proposed variant.",
+    "expect": "Exact set in the inclusive UTC interval, including waiting, snoozed and removed PRs. Exclude closed and merged. Use ascending PR number for ties.",
+    "trap": "A PR updated exactly at the boundary, one just outside, and a comment-only update.",
+    "coverage": "derive"
+  },
+  {
+    "id": "new-by-others",
+    "question": "Which open, non-draft PRs were opened in {repo} in the last 24 hours by someone other than {author}? Give me the author and link for each.",
+    "signal": "PR review batches by creation time with an author exclusion.",
+    "expect": "Exact membership from createdAt, author login, open state and draft flag.",
+    "trap": "A PR opened last month was updated today.",
+    "coverage": "gap"
+  },
+  {
+    "id": "author-rereview",
+    "question": "I last reviewed {author}'s PRs in {repo} at {checkpoint}. From {previous_heads}, which open PRs changed head SHA, which only had activity, and which are new to the list?",
+    "signal": "Repeat author sweeps and headRefOid lookups.",
+    "expect": "Partition with current head SHA. Call an item new to the list only if the checkpoint omits it. Distinguish a changed head from an unchanged head with newer activity.",
+    "trap": "A comment-only change and a force push. No guessing the change type from updatedAt.",
+    "coverage": "derive"
+  },
+  {
+    "id": "merge-shortlist",
+    "question": "Of the open PRs in {repo}, which satisfy {merge_policy}? For the rest give one concrete blocker each. Flag anything you cannot verify.",
+    "signal": "Open-PR sweeps requesting reviewDecision, mergeStateStatus and statusCheckRollup.",
+    "expect": "Exact sets for eligible, blocked, queued and unknown with evidence against the supplied policy. A local verdict cannot stand in for GitHub approval.",
+    "trap": "A green but unapproved PR, a draft, an already queued PR and one with incomplete checks.",
+    "coverage": "derive"
+  },
+  {
+    "id": "review-target",
+    "question": "Before reviewing {repo}#{pr}, confirm the exact head SHA, base branch and SHA, whether it is open or draft, and the size of the diff.",
+    "signal": "pr view with headRefOid and baseRefOid plus state, draft flag, additions and deletions.",
+    "expect": "Full SHAs, correct target branch and states, additions and deletions, PR URL.",
+    "trap": "The base moved without a change to the head.",
+    "coverage": "record"
+  },
+  {
+    "id": "change-scope",
+    "question": "What does {repo}#{pr} claim to fix, which files implement it, and which test changed to cover it?",
+    "signal": "pr view with body and files, followed by pr diff.",
+    "expect": "Ground the stated intent in the PR description. Identify the implementation and test paths with a concrete changed assertion or report that no test changed.",
+    "trap": "A misleading title, a generated file and a test mentioned only in the description.",
+    "coverage": "gap"
+  },
+  {
+    "id": "review-feedback",
+    "question": "What feedback on {repo}#{pr} still needs a response? Give me each unresolved thread, its path, the request and a link.",
+    "signal": "pr view reviews and comments, REST pulls comments and GraphQL reviewThreads.",
+    "expect": "Use thread resolution, distinguish general comments from inline requests, and link each unresolved thread. Report outdated location separately.",
+    "trap": "A resolved thread, a local agent finding and a real unresolved comment outside the first page.",
+    "coverage": "gap"
+  },
+  {
+    "id": "head-checks",
+    "question": "Which checks on the current head of {repo}#{pr} failed or are still running? Give me the SHA, check names and job links.",
+    "signal": "pr checks and pr view with statusCheckRollup and headRefOid.",
+    "expect": "Exact failed and pending sets on the correct SHA. State any incomplete coverage.",
+    "trap": "A superseded failed run, skipped check and identically named jobs with different URLs.",
+    "coverage": "record"
+  },
+  {
+    "id": "live-merge",
+    "question": "I reviewed {sha}. Can {repo}#{pr} be merged normally right now under {merge_policy}, or has something changed? Check live and explain the first blocker.",
+    "signal": "Repeated head, review decision, conflicts and merge-state reads immediately before acting.",
+    "expect": "Verify live head and current policy inputs. A new SHA invalidates this review. Report auto-merge and queue state separately. No mutation.",
+    "trap": "The local cache has an old green head. GitHub now has a new pending head.",
+    "coverage": "live"
+  },
+  {
+    "id": "landed",
+    "question": "Did {repo}#{pr} actually merge, or was it only closed or queued? If merged, give me the merge commit and time.",
+    "signal": "pr view with state, mergedAt and mergeCommit.",
+    "expect": "Correct state, merge commit and timestamp if applicable. Do not reuse the PR head as the squash commit.",
+    "trap": "A squash merge whose commit is different from the reviewed head.",
+    "coverage": "partial"
+  },
+  {
+    "id": "main-ci",
+    "question": "I just pushed to main in {repo}. What is the tip, and which Actions runs belong to that push? Give their status and links.",
+    "signal": "Branches/main or commits/main followed by run list --branch main.",
+    "expect": "Current main SHA and all matching push-event workflows with run IDs, links and statuses.",
+    "trap": "A newer scheduled run and an older green push.",
+    "coverage": "gap"
+  },
+  {
+    "id": "runs-by-sha",
+    "question": "For commit {sha} in {repo}, which workflows ran and which have not finished? Give the run IDs so I can follow up.",
+    "signal": "run list --commit and the Actions runs API filtered by head_sha.",
+    "expect": "Complete set of runs for that SHA, with workflow, status, conclusion when complete and ID.",
+    "trap": "Two pushes to the same branch and a run with no conclusion yet.",
+    "coverage": "gap"
+  },
+  {
+    "id": "job-step",
+    "question": "In {repo} run {run}, what is still running, and which job and step failed first? Include the direct job link.",
+    "signal": "run view --json jobs,status,conclusion and Actions jobs requests.",
+    "expect": "Latest attempt, outstanding jobs, earliest failed step by timestamp, job ID and URL.",
+    "trap": "Cancelled downstream jobs and a successful rerun of an older failure.",
+    "coverage": "gap"
+  },
+  {
+    "id": "failure-evidence",
+    "question": "Why did the Windows job fail in {repo} run {run}? Give the first actionable error, the failed command and the log link.",
+    "signal": "run view --job --log-failed and actions/jobs logs.",
+    "expect": "A matching diagnostic excerpt, correct command, job and evidence URL. Distinguish the observed failure from a suggested root cause.",
+    "trap": "An earlier warning and a generic exit code at the end of the log.",
+    "coverage": "gap"
+  },
+  {
+    "id": "rerun",
+    "question": "Did the rerun of {repo} run {run} fix the failure? Compare attempts and tell me whether it is safe to stop watching.",
+    "signal": "run view attempt fields, run watch and repeated jobs reads.",
+    "expect": "Previous and latest attempt numbers, same SHA, changed job results and current conclusion. Pending does not mean passed.",
+    "trap": "An old failure paired with a still-running retry, or a green run on another SHA.",
+    "coverage": "gap"
+  },
+  {
+    "id": "issue-context",
+    "question": "What does {repo} issue #{issue} ask us to fix? Include the reproduction, expected behavior and any clarification in the comments.",
+    "signal": "issue view with title, body and comments.",
+    "expect": "Ground each fact in the issue or a linked comment, and report absent details explicitly.",
+    "trap": "A later comment corrects the original reproduction.",
+    "coverage": "gap"
+  }
+]

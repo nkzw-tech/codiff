@@ -1,4 +1,3 @@
-import { ArrowSquareOutIcon as ArrowSquareOut } from '@phosphor-icons/react/ArrowSquareOut';
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from '@phosphor-icons/react/ClockCounterClockwise';
 import { GitPullRequestIcon as GitPullRequest } from '@phosphor-icons/react/GitPullRequest';
 import { PathIcon as Path } from '@phosphor-icons/react/Path';
@@ -7,6 +6,9 @@ import type { FileDiffLoadedFiles } from '@pierre/diffs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from './app/components/Button.tsx';
 import { CommandBar } from './app/components/CommandBar.tsx';
+import { currentPR } from './app/components/inbox/model.ts';
+import { Sheet } from './app/components/inbox/Parts.tsx';
+import { useInboxWorkspace } from './app/components/inbox/Workspace.tsx';
 import { KeyboardShortcutsHelp } from './app/components/KeyboardShortcutsHelp.tsx';
 import { OpenReviewSourceDialog } from './app/components/OpenReviewSourceDialog.tsx';
 import { OpenReviewSourceMenu } from './app/components/OpenReviewSourceMenu.tsx';
@@ -32,7 +34,8 @@ import {
 } from './app/components/ReviewCodeView.tsx';
 import type { ReviewModeItem } from './app/components/ReviewModeControl.tsx';
 import { ReviewRequestSidebar } from './app/components/ReviewRequestSidebar.tsx';
-import { ReviewTopBar } from './app/components/ReviewTopBar.tsx';
+import { ReviewSourceLink, ReviewTopBar } from './app/components/ReviewTopBar.tsx';
+import { ReviewNavigation } from './app/components/ReviewWorkspace.tsx';
 import { Sidebar } from './app/components/Sidebar.tsx';
 import { CommitView } from './app/components/walkthrough/CommitView.tsx';
 import {
@@ -41,6 +44,14 @@ import {
 } from './app/components/walkthrough/NarrativeWalkthroughView.tsx';
 import { WalkthroughDiffSurface } from './app/components/walkthrough/WalkthroughDiffSurface.tsx';
 import { WalkthroughProgress } from './app/components/walkthrough/WalkthroughProgress.tsx';
+import { CodiffProvider } from './app/data/Provider.tsx';
+import { type DesktopInitial, historySourceKey } from './app/data/review.ts';
+import {
+  useDesktopData,
+  useReviewDocument,
+  useReviewHistory,
+  useViewedFiles,
+} from './app/data/useReviewData.ts';
 import { useAppCommands } from './app/hooks/useAppCommands.ts';
 import { useAppKeyboardShortcuts } from './app/hooks/useAppKeyboardShortcuts.ts';
 import { useAppReviewComments } from './app/hooks/useAppReviewComments.ts';
@@ -56,13 +67,10 @@ import { useInitialWindowReveal } from './app/hooks/useInitialWindowReveal.ts';
 import { usePullRequestViewedSync } from './app/hooks/usePullRequestViewedSync.ts';
 import { useResizableSidebar } from './app/hooks/useResizableSidebar.ts';
 import { useReviewProjects } from './app/hooks/useReviewProjects.ts';
-import { useReviewFileState } from './app/hooks/useReviewState.ts';
-import { createDefaultConfig } from './config/defaults.ts';
+import { useReviewFileControls } from './app/hooks/useReviewState.ts';
 import { getShortcutLabel } from './config/keymap.ts';
-import type { CodiffConfig } from './config/types.ts';
 import {
   defaultAgentSkillStatus,
-  defaultLaunchOptions,
   defaultTerminalHelperStatus,
   getAgentLabel,
   HISTORY_PAGE_SIZE,
@@ -75,17 +83,17 @@ import type {
   ReviewIdentity,
   ReviewScrollBehavior,
   ReviewScrollTarget,
-  SourceSession,
   WalkthroughNote,
 } from './lib/app-types.ts';
 import { getCodeHighlighterOptions, getCodeThemeStyle } from './lib/code-view-options.ts';
 import {
+  fileHasVisibleDiff,
   getFailedSectionLoadState,
   shouldLoadDiffSectionContents,
   shouldPreloadSectionContentsForSearch,
   updateDiffSection,
 } from './lib/diff.ts';
-import { sortFiles, splitRepositoryPath } from './lib/files.ts';
+import { nextUnviewedPath, sortFiles } from './lib/files.ts';
 import {
   consumeReloadSelection,
   getChangedPaths,
@@ -106,7 +114,11 @@ import {
   getReviewCommentsFromState,
   getVisibleReviewComments,
 } from './lib/review-comments.ts';
-import { getFileReviewIdentity, updateReviewIdentityViewed } from './lib/review-identity.ts';
+import {
+  getFileReviewIdentity,
+  isReviewIdentityViewed,
+  updateReviewIdentityViewed,
+} from './lib/review-identity.ts';
 import { getSelectedPathFromScroll } from './lib/review-scroll.ts';
 import {
   SIDEBAR_COLLAPSE_THRESHOLD,
@@ -129,29 +141,18 @@ import {
 import { readViewedForState, reviewProgressChange, writeViewed } from './lib/viewed.ts';
 import type {
   ChangedFile,
-  AgentSkillStatus,
   CodiffLaunchOptions,
   CodiffPreferences,
-  CodiffUpdateStatus,
   DefinitionCandidate,
-  GitIdentity,
-  HistoryEntry,
   OpenReviewSourceKind,
   RepositoryState,
   ReviewSource,
-  TerminalHelperStatus,
   DiffSection,
 } from './types.ts';
 
 const emptyReviewComments: ReadonlyArray<ReviewComment> = [];
 const emptyWalkthroughNotes = new Map<string, WalkthroughNote>();
 const disableCodeViewWorkerPool = process.env.NODE_ENV === 'test';
-
-const getPreferencesFromConfig = ({ settings }: CodiffConfig): CodiffPreferences => ({
-  ...settings,
-});
-
-const defaultPreferences = getPreferencesFromConfig(createDefaultConfig());
 
 const getCollapsedViewedPaths = (
   files: ReadonlyArray<ChangedFile>,
@@ -178,43 +179,56 @@ const getReloadSourceForLaunch = (
     : undefined;
 };
 
-export default function App({
-  initialConfig,
-  initialLaunchOptions,
-}: {
-  initialConfig?: CodiffConfig;
-  initialLaunchOptions?: CodiffLaunchOptions;
-} = {}) {
-  const initialPreferences = initialConfig
-    ? getPreferencesFromConfig(initialConfig)
-    : defaultPreferences;
+export default function App(initial: DesktopInitial = {}) {
+  return (
+    <CodiffProvider {...initial}>
+      <DesktopApp {...initial} />
+    </CodiffProvider>
+  );
+}
+
+function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
+  const {
+    agentSkillStatus,
+    codiffConfig,
+    configLoaded,
+    configure,
+    gitIdentity,
+    launchOptions,
+    terminalHelperStatus,
+    updateDesktop,
+    updateStatus,
+  } = useDesktopData();
+  const preferences = codiffConfig.settings;
+  const {
+    pendingSource,
+    readPendingSource,
+    readSession,
+    saveSession,
+    setPendingSource,
+    setState,
+    state,
+  } = useReviewDocument();
+  const {
+    history: {
+      entries: historyEntries,
+      hasMore: historyHasMore,
+      limit: historyLimit,
+      loading: historyLoading,
+      needsLoad: historyNeedsLoad,
+      source: historySource,
+    },
+    setHistory,
+  } = useReviewHistory();
   const [loadError, setLoadError] = useState<RepositoryLoadError | null>(null);
-  const [gitIdentity, setGitIdentity] = useState<GitIdentity | null>(null);
-  const [historyEntries, setHistoryEntries] = useState<ReadonlyArray<HistoryEntry>>([]);
-  const [historyHasMore, setHistoryHasMore] = useState(true);
-  const [historyLimit, setHistoryLimit] = useState(HISTORY_PAGE_SIZE);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyNeedsLoad, setHistoryNeedsLoad] = useState(false);
-  const [historySource, setHistorySource] = useState<ReviewSource | null>(null);
   const [localChangesDetected, setLocalChangesDetected] = useState(false);
-  const [updateStatus, setUpdateStatus] = useState<CodiffUpdateStatus | null>(null);
-  const [launchOptions, setLaunchOptions] = useState<CodiffLaunchOptions>(
-    initialLaunchOptions ?? defaultLaunchOptions,
-  );
-  const [codiffConfig, setCodiffConfig] = useState<CodiffConfig>(
-    initialConfig ?? createDefaultConfig,
-  );
   const [agentSkillInstalling, setAgentSkillInstalling] = useState(false);
-  const [agentSkillStatus, setAgentSkillStatus] =
-    useState<AgentSkillStatus>(defaultAgentSkillStatus);
-  const [preferences, setPreferences] = useState<CodiffPreferences>(initialPreferences);
-  const [configLoaded, setConfigLoaded] = useState(initialConfig != null);
   const [reloadDeltaPaths, setReloadDeltaPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [scrollTarget, setScrollTarget] = useState<ReviewScrollTarget | null>(null);
+  const scrollRequest = useRef(0);
   const [fileSearchQuery, setFileSearchQuery] = useState('');
   const [historySearchQuery, setHistorySearchQuery] = useState('');
   const [isWindowFullScreen, setIsWindowFullScreen] = useState(false);
-  const [pendingSource, setPendingSource] = useState<ReviewSource | null>(null);
   const [browserReviewError, setBrowserReviewError] = useState<{
     message: string;
     source: ReviewSource;
@@ -226,22 +240,17 @@ export default function App({
     null,
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
-  const [state, setState] = useState<RepositoryState | null>(null);
   const reviewProjects = useReviewProjects(state?.root);
   const [terminalHelperInstalling, setTerminalHelperInstalling] = useState(false);
-  const [terminalHelperStatus, setTerminalHelperStatus] = useState<TerminalHelperStatus>(
-    defaultTerminalHelperStatus,
-  );
   const historyRequestRef = useRef(0);
   const historySourceRef = useRef<ReviewSource | null>(null);
   const loadingSectionKeysRef = useRef<Set<string>>(new Set());
   const programmaticScrollPathRef = useRef<string | null>(null);
   const programmaticScrollTimerRef = useRef<number | null>(null);
-  const sourceSessionsRef = useRef<Map<string, SourceSession>>(new Map());
   const stateRef = useRef<RepositoryState | null>(null);
   const collapsedRef = useRef<Set<string>>(new Set());
   const expandedReviewKeysRef = useRef<Set<string>>(new Set());
-  const preferencesRef = useRef<CodiffPreferences>(initialPreferences);
+  const preferencesRef = useRef<CodiffPreferences>(preferences);
   const selectedPathRef = useRef<string | null>(null);
   const sourceRequestRef = useRef(0);
   const stateGenerationRef = useRef(0);
@@ -267,7 +276,7 @@ export default function App({
     toggleCollapsed,
     toggleViewed: toggleReviewViewed,
     viewed,
-  } = useReviewFileState({ onViewedChange: persistViewed });
+  } = useReviewFileControls(useViewedFiles(), { onViewedChange: persistViewed });
   const { getRepositoryState, syncViewed } = usePullRequestViewedSync({
     setViewed,
     stateRef,
@@ -310,13 +319,16 @@ export default function App({
     askCodex,
     createComment,
     deleteComment,
+    discussionVersion,
     focusCommentId,
     focusCommentRequest,
     hasPendingReviewComments,
+    pendingReviewComments,
     pullRequestReviewSubmitting,
     resetCommentFocus,
     reviewComments,
     reviewCommentsRef,
+    savePendingComment,
     setReviewComments,
     submitPullRequestComment,
     submitPullRequestReview,
@@ -331,15 +343,17 @@ export default function App({
   const collapseSidebar = useCallback(() => {
     setSidebarCollapsed(true);
   }, []);
-  const { resizeSidebar, sidebarWidth } = useResizableSidebar({
+  const sidebar = useResizableSidebar({
     collapseThreshold: SIDEBAR_COLLAPSE_THRESHOLD,
+    minContentWidth: 360,
     onCollapse: collapseSidebar,
     onWidthCommit: writeSidebarWidth,
-    position: preferences.sidebarPosition,
     readWidth: readSidebarWidth,
   });
   const {
     activeReviewCommandTargetRef,
+    beginWalkthroughRequest,
+    cancelWalkthroughRequest,
     changeSidebarMode,
     closeCommitView,
     commitWalkthrough,
@@ -377,7 +391,6 @@ export default function App({
   } = useAppWalkthrough({
     preferencesRef,
     state,
-    stateGenerationRef,
     stateRef,
   });
   const [hunkNavigation, setHunkNavigation] = useState<{
@@ -385,7 +398,10 @@ export default function App({
     request: number;
   } | null>(null);
   const showWhitespace = preferences.showWhitespace;
-  const orderedFiles = useMemo(() => (state ? sortFiles(state.files) : []), [state]);
+  const orderedFiles = useMemo(
+    () => (state ? sortFiles(state.files, preferences.productionFirst ?? true) : []),
+    [state, preferences.productionFirst],
+  );
   const {
     activeMatch: activeDiffSearchMatch,
     activeMatchIndex: effectiveActiveDiffSearchMatchIndex,
@@ -494,7 +510,7 @@ export default function App({
           });
         });
     },
-    [bumpItemVersion],
+    [bumpItemVersion, setState],
   );
 
   // Fetches full file contents for a patch-only section so the CodeView
@@ -553,7 +569,7 @@ export default function App({
           const nextState = await getRepositoryState(currentState.source);
           const orderedState = {
             ...nextState,
-            files: sortFiles(nextState.files),
+            files: sortFiles(nextState.files, preferencesRef.current.productionFirst ?? true),
           };
           if (
             sourceRequestRef.current !== sourceRequest ||
@@ -608,6 +624,7 @@ export default function App({
       return result;
     },
     [
+      setState,
       bumpItemVersion,
       getRepositoryState,
       refreshWalkthroughForState,
@@ -617,22 +634,21 @@ export default function App({
     ],
   );
 
-  const scrollPathIntoReview = useCallback((path: string, behavior: ReviewScrollBehavior) => {
-    setScrollTarget((current) => ({
-      behavior,
-      path,
-      request: (current?.request ?? 0) + 1,
-    }));
-    programmaticScrollPathRef.current = path;
-    if (programmaticScrollTimerRef.current != null) {
-      window.clearTimeout(programmaticScrollTimerRef.current);
-    }
+  const scrollPathIntoReview = useCallback(
+    (path: string, behavior: ReviewScrollBehavior, lineNumber?: number) => {
+      setScrollTarget({ behavior, lineNumber, path, request: ++scrollRequest.current });
+      programmaticScrollPathRef.current = path;
+      if (programmaticScrollTimerRef.current != null) {
+        window.clearTimeout(programmaticScrollTimerRef.current);
+      }
 
-    programmaticScrollTimerRef.current = window.setTimeout(() => {
-      programmaticScrollPathRef.current = null;
-      programmaticScrollTimerRef.current = null;
-    }, 1200);
-  }, []);
+      programmaticScrollTimerRef.current = window.setTimeout(() => {
+        programmaticScrollPathRef.current = null;
+        programmaticScrollTimerRef.current = null;
+      }, 1200);
+    },
+    [],
+  );
 
   const saveCurrentSourceSession = useCallback(() => {
     const currentState = stateRef.current;
@@ -640,7 +656,7 @@ export default function App({
       return;
     }
 
-    sourceSessionsRef.current.set(getSourceKey(currentState.source), {
+    saveSession(currentState, {
       collapsed: new Set(collapsedRef.current),
       expandedReviewKeys: new Set(expandedReviewKeysRef.current),
       narrativeWalkthrough: narrativeWalkthroughRef.current,
@@ -654,25 +670,29 @@ export default function App({
         status,
       })),
     });
-  }, [narrativeWalkthroughRef, reviewCommentsRef, walkthroughErrorRef]);
+  }, [narrativeWalkthroughRef, reviewCommentsRef, saveSession, walkthroughErrorRef]);
 
   useEffect(() => {
     let canceled = false;
 
+    const launchRequest = sourceRequestRef.current;
+    let isCurrent = () => launchRequest === sourceRequestRef.current;
     const load = async () => {
       const reloadSelection = consumeReloadSelection();
       const nextLaunchOptions = initialLaunchOptions ?? (await window.codiff.getLaunchOptions());
       if (canceled) {
         return;
       }
-      setLaunchOptions(nextLaunchOptions);
+      if (!initialLaunchOptions) {
+        updateDesktop({ launchOptions: nextLaunchOptions });
+      }
 
       void window.codiff
         .getTerminalHelperStatus()
         .catch(() => defaultTerminalHelperStatus)
         .then((status) => {
           if (!canceled) {
-            setTerminalHelperStatus(status);
+            updateDesktop({ terminalHelperStatus: status });
           }
         });
 
@@ -680,13 +700,13 @@ export default function App({
         getReloadSourceForLaunch(reloadSelection, nextLaunchOptions),
       );
 
-      if (canceled) {
+      if (canceled || !isCurrent()) {
         return;
       }
 
       const orderedState = {
         ...nextState,
-        files: sortFiles(nextState.files),
+        files: sortFiles(nextState.files, preferencesRef.current.productionFirst ?? true),
       };
       if (
         orderedState.files.some(
@@ -701,29 +721,29 @@ export default function App({
         getHistorySource(orderedState.source) ??
         null;
       const historyRequest = ++historyRequestRef.current;
-      const sourceRequest = sourceRequestRef.current;
-      setHistoryNeedsLoad(false);
-      setHistoryLoading(true);
-      setHistorySource(nextHistorySource);
+      isCurrent = beginWalkthroughRequest();
+      setHistory({ loading: true, needsLoad: false, source: nextHistorySource });
       const isCurrentHistory = () => !canceled && historyRequestRef.current === historyRequest;
       const loadHistory = () => {
         void window.codiff
           .getRepositoryHistory(HISTORY_PAGE_SIZE, nextHistorySource ?? undefined)
           .then((history) => {
             if (isCurrentHistory()) {
-              setHistoryEntries(history.entries);
-              setHistoryHasMore(history.entries.length >= HISTORY_PAGE_SIZE);
-              setHistoryLimit(HISTORY_PAGE_SIZE);
+              setHistory({
+                entries: history.entries,
+                hasMore: history.entries.length >= HISTORY_PAGE_SIZE,
+                limit: HISTORY_PAGE_SIZE,
+              });
             }
           })
           .catch(() => {
             if (isCurrentHistory()) {
-              setHistoryHasMore(false);
+              setHistory({ hasMore: false });
             }
           })
           .finally(() => {
             if (isCurrentHistory()) {
-              setHistoryLoading(false);
+              setHistory({ loading: false });
             }
           });
       };
@@ -741,7 +761,6 @@ export default function App({
       const shouldStartInHistory =
         shouldStartInHistoryWhenEmpty(orderedState.source) && orderedState.files.length === 0;
 
-      setLaunchOptions(nextLaunchOptions);
       setSidebarMode(
         shouldLoadNarrative ? 'walkthrough' : shouldStartInHistory ? 'history' : 'tree',
       );
@@ -791,10 +810,7 @@ export default function App({
       loadHistory();
 
       const narrativeResult = await narrativePromise;
-      if (canceled) {
-        return;
-      }
-      if (sourceRequestRef.current !== sourceRequest) {
+      if (canceled || !isCurrent()) {
         return;
       }
       const loadedNarrative =
@@ -829,7 +845,7 @@ export default function App({
     };
 
     load().catch((error: unknown) => {
-      if (canceled) {
+      if (canceled || !isCurrent()) {
         return;
       }
 
@@ -841,8 +857,12 @@ export default function App({
       canceled = true;
     };
   }, [
+    beginWalkthroughRequest,
     getRepositoryState,
     initialLaunchOptions,
+    updateDesktop,
+    setHistory,
+    setState,
     resetCommentFocus,
     scrollPathIntoReview,
     setCollapsed,
@@ -875,17 +895,21 @@ export default function App({
       .getUpdateStatus()
       .then((status) => {
         if (!canceled) {
-          setUpdateStatus(status);
+          updateDesktop({ updateStatus: status });
         }
       })
       .catch(() => {});
 
-    const unsubscribe = window.codiff.onUpdateStatusChanged(setUpdateStatus);
+    const unsubscribe = window.codiff.onUpdateStatusChanged((updateStatus) => {
+      // A live notification takes precedence over the initial snapshot.
+      canceled = true;
+      updateDesktop({ updateStatus });
+    });
     return () => {
       canceled = true;
       unsubscribe();
     };
-  }, []);
+  }, [updateDesktop]);
 
   useEffect(() => {
     let canceled = false;
@@ -894,19 +918,19 @@ export default function App({
       .getGitIdentity()
       .then((identity) => {
         if (!canceled) {
-          setGitIdentity(identity);
+          updateDesktop({ gitIdentity: identity });
         }
       })
       .catch(() => {
         if (!canceled) {
-          setGitIdentity(null);
+          updateDesktop({ gitIdentity: null });
         }
       });
 
     return () => {
       canceled = true;
     };
-  }, []);
+  }, [updateDesktop]);
 
   useEffect(() => {
     if (!state || !supportsLazyDiffContent(state.source) || !selectedPath) {
@@ -930,113 +954,96 @@ export default function App({
   }, [loadDiffSection, selectedPath, state]);
 
   useEffect(() => {
-    if (!state || !supportsDiffSearchContentPreload(state.source) || !diffSearchQuery.trim()) {
+    if (!state || !supportsDiffSearchContentPreload(state.source) || !hasDiffSearchQuery) {
       return;
     }
-
-    const requests = fileFilteredFiles.flatMap((file) =>
-      file.sections.filter(shouldPreloadSectionContentsForSearch).map((section) => ({
-        file,
-        section,
-      })),
-    );
-
-    if (!requests.length) {
+    // The query text doesn't affect the file contents. Keep reads alive as
+    // the user types, and publish one batch instead of restarting the effect
+    // (and re-sorting/re-searching the entire review) for every section.
+    const sourceKey = getSourceKey(state.source);
+    const generation = stateGenerationRef.current;
+    const keys = loadingSectionKeysRef.current;
+    const batch: Array<{ file: ChangedFile; key: string; section: DiffSection }> = [];
+    for (const file of fileFilteredFiles) {
+      for (const section of file.sections) {
+        if (!shouldPreloadSectionContentsForSearch(section)) {
+          continue;
+        }
+        const key = `${state.root}:${sourceKey}:${section.id}`;
+        if (!keys.has(key)) {
+          keys.add(key);
+          batch.push({ file, key, section });
+        }
+      }
+      if (batch.length >= 12) {
+        break;
+      }
+    }
+    if (!batch.length) {
       return;
     }
 
     let canceled = false;
     let cursor = 0;
-    const sourceKey = getSourceKey(state.source);
-    const stateGeneration = stateGenerationRef.current;
-
-    const loadNext = async (): Promise<void> => {
-      if (canceled) {
-        return;
-      }
-
-      const request = requests[cursor];
-      cursor += 1;
-      if (!request) {
-        return;
-      }
-
-      const key = `${state.root}:${sourceKey}:${request.section.id}`;
-      if (loadingSectionKeysRef.current.has(key)) {
-        return loadNext();
-      }
-
-      loadingSectionKeysRef.current.add(key);
-
-      try {
-        const loadedSection = await window.codiff.getDiffSectionContent({
-          force: true,
-          kind: request.section.kind,
-          path: request.file.path,
-          showWhitespace: preferences.showWhitespace,
-          source: state.source,
-        });
-
-        if (!canceled) {
-          setState((current) => {
-            if (
-              stateGenerationRef.current !== stateGeneration ||
-              !current ||
-              current.root !== state.root ||
-              getSourceKey(current.source) !== sourceKey
-            ) {
-              return current;
-            }
-
-            return {
-              ...current,
-              files: updateDiffSection(
-                current.files,
-                request.file.path,
-                request.section.id,
-                () => loadedSection,
-              ),
-            };
+    const loaded = new Map<DiffSection, DiffSection>();
+    const read = async () => {
+      while (!canceled && cursor < batch.length) {
+        const { file, section } = batch[cursor++];
+        try {
+          const result = await window.codiff.getDiffSectionContent({
+            force: true,
+            kind: section.kind,
+            path: file.path,
+            showWhitespace: preferences.showWhitespace,
+            source: state.source,
           });
-          bumpItemVersion(request.file.path);
+          loaded.set(section, result);
+        } catch {
+          loaded.set(section, getFailedSectionLoadState(section));
         }
-      } catch {
-        if (!canceled) {
-          setState((current) => {
-            if (
-              stateGenerationRef.current !== stateGeneration ||
-              !current ||
-              current.root !== state.root ||
-              getSourceKey(current.source) !== sourceKey
-            ) {
-              return current;
-            }
-
-            return {
-              ...current,
-              files: updateDiffSection(
-                current.files,
-                request.file.path,
-                request.section.id,
-                getFailedSectionLoadState,
-              ),
-            };
-          });
-          bumpItemVersion(request.file.path);
-        }
-      } finally {
-        loadingSectionKeysRef.current.delete(key);
       }
-
-      return loadNext();
     };
-
-    void Promise.all(Array.from({ length: Math.min(3, requests.length) }, () => loadNext()));
-
+    void Promise.all(Array.from({ length: Math.min(3, batch.length) }, read)).then(() => {
+      if (canceled || generation !== stateGenerationRef.current) {
+        return;
+      }
+      const paths = new Set(batch.map(({ file }) => file.path));
+      setState((current) => {
+        if (!current || current.root !== state.root || getSourceKey(current.source) !== sourceKey) {
+          return current;
+        }
+        const files = current.files.map((file) =>
+          paths.has(file.path)
+            ? {
+                ...file,
+                sections: file.sections.map((section) => loaded.get(section) ?? section),
+              }
+            : file,
+        );
+        return { ...current, files };
+      });
+      setItemVersionByKey((current) => {
+        const next = { ...current };
+        for (const path of paths) {
+          next[path] = (current[path] ?? 0) + 1;
+        }
+        return next;
+      });
+    });
     return () => {
       canceled = true;
+      for (const { key } of batch) {
+        keys.delete(key);
+      }
     };
-  }, [bumpItemVersion, diffSearchQuery, fileFilteredFiles, preferences.showWhitespace, state]);
+  }, [
+    hasDiffSearchQuery,
+    fileFilteredFiles,
+    preferences.showWhitespace,
+    state,
+    setState,
+    setItemVersionByKey,
+  ]);
 
   useEffect(() => {
     let canceled = false;
@@ -1050,33 +1057,32 @@ export default function App({
       () => {},
     );
 
+    let configured = !!initialConfig;
     if (!initialConfig) {
       window.codiff.getConfig().then(
         (nextConfig) => {
-          if (!canceled) {
-            const nextPreferences = getPreferencesFromConfig(nextConfig);
-            preferencesRef.current = nextPreferences;
-            setCodiffConfig(nextConfig);
-            setPreferences(nextPreferences);
-            setConfigLoaded(true);
+          if (!canceled && !configured) {
+            preferencesRef.current = nextConfig.settings;
+            configure(nextConfig);
           }
         },
         () => {
           if (!canceled) {
-            setConfigLoaded(true);
+            configure();
           }
         },
       );
     }
 
     const removeConfigListener = window.codiff.onConfigChanged((nextConfig) => {
+      configured = true;
       const previousShowWhitespace = preferencesRef.current.showWhitespace;
-      const nextPreferences = getPreferencesFromConfig(nextConfig);
+      const nextPreferences = nextConfig.settings;
       preferencesRef.current = nextPreferences;
-      setCodiffConfig(nextConfig);
-      setPreferences(nextPreferences);
+      configure(nextConfig);
 
-      if (previousShowWhitespace === nextPreferences.showWhitespace) {
+      // The requested source wins over refreshing the old checkout.
+      if (previousShowWhitespace === nextPreferences.showWhitespace || readPendingSource()) {
         return;
       }
 
@@ -1099,7 +1105,7 @@ export default function App({
 
           const orderedState = {
             ...nextState,
-            files: sortFiles(nextState.files),
+            files: sortFiles(nextState.files, preferencesRef.current.productionFirst ?? true),
           };
           const nextSelectedPath =
             selectedPathRef.current &&
@@ -1117,7 +1123,7 @@ export default function App({
           setSelectedPath(nextSelectedPath);
           setReloadDeltaPaths(new Set());
           setItemVersionByKey({});
-          setReviewComments(getReviewCommentsFromState(orderedState));
+          setReviewComments((current) => getRefreshedReviewComments(orderedState, current));
           setViewed(nextViewed);
           setCollapsed(getCollapsedViewedPaths(orderedState.files, nextViewed));
           setExpandedReviewKeys(new Set());
@@ -1138,6 +1144,9 @@ export default function App({
   }, [
     getRepositoryState,
     initialConfig,
+    readPendingSource,
+    configure,
+    setState,
     setCollapsed,
     setExpandedReviewKeys,
     setItemVersionByKey,
@@ -1264,11 +1273,9 @@ export default function App({
       selectedPath: selectedPathRef.current,
       source: currentState.source,
       useActiveTarget:
-        mainModeRef.current === 'review' &&
-        sidebarModeRef.current === 'walkthrough' &&
-        narrativeWalkthroughRef.current != null,
+        sidebarModeRef.current === 'walkthrough' && narrativeWalkthroughRef.current != null,
     });
-  }, [activeReviewCommandTargetRef, mainModeRef, narrativeWalkthroughRef, sidebarModeRef]);
+  }, [activeReviewCommandTargetRef, narrativeWalkthroughRef, sidebarModeRef]);
 
   const openSelectedFile = useCallback(() => {
     const target = getReviewCommandTarget();
@@ -1278,17 +1285,72 @@ export default function App({
     }
   }, [getReviewCommandTarget, openFile]);
 
+  const selectedOrSearchPath = activeDiffSearchMatch?.filePath ?? selectedPath;
+  const visibleSelectedPath =
+    selectedOrSearchPath && visibleFiles.some((file) => file.path === selectedOrSearchPath)
+      ? selectedOrSearchPath
+      : (visibleFiles[0]?.path ?? null);
+  const justViewed = useRef<ChangedFile | null>(null);
+  const lastOrder = useRef(preferences.productionFirst);
+  useEffect(() => {
+    if (lastOrder.current !== preferences.productionFirst) {
+      lastOrder.current = preferences.productionFirst;
+      const path = selectedPathRef.current;
+      if (path && visibleFiles.some((file) => file.path === path)) {
+        scrollPathIntoReview(path, 'instant');
+      }
+    }
+  }, [preferences.productionFirst, visibleFiles, scrollPathIntoReview]);
+
   const shouldDeferHunkNavigation = useCallback(
     () => sidebarModeRef.current === 'walkthrough' && narrativeWalkthroughRef.current != null,
     [narrativeWalkthroughRef, sidebarModeRef],
   );
   const { closeCommandBar, commandBarVisible, shortcutsHelpVisible } = useAppKeyboardShortcuts({
     keymap: codiffConfig.keymap,
-    navigateHunks,
+    navigateHunks: (direction) => {
+      const file = justViewed.current;
+      justViewed.current = null;
+      if (
+        direction === 1 &&
+        file &&
+        file.path === visibleSelectedPath &&
+        visibleFiles.includes(file) &&
+        viewedRef.current[file.path] === file.fingerprint
+      ) {
+        const path = nextUnviewedPath(visibleFiles, viewedRef.current, file.path);
+        if (path) {
+          setSelectedPath(path);
+          scrollPathIntoReview(path, 'instant');
+          return;
+        }
+      }
+      navigateHunks(direction);
+    },
     onFocusFileFilter: focusFileFilter,
     onOpenDiffSearch: openDiffSearch,
     onOpenSelectedFile: openSelectedFile,
     onToggleSidebar: toggleSidebar,
+    onToggleViewed: () => {
+      if (pendingSource) {
+        return;
+      }
+      const walkthrough = shouldDeferHunkNavigation();
+      const target = walkthrough ? getReviewCommandTarget() : null;
+      const file = walkthrough
+        ? target?.file
+        : visibleFiles.find((file) => file.path === visibleSelectedPath);
+      if (!file) {
+        return;
+      }
+      const identity = target?.reviewIdentity ?? getFileReviewIdentity(file);
+      const isViewed = isReviewIdentityViewed(viewedRef.current, identity);
+      justViewed.current = !isViewed && !walkthrough ? file : null;
+      toggleViewed(file, isViewed, identity);
+      if (justViewed.current) {
+        scrollPathIntoReview(file.path, 'instant');
+      }
+    },
     onToggleWordWrap: toggleWordWrap,
     shouldDeferHunkNavigation,
     sidebarCollapsed,
@@ -1296,42 +1358,47 @@ export default function App({
 
   useEffect(() => window.codiff.onFindInDiffs(openDiffSearch), [openDiffSearch]);
 
-  const loadHistoryPage = useCallback((source: ReviewSource | null, nextLimit: number) => {
-    const request = historyRequestRef.current + 1;
-    historyRequestRef.current = request;
-    setHistoryLoading(true);
-    window.codiff
-      .getRepositoryHistory(nextLimit, source ?? undefined)
-      .then((history) => {
-        if (historyRequestRef.current !== request) {
-          return;
-        }
+  const loadHistoryPage = useCallback(
+    (source: ReviewSource | null, nextLimit: number) => {
+      const request = historyRequestRef.current + 1;
+      historyRequestRef.current = request;
+      setHistory({ loading: true });
+      window.codiff
+        .getRepositoryHistory(nextLimit, source ?? undefined)
+        .then((history) => {
+          if (historyRequestRef.current !== request) {
+            return;
+          }
 
-        setHistoryEntries(history.entries);
-        setHistoryLimit(nextLimit);
-        setHistoryHasMore(history.entries.length >= nextLimit);
-      })
-      .catch(() => {
-        if (historyRequestRef.current === request) {
-          setHistoryHasMore(false);
-        }
-      })
-      .finally(() => {
-        if (historyRequestRef.current === request) {
-          setHistoryLoading(false);
-        }
-      });
-  }, []);
+          setHistory({
+            entries: history.entries,
+            hasMore: history.entries.length >= nextLimit,
+            limit: nextLimit,
+          });
+        })
+        .catch(() => {
+          if (historyRequestRef.current === request) {
+            setHistory({ hasMore: false });
+          }
+        })
+        .finally(() => {
+          if (historyRequestRef.current === request) {
+            setHistory({ loading: false });
+          }
+        });
+    },
+    [setHistory],
+  );
 
   useEffect(() => {
     if (sidebarMode === 'history' && historyNeedsLoad && !pendingSource) {
       const timer = window.setTimeout(() => {
-        setHistoryNeedsLoad(false);
+        setHistory({ needsLoad: false });
         loadHistoryPage(historySource, HISTORY_PAGE_SIZE);
       }, 0);
       return () => window.clearTimeout(timer);
     }
-  }, [historyNeedsLoad, historySource, loadHistoryPage, pendingSource, sidebarMode]);
+  }, [historyNeedsLoad, historySource, loadHistoryPage, pendingSource, sidebarMode, setHistory]);
 
   const loadMoreHistory = useCallback(() => {
     if (!historyNeedsLoad && !historyLoading && historyHasMore) {
@@ -1348,11 +1415,11 @@ export default function App({
 
   const activatePath = useCallback(
     (path: string) => {
-      setMainMode('review');
+      justViewed.current = null;
       setSelectedPath(path);
       scrollPathIntoReview(path, 'smooth');
     },
-    [scrollPathIntoReview, setMainMode, setSelectedPath],
+    [scrollPathIntoReview, setSelectedPath],
   );
 
   // Refresh the current review in place.
@@ -1367,7 +1434,7 @@ export default function App({
 
     const request = sourceRequestRef.current + 1;
     sourceRequestRef.current = request;
-    getRepositoryState(getRefreshSource(previousState.source))
+    return getRepositoryState(getRefreshSource(previousState.source))
       .then((nextState) => {
         if (sourceRequestRef.current !== request) {
           return;
@@ -1375,7 +1442,7 @@ export default function App({
 
         const orderedState = {
           ...nextState,
-          files: sortFiles(nextState.files),
+          files: sortFiles(nextState.files, preferencesRef.current.productionFirst ?? true),
         };
         const changedPaths = getChangedPaths(previousState.files, orderedState.files);
         const walkthroughNeedsRefresh = haveChangedFiles(previousState.files, orderedState.files);
@@ -1421,8 +1488,7 @@ export default function App({
         );
         setReviewComments((current) => getRefreshedReviewComments(orderedState, current));
         const nextHistorySource = getHistorySource(orderedState.source) ?? historySourceRef.current;
-        setHistorySource(nextHistorySource);
-        setHistoryNeedsLoad(false);
+        setHistory({ needsLoad: false, source: nextHistorySource });
         loadHistoryPage(nextHistorySource && getRefreshSource(nextHistorySource), historyLimit);
         setSelectedPath((current) =>
           current != null && orderedState.files.some((file) => file.path === current)
@@ -1436,11 +1502,13 @@ export default function App({
           setMainMode('review');
         }
         setLocalChangesDetected(false);
+        return orderedState.source;
       })
       .catch((error: unknown) => {
         if (sourceRequestRef.current === request) {
           window.alert(`Could not refresh changes.\n\n${getRepositoryLoadError(error).message}`);
         }
+        return undefined;
       });
   }, [
     bumpItemVersion,
@@ -1448,6 +1516,8 @@ export default function App({
     historyLimit,
     loadHistoryPage,
     mainModeRef,
+    setHistory,
+    setState,
     pendingSource,
     refreshWalkthroughForState,
     setCollapsed,
@@ -1457,10 +1527,6 @@ export default function App({
     setSelectedPath,
     setViewed,
   ]);
-
-  // ⌘R / the View menu's "Refresh Changes" item route here from the main
-  // process instead of reloading the window.
-  useEffect(() => window.codiff.onRefreshRequest(refreshRepository), [refreshRepository]);
 
   useEffect(() => {
     const writeCurrentReloadSelection = () => {
@@ -1480,19 +1546,22 @@ export default function App({
     (
       source: ReviewSource,
       {
+        force = false,
         fromBrowser = false,
         throwOnError = false,
-      }: { fromBrowser?: boolean; throwOnError?: boolean } = {},
+      }: { force?: boolean; fromBrowser?: boolean; throwOnError?: boolean } = {},
     ): Promise<void> => {
       const currentState = stateRef.current;
       const sourceKey = getSourceKey(source);
-      const currentDisplaySource = pendingSource ?? currentState?.source ?? source;
+      const currentDisplaySource = readPendingSource() ?? currentState?.source;
       setBrowserReviewError(null);
       if (
-        getSourceKey(currentDisplaySource) === sourceKey ||
-        (source.type === 'pull-request' &&
-          currentDisplaySource.type === 'pull-request' &&
-          source.url.toLowerCase() === currentDisplaySource.url.toLowerCase())
+        !force &&
+        currentDisplaySource &&
+        (getSourceKey(currentDisplaySource) === sourceKey ||
+          (source.type === 'pull-request' &&
+            currentDisplaySource.type === 'pull-request' &&
+            source.url.toLowerCase() === currentDisplaySource.url.toLowerCase()))
       ) {
         return Promise.resolve();
       }
@@ -1506,7 +1575,9 @@ export default function App({
       const request = sourceRequestRef.current + 1;
       sourceRequestRef.current = request;
       setPendingSource(source);
-      setLoadError(null);
+      if (currentState) {
+        setLoadError(null);
+      }
       resetCommentFocus();
       setReloadDeltaPaths(new Set());
       resetDiffSearch();
@@ -1516,7 +1587,15 @@ export default function App({
       setScrollTarget(null);
       setMainMode('review');
 
-      return getRepositoryState(source)
+      const loadSource = async (): Promise<RepositoryState> => {
+        const { showWhitespace } = preferencesRef.current;
+        const nextState = await getRepositoryState(source);
+        return sourceRequestRef.current === request &&
+          showWhitespace !== preferencesRef.current.showWhitespace
+          ? loadSource()
+          : nextState;
+      };
+      return loadSource()
         .then((nextState) => {
           if (sourceRequestRef.current !== request) {
             return;
@@ -1524,9 +1603,9 @@ export default function App({
 
           const orderedState = {
             ...nextState,
-            files: sortFiles(nextState.files),
+            files: sortFiles(nextState.files, preferencesRef.current.productionFirst ?? true),
           };
-          const session = sourceSessionsRef.current.get(getSourceKey(orderedState.source));
+          const session = readSession(orderedState);
           const nextViewed = readViewedForState(orderedState, session?.viewed);
           const nextSelectedPath =
             session?.selectedPath &&
@@ -1561,18 +1640,24 @@ export default function App({
           stateGenerationRef.current += 1;
           stateRef.current = orderedState;
           setState(orderedState);
+          setLoadError(null);
           const nextHistorySource = getHistorySource(orderedState.source) ?? historySource;
-          setHistorySource(nextHistorySource);
           if (
             nextHistorySource &&
             (nextHistorySource.type === 'pull-request' || historySource?.type === 'pull-request') &&
-            (!historySource || getSourceKey(historySource) !== getSourceKey(nextHistorySource))
+            (!historySource ||
+              historySourceKey(historySource) !== historySourceKey(nextHistorySource))
           ) {
             historyRequestRef.current += 1;
-            setHistoryEntries([]);
-            setHistoryHasMore(false);
-            setHistoryLoading(false);
-            setHistoryNeedsLoad(true);
+            setHistory({
+              entries: [],
+              hasMore: false,
+              loading: false,
+              needsLoad: true,
+              source: nextHistorySource,
+            });
+          } else {
+            setHistory({ source: nextHistorySource });
           }
           setCollapsed(nextCollapsed);
           setExpandedReviewKeys(nextExpandedReviewKeys);
@@ -1589,7 +1674,7 @@ export default function App({
           setWalkthroughError(
             sessionWalkthroughIsCurrent ? (session.walkthroughError ?? null) : null,
           );
-          setWalkthroughLoading(false);
+          cancelWalkthroughRequest();
           setWalkthroughUnread(false);
           setLocalChangesDetected(false);
           setPendingSource(null);
@@ -1607,7 +1692,6 @@ export default function App({
             } else if (!throwOnError) {
               setLoadError(getRepositoryLoadError(error));
             }
-            setWalkthroughLoading(false);
             setPendingSource(null);
           }
           if (throwOnError) {
@@ -1619,11 +1703,15 @@ export default function App({
       activeReviewCommentDraftRef,
       getRepositoryState,
       historySource,
-      pendingSource,
+      readPendingSource,
+      setPendingSource,
       refreshWalkthroughForState,
       resetCommentFocus,
       resetDiffSearch,
       saveCurrentSourceSession,
+      setHistory,
+      setState,
+      readSession,
       setCollapsed,
       setExpandedReviewKeys,
       setItemVersionByKey,
@@ -1633,7 +1721,7 @@ export default function App({
       setSelectedPath,
       setViewed,
       setWalkthroughError,
-      setWalkthroughLoading,
+      cancelWalkthroughRequest,
       setWalkthroughUnread,
       sidebarModeRef,
       updateActiveReviewCommentDraft,
@@ -1728,27 +1816,27 @@ export default function App({
     setTerminalHelperInstalling(true);
     window.codiff
       .installTerminalHelper()
-      .then((status) => setTerminalHelperStatus(status))
+      .then((status) => updateDesktop({ terminalHelperStatus: status }))
       .catch(() => {
-        setTerminalHelperStatus(defaultTerminalHelperStatus);
+        updateDesktop({ terminalHelperStatus: defaultTerminalHelperStatus });
       })
       .finally(() => {
         setTerminalHelperInstalling(false);
       });
-  }, []);
+  }, [updateDesktop]);
 
   const installAgentSkill = useCallback(() => {
     setAgentSkillInstalling(true);
     window.codiff
       .installAgentSkill()
-      .then((status) => setAgentSkillStatus(status))
+      .then((status) => updateDesktop({ agentSkillStatus: status }))
       .catch(() => {
-        setAgentSkillStatus(defaultAgentSkillStatus);
+        updateDesktop({ agentSkillStatus: defaultAgentSkillStatus });
       })
       .finally(() => {
         setAgentSkillInstalling(false);
       });
-  }, []);
+  }, [updateDesktop]);
 
   const activeAgentBackend = codiffConfig.settings.agentBackend;
   useEffect(() => {
@@ -1758,33 +1846,163 @@ export default function App({
       .catch(() => defaultAgentSkillStatus)
       .then((status) => {
         if (!canceled) {
-          setAgentSkillStatus(status);
+          updateDesktop({ agentSkillStatus: status });
         }
       });
     return () => {
       canceled = true;
     };
-  }, [activeAgentBackend]);
+  }, [activeAgentBackend, updateDesktop]);
   const unavailableAgent = walkthroughError?.code && unavailableAgentByCode[walkthroughError.code];
   const showAgentUnavailablePanel =
     sidebarMode === 'walkthrough' &&
     !narrativeWalkthrough &&
     !walkthroughLoading &&
     unavailableAgent;
+  const [commitBusy, setCommitBusy] = useState(false);
+  const reviewNavigation = useMemo(
+    () => ({ ...narrativeNavigation, enterCommit: openCommitView }),
+    [narrativeNavigation, openCommitView],
+  );
+  const workspace = useInboxWorkspace({
+    commitPanel:
+      showPlainCommitView && state
+        ? (active, notify) => (
+            <CommitView
+              branch={state.branch}
+              draft={narrativeNavigation}
+              key={state.root}
+              model={plainCommitModel}
+              onCommit={async (request) => {
+                setCommitBusy(true);
+                const generation = sourceRequestRef.current;
+                try {
+                  const result = await commitWalkthrough(request);
+                  if (result.status === 'committed' && generation === sourceRequestRef.current) {
+                    closeCommitView();
+                    if (!request.amendHead) {
+                      narrativeNavigation.setCommitSubject('');
+                      narrativeNavigation.setCommitBody('');
+                    }
+                    notify(
+                      (request.amendHead ? 'Amended ' : 'Committed ') + result.hash.slice(0, 8),
+                    );
+                    await refreshRepository();
+                  }
+                  return result;
+                } finally {
+                  setCommitBusy(false);
+                }
+              }}
+              onCommitOutput={subscribeToCommitOutput}
+              onUpdateMessage={updateWalkthroughCommitMessage}
+              panel={{
+                active,
+                getPreviousCommit: window.codiff.getPreviousCommit,
+                render: (content, busy, amendHead) => (
+                  <div hidden={!active}>
+                    <Sheet
+                      busy={busy || !active}
+                      close={closeCommitView}
+                      kind="ib-commit-panel"
+                      side
+                      title={amendHead ? 'Amend ' + amendHead.slice(0, 8) : 'Commit'}
+                    >
+                      {content}
+                    </Sheet>
+                  </div>
+                ),
+              }}
+            />
+          )
+        : undefined,
+    config: codiffConfig,
+    fullscreen: isWindowFullScreen,
+    launch: !!launchOptions.inbox,
+    onLocate: (item, finding) => {
+      // Opening from Inbox can finish before React renders the new review.
+      const review = stateRef.current;
+      const pr = currentPR(review?.source);
+      if (!review || !pr || pr.id.toLowerCase() !== item.id.toLowerCase() || !finding.path) {
+        return false;
+      }
+      const path = finding.path.replace(/^\.\//, '');
+      const file =
+        review.files.find((file) => file.path === path) ??
+        review.files.find((file) => file.oldPath === path);
+      if (!file || !fileHasVisibleDiff(file, preferencesRef.current.showWhitespace)) {
+        return false;
+      }
+      resetDiffSearch();
+      setFileSearchQuery('');
+      setSidebarMode('tree');
+      setMainMode('review');
+      toggleCollapsed(file, true);
+      setSelectedPath(file.path);
+      scrollPathIntoReview(
+        file.path,
+        'instant',
+        pr.headSha === item.headSha ? finding.line : undefined,
+      );
+      return true;
+    },
+    onOpen: async (url) => {
+      await selectSource(
+        { type: 'pull-request', url },
+        { force: true, fromBrowser: true, throwOnError: true },
+      );
+      if (sidebarMode !== 'walkthrough') {
+        setSidebarMode('tree');
+      }
+    },
+    onRefresh: refreshRepository,
+    review: {
+      discard: deleteComment,
+      discussionKey: `${state?.generatedAt}:${discussionVersion}`,
+      draftScope: state?.draftScope,
+      edit: savePendingComment,
+      pending: pendingReviewComments,
+      resolve: (ids) => {
+        if (stateRef.current?.source !== state?.source) {
+          return;
+        }
+        setReviewComments((comments) =>
+          comments.filter((comment) => !comment.isReadOnly || !ids.has(comment.id)),
+        );
+      },
+      status: state?.source.type === 'pull-request' ? state.source.reviewStatus : undefined,
+      submit: submitPullRequestReview,
+      submitting: pullRequestReviewSubmitting != null,
+    },
+    sidebar,
+    source: pendingSource ?? state?.source,
+  });
+  const refreshWorkspace = workspace.visible ? workspace.refresh : refreshRepository;
+  useEffect(() => window.codiff.onRefreshRequest(refreshWorkspace), [refreshWorkspace]);
+
   const markInitialContentReady = useInitialWindowReveal(
     configLoaded &&
       Boolean(
+        workspace.controls ||
         loadError ||
         (state &&
           (state.files.length === 0 ||
             visibleFiles.length === 0 ||
-            showPlainCommitView ||
             showAgentUnavailablePanel ||
             showNarrativeWalkthrough)),
       ),
   );
   const agentLabel = getAgentLabel(activeAgentBackend);
   const agentSkillLabel = `${agentLabel} Skill`;
+
+  const startupBar = workspace.controls && (
+    <div
+      className={'app-shell ib-fallback' + (isWindowFullScreen ? ' window-fullscreen' : '')}
+      inert={workspace.visible}
+    >
+      <ReviewTopBar actions={workspace.toolbar} workspaceControls={workspace.controls} />
+    </div>
+  );
 
   if (loadError) {
     const showFirstRun =
@@ -1793,55 +2011,64 @@ export default function App({
       !terminalHelperStatus.installed;
 
     return (
-      <main className="empty-state">
-        <div className="empty-panel squircle">
-          {showFirstRun ? (
-            <FirstRunPanel
-              agentSkillInstalled={agentSkillStatus.installed}
-              agentSkillInstalling={agentSkillInstalling}
-              agentSkillLabel={agentSkillLabel}
-              installing={terminalHelperInstalling}
-              onInstallAgentSkill={installAgentSkill}
-              onInstallTerminalHelper={installTerminalHelper}
-            />
-          ) : (
-            <RepositoryLoadErrorPanel error={loadError} />
-          )}
-        </div>
-      </main>
+      <>
+        {startupBar}
+        <main className="empty-state" inert={workspace.visible}>
+          <div className="empty-panel squircle">
+            {showFirstRun ? (
+              <FirstRunPanel
+                agentSkillInstalled={agentSkillStatus.installed}
+                agentSkillInstalling={agentSkillInstalling}
+                agentSkillLabel={agentSkillLabel}
+                installing={terminalHelperInstalling}
+                onInstallAgentSkill={installAgentSkill}
+                onInstallTerminalHelper={installTerminalHelper}
+              />
+            ) : (
+              <RepositoryLoadErrorPanel error={loadError} />
+            )}
+          </div>
+        </main>
+        {workspace.view}
+      </>
     );
   }
 
   if (!state || !configLoaded) {
     return (
-      <main className={`loading${launchOptions.walkthrough ? ' codex' : ' pulse'}`}>
-        {launchOptions.walkthrough ? (
-          <WalkthroughProgress
-            phase={walkthroughProgress.phase}
-            responseLabelIndex={walkthroughProgress.responseLabelIndex}
-            stageRevision={walkthroughProgress.stageRevision}
-          />
-        ) : (
-          <span className="startup-loading-message">Thinking…</span>
-        )}
-      </main>
+      <>
+        {startupBar}
+        <main
+          className={`loading${launchOptions.walkthrough ? ' codex' : ' pulse'}`}
+          inert={workspace.visible}
+        >
+          {launchOptions.walkthrough ? (
+            <WalkthroughProgress
+              phase={walkthroughProgress.phase}
+              responseLabelIndex={walkthroughProgress.responseLabelIndex}
+              stageRevision={walkthroughProgress.stageRevision}
+            />
+          ) : (
+            <span className="startup-loading-message">Thinking…</span>
+          )}
+        </main>
+        {workspace.view}
+      </>
     );
   }
 
-  const selectedOrSearchPath = activeDiffSearchMatch?.filePath ?? selectedPath;
-  const visibleSelectedPath =
-    selectedOrSearchPath && visibleFiles.some((file) => file.path === selectedOrSearchPath)
-      ? selectedOrSearchPath
-      : (visibleFiles[0]?.path ?? null);
   const isPullRequest = state.source.type === 'pull-request';
   const reviewedBase = state.source.type === 'pull-request' ? state.source.baseSha : undefined;
   const reviewedHead = state.source.type === 'pull-request' ? state.source.headSha : undefined;
   const isSwitchingSource = pendingSource != null;
 
-  const repositoryPathParts = splitRepositoryPath(state.root);
-  const sidebarSourceLabel =
-    state.source.type !== 'working-tree' ? getSourceLabel(state.source) : null;
-  const pullRequestUrl = state.source.type === 'pull-request' ? state.source.url : null;
+  const reviewHeader = isSwitchingSource ? null : workspace.reviewHeader;
+  const source = pendingSource ?? state.source;
+  const repository = reviewHeader?.repository ?? state.root;
+  const baseRef =
+    source.type === 'pull-request' ? (reviewHeader?.baseRef ?? source.baseRef) : undefined;
+  const branch = source.type === 'pull-request' ? baseRef : state.branch;
+  const sourceLabel = source.type === 'working-tree' ? 'Local changes' : getSourceLabel(source);
   const emptySourceDetail = getEmptySourceDetail(state.source, state.root);
 
   const diffLineHeight = getCodeFontLineHeight(
@@ -1875,6 +2102,7 @@ export default function App({
     collapsed,
     comments: visibleReviewComments,
     commitMetadata,
+    compactSourceDescription: !!reviewHeader,
     diffLineHeight,
     diffStyle,
     disableWorkerPool: disableCodeViewWorkerPool,
@@ -1912,22 +2140,25 @@ export default function App({
     searchQuery: diffSearchQuery,
     showWhitespace,
     source: state.source,
-    sourceDescriptionActions: isPullRequest ? (
-      <PullRequestReviewButtons
-        disabled={pullRequestReviewSubmitting != null}
-        draftScope={state.draftScope}
-        hasPendingComments={hasPendingReviewComments}
-        key={state.draftScope}
-        onSubmitReview={submitPullRequestReview}
-        reviewedBase={reviewedBase}
-        reviewedHead={reviewedHead}
-        reviewStatus={state.source.type === 'pull-request' ? state.source.reviewStatus : undefined}
-        showCommentReview={
-          state.source.type === 'pull-request' &&
-          (state.source.provider === 'github' || state.source.host === 'github.com')
-        }
-      />
-    ) : undefined,
+    sourceDescriptionActions:
+      isPullRequest && !workspace.reviewHeader ? (
+        <PullRequestReviewButtons
+          disabled={pullRequestReviewSubmitting != null}
+          draftScope={state.draftScope}
+          hasPendingComments={hasPendingReviewComments}
+          key={state.draftScope}
+          onSubmitReview={submitPullRequestReview}
+          reviewedBase={reviewedBase}
+          reviewedHead={reviewedHead}
+          reviewStatus={
+            state.source.type === 'pull-request' ? state.source.reviewStatus : undefined
+          }
+          showCommentReview={
+            state.source.type === 'pull-request' &&
+            (state.source.provider === 'github' || state.source.host === 'github.com')
+          }
+        />
+      ) : undefined,
     sourceDescriptionAssetUrls: state.descriptionAssetUrls,
     supportsReviewCommentActions: isPullRequest,
     theme: preferences.theme,
@@ -1977,70 +2208,61 @@ export default function App({
     },
   ] satisfies ReadonlyArray<ReviewModeItem<typeof sidebarMode>>;
 
-  return (
+  const reviewShell = (
     <div
       className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${
         commandBarVisible ? ' command-bar-open' : ''
       }${isWindowFullScreen ? ' window-fullscreen' : ''}`}
-      data-sidebar-position={preferences.sidebarPosition}
+      inert={workspace.visible}
       style={{
         ...getCodeThemeStyle(codiffConfig.codeTheme),
-        gridTemplateColumns: sidebarCollapsed
-          ? undefined
-          : preferences.sidebarPosition === 'right'
-            ? `minmax(0, 1fr) 0 ${sidebarWidth}px`
-            : `${sidebarWidth}px 0 minmax(0, 1fr)`,
+        gridTemplateColumns: sidebarCollapsed ? undefined : sidebar.gridTemplateColumns,
       }}
     >
       <div aria-hidden className="window-drag-region" />
       <ReviewTopBar
         actions={
-          <CopyCommentsButton
-            comments={isSwitchingSource ? emptyReviewComments : reviewComments}
-            files={orderedFiles}
-            reviewCommentsPrefix={preferences.reviewCommentsPrefix}
-            showWhitespace={showWhitespace}
-          />
-        }
-        context={
           <>
-            {state.branch ? (
-              <span className="review-top-bar-branch" title={state.branch}>
-                {state.branch}
-              </span>
-            ) : null}
-            {sidebarSourceLabel ? (
-              pullRequestUrl ? (
-                <a
-                  className="review-top-bar-source"
-                  href={pullRequestUrl}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  <span className="review-top-bar-source-label">{sidebarSourceLabel}</span>
-                  <ArrowSquareOut aria-hidden size={14} weight="bold" />
-                </a>
-              ) : (
-                <span className="review-top-bar-source">
-                  <span className="review-top-bar-source-label">{sidebarSourceLabel}</span>
-                </span>
-              )
-            ) : null}
+            {reviewHeader?.actions}
+            {!isSwitchingSource && source.type === 'working-tree' && state.files.length > 0 && (
+              <Button
+                aria-expanded={showPlainCommitView}
+                className="review-commit-button"
+                disabled={commitBusy}
+                onClick={showPlainCommitView ? closeCommitView : openCommitView}
+              >
+                Commit
+              </Button>
+            )}
+            <CopyCommentsButton
+              comments={isSwitchingSource ? emptyReviewComments : reviewComments}
+              files={orderedFiles}
+              reviewCommentsPrefix={preferences.reviewCommentsPrefix}
+              showWhitespace={showWhitespace}
+            />
+            {workspace.toolbar}
           </>
         }
         mode={sidebarMode}
-        modes={reviewModes}
-        onModeChange={changeReviewMode}
+        modes={sidebarCollapsed ? reviewModes : undefined}
+        onModeChange={(mode) => {
+          expandSidebar();
+          changeReviewMode(mode);
+        }}
         onToggleSidebar={toggleSidebar}
         repository={
-          <span className="review-top-bar-repository review-top-bar-repository-path">
-            <span className="review-top-bar-repository-head">{repositoryPathParts.head}</span>
-            <span className="review-top-bar-repository-tail">{repositoryPathParts.tail}</span>
-          </span>
+          <div className="ib ib-row review-source-title">
+            {reviewHeader?.title ??
+              (source.type === 'pull-request' ? (
+                <ReviewSourceLink label={sourceLabel} url={source.url} />
+              ) : (
+                <span className="ib-title ib-ellipsis" title={state.root}>
+                  {sourceLabel}
+                </span>
+              ))}
+          </div>
         }
-        repositoryTooltip={state.root}
         sidebarCollapsed={sidebarCollapsed}
-        sidebarPosition={preferences.sidebarPosition}
         sourceMenu={
           <OpenReviewSourceMenu
             onOpen={showOpenReviewSourceDialog}
@@ -2051,6 +2273,7 @@ export default function App({
           codiffConfig.keymap,
           'toggleSidebar',
         )})`}
+        workspaceControls={workspace.controls}
       />
       <RepositoryChangeBanner
         onRefresh={refreshRepository}
@@ -2089,22 +2312,37 @@ export default function App({
           onOpen={(value) => openReviewSource(openReviewSourceKind, value)}
         />
       ) : null}
-      <KeyboardShortcutsHelp keymap={codiffConfig.keymap} visible={shortcutsHelpVisible} />
+      <KeyboardShortcutsHelp
+        keymap={codiffConfig.keymap}
+        visible={shortcutsHelpVisible}
+        walkthrough={showNarrativeWalkthrough}
+      />
       <aside className="squircle sidebar">
+        {!sidebarCollapsed && (
+          <ReviewNavigation
+            baseRef={baseRef}
+            branch={branch}
+            mode={sidebarMode}
+            modes={reviewModes}
+            onModeChange={changeReviewMode}
+            repository={repository}
+          />
+        )}
         {sidebarMode === 'pull-requests' ? null : (
           <Sidebar
             commitFiles={state.files}
-            commitViewOpen={showPlainCommitView}
             currentSource={pendingSource ?? state.source}
             files={visibleFiles}
+            findings={workspace.findings}
             historyEntries={historyEntries}
             historyHasMore={historyHasMore}
             historyLoading={historyLoading}
             historySource={historySource}
             keymap={codiffConfig.keymap}
             mode={sidebarMode}
-            narrativeNavigation={narrativeNavigation}
+            narrativeNavigation={reviewNavigation}
             narrativeWalkthrough={narrativeWalkthrough}
+            nextUnviewed={nextUnviewedPath(visibleFiles, viewed, visibleSelectedPath)}
             onActivatePath={activatePath}
             onLoadMoreHistory={loadMoreHistory}
             onRetryWalkthrough={
@@ -2117,7 +2355,9 @@ export default function App({
             }
             onSelectSource={selectSource}
             onShareWalkthrough={enabledShareWalkthrough}
-            onToggleCommitView={showPlainCommitView ? closeCommitView : openCommitView}
+            onSort={workspace.setProductionFirst}
+            productionFirst={preferences.productionFirst ?? true}
+
             reloadDeltaPaths={reloadDeltaPaths}
             searchQuery={sidebarMode === 'history' ? historySearchQuery : fileSearchQuery}
             selectedPath={visibleSelectedPath}
@@ -2142,16 +2382,22 @@ export default function App({
         {updateStatus ? (
           <UpdatePill
             onApply={() => {
-              window.codiff.applyUpdate().then(setUpdateStatus, () => {});
+              window.codiff.applyUpdate().then(
+                (updateStatus) => updateDesktop({ updateStatus }),
+                () => {},
+              );
             }}
             onDismiss={() => {
-              window.codiff.dismissUpdate().then(setUpdateStatus, () => {});
+              window.codiff.dismissUpdate().then(
+                (updateStatus) => updateDesktop({ updateStatus }),
+                () => {},
+              );
             }}
             status={updateStatus}
           />
         ) : null}
       </aside>
-      <div aria-hidden className="sidebar-resizer" onPointerDown={resizeSidebar} />
+      <div aria-hidden className="sidebar-resizer" onPointerDown={sidebar.resizeSidebar} />
       <main className="review">
         {!isSwitchingSource && reviewedHead && (
           <EarlierReviewDrafts
@@ -2188,19 +2434,11 @@ export default function App({
               </div>
             </div>
           </div>
-        ) : showPlainCommitView ? (
-          <CommitView
-            branch={state.branch}
-            draft={narrativeNavigation}
-            model={plainCommitModel}
-            onCommit={commitWalkthrough}
-            onCommitOutput={subscribeToCommitOutput}
-            onUpdateMessage={updateWalkthroughCommitMessage}
-          />
         ) : showNarrativeWalkthrough && narrativeWalkthrough ? (
           <NarrativeWalkthroughView
             files={state.files}
-            navigation={narrativeNavigation}
+            keymap={codiffConfig.keymap}
+            navigation={reviewNavigation}
             onActiveReviewTargetChange={updateActiveWalkthroughReviewTarget}
             onCommit={commitWalkthrough}
             onCommitOutput={subscribeToCommitOutput}
@@ -2226,6 +2464,7 @@ export default function App({
           <div className="review-request-empty">
             <PullRequestSourceDescription
               actions={commonReviewProps.sourceDescriptionActions}
+              compactSourceDescription={commonReviewProps.compactSourceDescription}
               descriptionAssetUrls={state.descriptionAssetUrls}
               key={state.source.url}
               keymap={codiffConfig.keymap}
@@ -2252,6 +2491,24 @@ export default function App({
               ) : (
                 <span>{emptySourceDetail.text}</span>
               )}
+              {state.source.type === 'working-tree' && (
+                <div className="ib-row empty-review-actions">
+                  <Button
+                    disabled={!historyEntries.length}
+                    onClick={() => selectSource({ ref: historyEntries[0].ref, type: 'commit' })}
+                  >
+                    Latest commit
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      expandSidebar();
+                      changeSidebarMode('pull-requests');
+                    }}
+                  >
+                    Browse {reviewProjects.project?.provider === 'gitlab' ? 'MRs' : 'PRs'}
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         ) : visibleFiles.length === 0 ? (
@@ -2277,5 +2534,11 @@ export default function App({
         )}
       </main>
     </div>
+  );
+  return (
+    <>
+      {reviewShell}
+      {workspace.view}
+    </>
   );
 }

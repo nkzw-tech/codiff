@@ -1,5 +1,6 @@
 import './App.css';
 import './Desktop.css';
+import './Inbox.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
@@ -8,8 +9,10 @@ import { trackKeyboardLayout } from './config/keyboard-layout.ts';
 import type {} from './global.d.ts';
 import { getCodeHighlighterOptions, preloadCodeView } from './lib/code-view-options.ts';
 
-const initialLaunchOptions = await window.codiff.getLaunchOptions();
-const initialConfig = await window.codiff.getConfig().catch(createDefaultConfig);
+const [initialLaunchOptions, initialConfig] = await Promise.all([
+  window.codiff.getLaunchOptions(),
+  window.codiff.getConfig().catch(createDefaultConfig),
+]);
 preloadCodeView(getCodeHighlighterOptions(initialConfig.codeTheme));
 
 // Reading the layout is asynchronous, so it starts here rather than blocking

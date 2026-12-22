@@ -47,5 +47,12 @@ test('selected path from scroll ignores files without measured positions', () =>
   };
 
   expect(getSelectedPathFromScroll(viewer, files, false)).toBe(thirdFile.path);
-  expect(getTopForItem).toHaveBeenCalledTimes(3);
+});
+
+test('scrolling a large diff samples logarithmically many current offsets', () => {
+  const files = Array.from({ length: 4096 }, (_, index) => createChangedFile(index + '.ts'));
+  const getTopForItem = vi.fn((id: string) => Number.parseInt(id.slice(5), 10) * 100);
+  const viewer = { getScrollTop: () => 310_020, getTopForItem };
+  expect(getSelectedPathFromScroll(viewer, files, false)).toBe('3100.ts');
+  expect(getTopForItem.mock.calls.length).toBeLessThanOrEqual(13);
 });

@@ -62,6 +62,8 @@ In the file tree, press `w` to open a cached walkthrough or generate one for the
 
 On your first interactive `codiff --tui` review, the CLI asks where plain `codiff` should open in the future. That review opens in the terminal either way. You can also set `settings.interface` to `"app"` or `"tui"` in `codiff.jsonc`. Commands specific to an interface go there automatically.
 
+Choose **Settings → General → Default view** or set `settings.defaultView` to `"review"` (default) or `"inbox"` to control what plain `codiff` opens in either interface. Use `codiff .` for local changes or `codiff -i` for Inbox regardless of this preference.
+
 On Windows, extract the release zip, open Codiff, and choose **File > Install Terminal Helper**. Open a new terminal to use `codiff`.
 
 ```bash
@@ -155,6 +157,24 @@ codiff --completions zsh > ~/.zsh/completions/_codiff
 
 Launching Codiff in multiple repositories opens a separate native window for each repository.
 
+## Inbox
+
+Open `codiff -i` to choose individual GitHub repositories and track their pull requests. In the desktop app, switch between Inbox and Review without losing your place in the diff. Use **Review** to edit feedback, comment, request changes or approve. **Merge** opens the checks and merge options.
+
+On macOS, enable background updates during setup. Choose **Monitor** for GitHub updates alone, **Review** for agent findings, or **Automate** to start a discussion for actionable findings. Publishing a review or merging requires an explicit action.
+
+Agents can read the local cache with `codiff inbox list --json` and `codiff inbox show 'owner/repo#42' --json`. See the [CLI guide](docs/inbox-cli.md) and [webhook and self-hosting guide](docs/inbox-relay.md).
+
+## Desktop review
+
+The file tree and diff use the same order. Production files come first, followed by tests and other files. Choose **Path** beside the file filter or turn off **Production first** in Settings → Diffs to restore path order. Walkthroughs keep their authored sequence.
+
+Inbox and Review use the same file paths to estimate production changes. Benchmarks, evaluations and fixtures count as tests. Standalone playgrounds and tools count as other files. Source code under paths like `src/tools/` still counts as production.
+
+With focus outside an editor or input, use **J** and **K** to move between hunks and comments or between walkthrough steps. **V** toggles Viewed. In the file tree, press **V** to mark a file viewed, then **J** to jump to the next unviewed file in the filtered list. The search wraps around once.
+
+For local changes, open **Commit** in the top right to select files and edit the message alongside the diff. Choose **Amend Previous Commit** to load the latest commit message. **Amend** rewrites that commit locally with the selected files. Deselect all files to edit just the message.
+
 ## Command Bar
 
 Open the command bar with <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> on macOS, or
@@ -200,6 +220,7 @@ counts; when it is `false`, Codiff hides those changes from the working-tree rev
     "codeFontFamily": "",
     "codeFontSize": 13,
     "copyCommentsOnClose": false,
+    "defaultView": "review",
     "diffStyle": "split",
     "editorCommand": "",
     "lastRepositoryPath": "",
@@ -207,7 +228,7 @@ counts; when it is `false`, Codiff hides those changes from the working-tree rev
     "openAIReasoningEffort": "",
     "opencodeModel": "opencode-default",
     "piModel": "pi-default",
-    "sidebarPosition": "left",
+    "productionFirst": true,
     "showWhitespace": false,
     "theme": "system",
     "walkthroughPrompt": "",
@@ -217,6 +238,9 @@ counts; when it is `false`, Codiff hides those changes from the working-tree rev
     "commandBar": "Mod+k",
     "diffSearch": "Mod+f",
     "fileFilter": "Mod+p",
+    "toggleViewed": "v",
+    "nextHunk": ["Ctrl+ArrowDown", "j"],
+    "prevHunk": ["Ctrl+ArrowUp", "k"],
     "nextSearchMatch": "Enter",
     "openFile": "Mod+Shift+o",
     "prevSearchMatch": "Shift+Enter",
@@ -224,6 +248,8 @@ counts; when it is `false`, Codiff hides those changes from the working-tree rev
     "submitComment": "Mod+Enter",
     "askAgent": "Mod+Alt+Enter",
     "discardComment": "Escape",
+    "switchToInbox": "Mod+1",
+    "switchToReview": "Mod+2",
     "toggleSidebar": "Mod+Shift+b",
   },
 }
@@ -232,8 +258,6 @@ counts; when it is `false`, Codiff hides those changes from the working-tree rev
 Set `settings.editorCommand` to customize file opening. Use `{file}` for the selected file,
 `{line}` for its line number when available, and `{repo}` for the repository root, for example
 `"subl \"{repo}\" \"{file}\""`.
-Set `settings.sidebarPosition` to `left` or `right` to choose which side of the desktop window shows
-the file sidebar.
 
 Choose `View > Diff > Split` or `View > Diff > Unified`, use Toggle Diff Layout in the command bar,
 or set `settings.diffStyle` to `split` for side-by-side diffs or `unified` for unified diffs.

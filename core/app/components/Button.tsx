@@ -27,6 +27,7 @@ export const buttonVariants = cva('codiff-button', {
       ghost: 'codiff-button-ghost',
       link: 'codiff-button-link',
       outline: 'codiff-button-outline',
+      positive: 'codiff-button-positive',
       secondary: 'codiff-button-secondary',
     },
   },
@@ -46,7 +47,7 @@ export function Button({
   className,
   disabled,
   onClick: initialOnClick,
-  pendingPlaceholder = '…',
+  pendingPlaceholder = children,
   size,
   type,
   variant,
@@ -57,7 +58,15 @@ export function Button({
   const [transitionIsPending, startTransition] = useTransition();
   const { pending: formIsPending } = useFormStatus();
 
+  const isPending = transitionIsPending || optimisticIsPending || formIsPending;
+  const inactive = disabled || isPending;
+
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (inactive) {
+      event.preventDefault();
+      return;
+    }
+
     initialOnClick?.(event);
 
     if (!action || event.defaultPrevented) {
@@ -71,14 +80,13 @@ export function Button({
     });
   };
 
-  const isPending = transitionIsPending || optimisticIsPending || formIsPending;
-
   return (
     <Component
       aria-busy={isPending || undefined}
+      aria-disabled={(asChild && inactive) || undefined}
       className={buttonVariants({ className, size, variant })}
-      disabled={disabled || isPending || undefined}
-      onClick={initialOnClick || action ? onClick : undefined}
+      disabled={inactive || undefined}
+      onClick={initialOnClick || action || (asChild && inactive) ? onClick : undefined}
       type={type}
       {...props}
     >

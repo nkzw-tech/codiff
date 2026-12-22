@@ -160,6 +160,7 @@ export function useAppCommands({
           onToggleViewed(target.file, isViewed, target.reviewIdentity);
         },
         id: 'toggle-viewed',
+        keymapAction: 'toggleViewed',
         title: 'Toggle Viewed',
       }),
       registry.register({

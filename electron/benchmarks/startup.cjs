@@ -4,6 +4,7 @@ const { writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const os = require('node:os');
 
+const inbox = process.env.CODIFF_BENCHMARK_CASE === 'inbox';
 const origin = Number(process.env.CODIFF_BENCHMARK_ORIGIN);
 const measurements = {};
 let browserWindow;
@@ -38,7 +39,7 @@ writeFileSync(
 globalThis.startupBenchmarkVisible = false;
 ipcRenderer.on('startup-benchmark-visible', () => { globalThis.startupBenchmarkVisible = true; });
 globalThis.startupBenchmark = (payload) => ipcRenderer.send('startup-benchmark', payload);
-(${observeStartup.toString()})();`,
+(${observeStartup.toString()})(${inbox});`,
 );
 ipcMain.on('startup-benchmark', (_event, payload) => {
   const { name, partialFrames, time } = JSON.parse(payload);
@@ -63,7 +64,7 @@ app.on('browser-window-created', (_event, window) => {
   };
 });
 
-function observeStartup() {
+function observeStartup(inbox) {
   const seen = new Set();
   let partialFrames = 0;
   const report = (name, time = performance.timeOrigin + performance.now()) => {
@@ -98,7 +99,9 @@ function observeStartup() {
           : node.shadowRoot?.querySelector('[data-code] [data-line]'),
       );
     const emptyReady = document.querySelector('.empty-panel');
-    const ready = (diffReady || emptyReady) && document.fonts.status === 'loaded';
+    const ready =
+      (inbox ? document.querySelector('.ib-entry') : diffReady || emptyReady) &&
+      document.fonts.status === 'loaded';
     if (window.startupBenchmarkVisible && !ready) partialFrames++;
     if (ready) {
       report('content');
@@ -114,4 +117,33 @@ function observeStartup() {
   requestAnimationFrame(frame);
 }
 
+// Exercise the real watcher, IPC, Fate normalization and renderer with a
+// deterministic queue. No network, daemon or personal Inbox database.
+if (inbox) {
+  const repo = 'example/bench';
+  const items = Array.from({ length: 200 }, (_, i) => ({
+    additions: 200,
+    author: 'author' + (i % 20),
+    changedFiles: 2,
+    changedPaths: ['src/index.ts', 'test/index.ts'],
+    deletions: 100,
+    fileAdditions: [110, 90],
+    fileNetLines: [40, 60],
+    headSha: String(i).padStart(40, '0'),
+    id: repo + '#' + (i + 1),
+    number: i + 1,
+    repo,
+    status: 'ready',
+    summary: 'Ready to merge',
+    title: 'Update the renderer ' + i,
+    updatedAt: 1800000000 - i,
+    url: 'https://github.com/' + repo + '/pull/' + (i + 1),
+  }));
+  require(join(process.env.CODIFF_BENCHMARK_APP, 'electron/main/inbox.cjs')).run = async () => ({
+    items,
+    jobs: [],
+    settings: { enabled: true, paused: false },
+    subscriptions: [{ repo }],
+  });
+}
 require(join(process.env.CODIFF_BENCHMARK_APP, 'electron/main.cjs'));

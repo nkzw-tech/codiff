@@ -166,3 +166,51 @@
   height: 0;
   pointer-events: none;
 }
+
+.codiff-emoji-menu {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  min-width: min(218px, 90vw);
+  max-width: min(340px, 94vw);
+  border: 1px solid var(--sidebar-border);
+  border-radius: 18px;
+  corner-shape: squircle;
+  box-shadow: 0 10px 30px #0002;
+  background: var(--code-bg);
+  color: var(--text);
+  font: 13px/1.4 var(--font-sans);
+}
+.codiff-emoji-menu [role='option'] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  padding: 5px 9px;
+  border-radius: 13px;
+  corner-shape: squircle;
+  overflow-wrap: anywhere;
+}
+.codiff-emoji-menu [aria-selected='true'] {
+  background: var(--tree-selection-bg);
+}
+.codiff-emoji-menu span,
+.codiff-emoji-image {
+  background: center / contain no-repeat;
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  font: 16px/18px var(--font-sans);
+  vertical-align: text-bottom;
+  flex: none;
+}
+.codiff-emoji-image {
+  overflow: hidden;
+  color: transparent;
+  white-space: nowrap;
+}

@@ -88,6 +88,26 @@ test('only syncs whole-file transitions as walkthrough hunks are reviewed', asyn
   expect(setPullRequestFileViewed).toHaveBeenCalledTimes(2);
 });
 
+test('a pending Viewed write only blocks reads of the same PR', async () => {
+  const pending = Promise.withResolvers<void>();
+  const getRepositoryState = vi.fn(async () => repository);
+  window.codiff = {
+    getRepositoryState,
+    setPullRequestFileViewed: () => pending.promise,
+  } as unknown as Window['codiff'];
+  const harness = createHarness();
+  await using _view = await renderReact(<harness.Harness />);
+  harness.getSync().syncViewed(file, {}, { [file.path]: file.fingerprint });
+  const other = { ...source, url: 'https://github.com/acme/repo/pull/2' };
+  const same = harness.getSync().getRepositoryState({ type: 'pull-request', url: source.url });
+  const different = harness.getSync().getRepositoryState(other);
+  await act(async () => {});
+  expect(getRepositoryState.mock.calls).toEqual([[other]]);
+  pending.resolve();
+  await Promise.all([same, different]);
+  expect(getRepositoryState).toHaveBeenCalledTimes(2);
+});
+
 test('serializes rapid checkbox changes and waits for them before refreshing', async () => {
   const first = Promise.withResolvers<void>();
   const second = Promise.withResolvers<void>();

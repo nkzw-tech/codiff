@@ -21,6 +21,10 @@ pub struct Cli {
     #[arg(value_name = "TARGET")]
     pub target: Vec<String>,
 
+    /// Open the Inbox. Use 'codiff inbox --help' for noninteractive commands.
+    #[arg(short='i',long, conflicts_with_all=["target","commit","branch","walkthrough","walkthrough_file"])]
+    pub inbox: bool,
+
     /// Open the terminal for this review.
     #[arg(short = 't', long, visible_alias = "terminal")]
     pub tui: bool,

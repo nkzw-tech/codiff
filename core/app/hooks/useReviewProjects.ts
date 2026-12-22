@@ -1,14 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { type EntityOf, view, useView } from 'react-fate';
 import type { ReviewProject } from '../../types.ts';
+import { type CodiffClient, useCodiffClient } from '../data/client.ts';
+import type { ReviewProjectResult } from '../data/review.ts';
 
+const ProjectView = view<EntityOf<CodiffClient, 'ReviewWorkspace'>>()({ projects: true });
 const emptyProjects: ReadonlyArray<ReviewProject> = [];
 
 export function useReviewProjects(root: string | undefined) {
-  const [result, setResult] = useState<{
-    error?: string;
-    projects?: ReadonlyArray<ReviewProject>;
-    root: string;
-  }>();
+  const client = useCodiffClient();
+  const { projects: result } = useView(
+    ProjectView,
+    client.ref('ReviewWorkspace', 'main', ProjectView),
+  );
+  const setResult = useCallback(
+    (projects: ReviewProjectResult | null) => {
+      void client.mutations.review.projects({ input: { projects } });
+    },
+    [client],
+  );
   const [selection, setSelection] = useState<{ id: string; root: string }>();
   const [attempt, setAttempt] = useState(0);
 
@@ -32,7 +42,7 @@ export function useReviewProjects(root: string | undefined) {
     return () => {
       canceled = true;
     };
-  }, [attempt, root]);
+  }, [attempt, root, setResult]);
 
   const current = result?.root === root ? result : undefined;
   const projects = current?.projects ?? emptyProjects;
@@ -41,11 +51,14 @@ export function useReviewProjects(root: string | undefined) {
 
   return {
     error: current?.error,
-    loading: !current,
+    loading: !current || !!current.loading,
     project,
     projects,
     retry: () => {
-      setResult(undefined);
+      if (!current || current.loading) {
+        return;
+      }
+      setResult({ ...current, loading: true });
       setAttempt((value) => value + 1);
     },
     select: (id: string) => {

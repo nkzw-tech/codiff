@@ -12,27 +12,27 @@
     "fate:generate": "node ../node_modules/react-fate/lib/cli.mjs generate"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@nkzw/codiff-core": "workspace:*",
     "@nkzw/codiff-service": "workspace:*",
     "@phosphor-icons/react": "^2.1.10",
-    "@void/react": "1.18.1",
-    "better-auth": "^1.7.30",
+    "@void/react": "1.19.0",
+    "better-auth": "^1.7.31",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-error-boundary": "^6.1.7",
-    "react-fate": "^3.2.0",
-    "void": "^1.18.1",
-    "void-fate": "^3.2.0",
+    "react-fate": "^3.3.1",
+    "void": "^1.19.0",
+    "void-fate": "^3.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/build-output-utils": "1.0.3",
+    "@cloudflare/build-output-utils": "1.0.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "oxc-transform-react": "^0.156.0",
-    "typescript": "^7.0.2",
+    "@vitejs/plugin-react": "^6.4.0",
+    "oxc-transform-react": "^0.164.0",
+    "typescript": "^7.1.2",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }

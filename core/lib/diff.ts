@@ -320,7 +320,7 @@ const formatCompactLineCountNumber = (value: number) => {
 };
 
 export const formatTreeLineCount = ({ additions, deletions }: DiffLineCount) =>
-  `+${formatCompactLineCountNumber(additions)} -${formatCompactLineCountNumber(deletions)}`;
+  formatCompactLineCountNumber(additions + deletions);
 
 const pluralizeLine = (count: number) => (count === 1 ? 'line' : 'lines');
 
@@ -494,13 +494,27 @@ const sectionHasVisibleDiff = (
   fileHasMetadataDiff(file, section) ||
   fileDiff.hunks.length > 0;
 
-export const getVisibleDiffSections = (file: ChangedFile, showWhitespace: boolean) =>
-  file.sections
+// Filtering, the tree, the footer and CodeView read the same immutable file
+// snapshot. Keep the live metadata references so in-place hydration still works.
+type VisibleSections = Array<{ fileDiff: FileDiffMetadata; section: DiffSection }>;
+const visibleSections = new WeakMap<
+  ChangedFile,
+  { plain?: VisibleSections; whitespace?: VisibleSections }
+>();
+export const getVisibleDiffSections = (file: ChangedFile, showWhitespace: boolean) => {
+  const key = showWhitespace ? 'whitespace' : 'plain';
+  let cached = visibleSections.get(file);
+  if (!cached) {
+    cached = {};
+    visibleSections.set(file, cached);
+  }
+  return (cached[key] ??= file.sections
     .map((section) => ({
       fileDiff: parseSectionDiffWithOptions(file, section, showWhitespace),
       section,
     }))
-    .filter(({ fileDiff, section }) => sectionHasVisibleDiff(file, section, fileDiff));
+    .filter(({ fileDiff, section }) => sectionHasVisibleDiff(file, section, fileDiff)));
+};
 
 export const fileHasVisibleDiff = (file: ChangedFile, showWhitespace: boolean) =>
   getVisibleDiffSections(file, showWhitespace).length > 0;

@@ -1,3 +1,4 @@
+import { createHash, createHmac } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,7 @@ import { handleSharingApiRequest, type SharingBucket, type SharingEnv } from '..
 import { hashUploadIntentSecret } from '../service/upload-intent.ts';
 
 const origin = 'https://test.codiff.local';
+const webhookSecret = 'inbox-integration-test';
 
 const workerDir = fileURLToPath(new URL('../web/dist/ssr/', import.meta.url));
 const manifest = JSON.parse(
@@ -41,6 +43,7 @@ const server = new Miniflare(
       AUTH_GITHUB_CLIENT_ID: 'test-github-client-id',
       AUTH_GITHUB_CLIENT_SECRET: 'test-github-client-secret',
       BETTER_AUTH_SECRET: 'test-better-auth-secret-at-least-32-characters',
+      INBOX_WEBHOOK_SECRET: webhookSecret,
       PUBLIC_ORIGIN: origin,
     },
     compatibilityDate: config.compatibility_date,
@@ -114,6 +117,7 @@ afterAll(async () => {
 const pages = [
   ['/', 'pages/index.tsx'],
   ['/stats', 'pages/stats.tsx'],
+  ['/inbox/connect', 'pages/inbox/connect.tsx'],
   ['/w/shared-walkthrough', 'pages/w/[slug].tsx'],
   ['/connect/share-code', 'pages/connect/[code].tsx'],
 ];
@@ -263,6 +267,8 @@ const clearState = async () => {
     env.DB.prepare('DELETE FROM Walkthrough'),
     env.DB.prepare('DELETE FROM UploadIntent'),
     env.DB.prepare('DELETE FROM ShareDailyUsage'),
+    env.DB.prepare('DELETE FROM InboxDelivery'),
+    env.DB.prepare('DELETE FROM InboxDevice'),
     env.DB.prepare('DELETE FROM session'),
     env.DB.prepare('DELETE FROM account'),
     env.DB.prepare('DELETE FROM verification'),
@@ -276,7 +282,10 @@ const clearState = async () => {
 
 let activeGitHubProfile = ada;
 
-const mockGitHub = async (request: { url: string }) => {
+const mockGitHub = async (request: {
+  headers: { get(name: string): string | null };
+  url: string;
+}) => {
   const url = new URL(request.url);
 
   if (url.origin === 'https://github.com' && url.pathname === '/login/oauth/access_token') {
@@ -284,6 +293,17 @@ const mockGitHub = async (request: { url: string }) => {
       access_token: `access-token-${activeGitHubProfile.login}`,
       scope: 'read:user,user:email',
       token_type: 'bearer',
+    });
+  }
+  if (url.origin === 'https://api.github.com' && url.pathname === '/graphql') {
+    if (request.headers.get('authorization') !== 'Bearer access-token-ada') {
+      return new Response(null, { status: 401 });
+    }
+    return Response.json({
+      data: {
+        r0: { databaseId: 123, nameWithOwner: 'owner/project' },
+        viewer: { databaseId: ada.id },
+      },
     });
   }
   if (url.origin === 'https://api.github.com' && url.pathname === '/user') {
@@ -1325,4 +1345,44 @@ test('serves public statistics and stable errors without storing invalid uploads
       .bind(oversizedIntent.code)
       .first(),
   ).toEqual({ status: 'claimed' });
+});
+
+test('pairs an Inbox device through GitHub and delivers a signed repository wake exactly once per cursor', async () => {
+  const token = '9'.repeat(64);
+  const device = createHash('sha256').update(token).digest('hex');
+  const post = (path: string, body: string, headers: Record<string, string>) =>
+    SELF.fetch(origin + '/api/inbox/' + path, {
+      body,
+      headers: { 'content-type': 'application/json', ...headers },
+      method: 'POST',
+    });
+  const bearer = { authorization: 'Bearer ' + token };
+  const changes = (cursor = 0) =>
+    post('changes', JSON.stringify({ cursor, repos: ['owner/project', 'owner/denied'] }), bearer);
+  expect((await changes()).status).toBe(401);
+  const cookie = await signInWithGitHub(ada, '/inbox/connect');
+  expect((await post('connect', JSON.stringify({ device }), { cookie, origin })).status).toBe(200);
+  const body = JSON.stringify({
+    installation: { id: 1 },
+    pull_request: { title: 'Private title' },
+    repository: { id: 123 },
+  });
+  const delivery = {
+    'x-github-delivery': crypto.randomUUID(),
+    'x-github-event': 'pull_request',
+    'x-hub-signature-256':
+      'sha256=' + createHmac('sha256', webhookSecret).update(body).digest('hex'),
+  };
+  expect((await post('webhook', body + ' ', delivery)).status).toBe(401);
+  expect((await post('webhook', body, delivery)).status).toBe(200);
+  const wake = await readJson<{ cursor: number }>(await changes());
+  expect(wake).toEqual({
+    changed: ['owner/project'],
+    cursor: expect.any(Number),
+    denied: ['owner/denied'],
+  });
+  expect((await post('webhook', body, delivery)).status).toBe(200);
+  expect(await readJson(await changes(wake.cursor))).toEqual({ ...wake, changed: [] });
+  expect((await post('disconnect', '{}', bearer)).status).toBe(200);
+  expect((await changes()).status).toBe(401);
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { expect, test } from 'vite-plus/test';
 import { UpdatePill, type UpdateStatus } from '../app/components/Panels.tsx';
@@ -145,7 +145,7 @@ test('dismisses an available update', async () => {
   expect(dismissed).toBe(1);
 });
 
-test('shows progress while updating and ignores clicks', async () => {
+test('keeps the update label while updating and ignores clicks', async () => {
   let applied = 0;
   await using view = await renderPill(
     <UpdatePill
@@ -154,7 +154,8 @@ test('shows progress while updating and ignores clicks', async () => {
     />,
   );
 
-  expect(pill(view)?.textContent).toContain('Updating');
+  expect(pill(view)?.textContent).toBe('Update');
+  expect(pill(view)?.getAttribute('aria-busy')).toBe('true');
   expect(pill(view)?.disabled).toBe(true);
 
   await act(async () => pill(view)?.click());
@@ -162,12 +163,13 @@ test('shows progress while updating and ignores clicks', async () => {
   expect(applied).toBe(0);
 });
 
-test('shows progress without a version after an error retry', async () => {
+test('keeps the update label without a version', async () => {
   await using view = await renderPill(
     <UpdatePill onApply={noop} status={status({ phase: 'updating' })} />,
   );
 
-  expect(pill(view)?.textContent).toContain('Updating');
+  expect(pill(view)?.textContent).toBe('Update');
+  expect(pill(view)?.getAttribute('aria-busy')).toBe('true');
   expect(pill(view)?.textContent).not.toContain('undefined');
   expect(pill(view)?.title).not.toContain('undefined');
 });
@@ -199,6 +201,7 @@ test('retries a failed update with a single click', async () => {
     />,
   );
 
+  expect(pill(view)?.classList.contains('codiff-button-destructive')).toBe(true);
   expect(pill(view)?.textContent).toContain('Update failed');
   expect(pill(view)?.textContent).toContain('Try again');
   expect(pill(view)?.title).toContain('feed unreachable');
@@ -207,3 +210,30 @@ test('retries a failed update with a single click', async () => {
 
   expect(applied).toBe(1);
 });
+
+test.each(['available', 'error'] as const)(
+  'preserves the %s update controls while installing',
+  async (phase) => {
+    function Update() {
+      const [value, setValue] = useState(status({ phase }));
+      return (
+        <UpdatePill
+          onApply={() => setValue(status({ phase: 'updating' }))}
+          onDismiss={noop}
+          status={value}
+        />
+      );
+    }
+    await using view = await renderPill(<Update />);
+    const button = pill(view)!;
+    const label = button.textContent;
+    const icon = button.querySelector('svg');
+    await act(async () => button.click());
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toBe(label);
+    expect(button.querySelector('svg')).toBe(icon);
+    expect(view.container.querySelector<HTMLButtonElement>('.update-pill-dismiss')?.disabled).toBe(
+      true,
+    );
+  },
+);

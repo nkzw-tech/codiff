@@ -20,11 +20,12 @@ import type {
   PullRequestReviewComment,
   ReviewAuthor,
 } from '../../../types.ts';
+import { usePendingReviewDraft } from '../../hooks/usePendingReviewDraft.ts';
 import { Avatar } from '../Avatar.tsx';
 import { Button } from '../Button.tsx';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../MarkdownEditor.tsx';
 import { ReadOnlyMarkdownView } from '../ReadOnlyMarkdownView.tsx';
-import { ResolvedThreadDisclosure } from '../ResolvedThreadDisclosure.tsx';
+import { ResolvedThreadDisclosure, ThreadResolutionButton } from '../ResolvedThreadDisclosure.tsx';
 
 export type ReviewCommenting = {
   canComment: boolean;
@@ -233,7 +234,7 @@ function GeneralCommentCard({
                 onClick={onSaveEdit}
                 type="button"
               >
-                {editSubmitting ? 'Saving' : 'Save'}
+                Save
               </button>
             </span>
           ) : (
@@ -269,6 +270,7 @@ function GeneralCommentCard({
                 className="review-comment-markdown-editor general-comment-markdown-editor"
                 contentClassName="review-comment-input general-comment-input"
                 density="compact"
+                emojiShortcodes
                 onChange={onChangeEditDraft}
                 onKeyDown={handleEditKeyDown}
                 readOnly={editSubmitting}
@@ -331,6 +333,7 @@ function GeneralCommentThreadCard({
   thread: PullRequestGeneralCommentThread;
 }) {
   const [replyDraft, setReplyDraft] = useState('');
+  usePendingReviewDraft(Boolean(replyDraft.trim()));
   const [replyError, setReplyError] = useState<string | null>(null);
   const [replying, setReplying] = useState(false);
   const [showReply, setShowReply] = useState(false);
@@ -422,14 +425,11 @@ function GeneralCommentThreadCard({
       ) : null}
       {thread.canResolve ? (
         <div className="review-comment-thread-footer">
-          <button
-            className="review-comment-action"
-            disabled={resolving}
+          <ThreadResolutionButton
             onClick={toggleResolved}
-            type="button"
-          >
-            {resolving ? 'Saving' : effectiveResolved ? 'Reopen' : 'Resolve'}
-          </button>
+            resolved={effectiveResolved}
+            resolving={resolving}
+          />
         </div>
       ) : null}
     </>
@@ -550,7 +550,7 @@ function GeneralCommentComposer({
               type="button"
             >
               <ChatCircle aria-hidden className="review-comment-action-icon" size={14} />
-              {submitting ? 'Sending' : 'Comment'}
+              Comment
             </button>
           </div>
           <Suspense fallback={<div className="review-comment-input" />}>
@@ -559,6 +559,7 @@ function GeneralCommentComposer({
               className="review-comment-markdown-editor"
               contentClassName="review-comment-input"
               density="compact"
+              emojiShortcodes
               onChange={onChangeDraft}
               onKeyDown={handleKeyDown}
               placeholder="Write a comment…"
@@ -700,9 +701,7 @@ export function MergeRequestCommentsView({
         />
       ) : commenting ? (
         <div className="general-comment-sign-in">
-          <Button action={commenting.onSignIn} pendingPlaceholder="Signing in…">
-            {signInLabel}
-          </Button>
+          <Button action={commenting.onSignIn}>{signInLabel}</Button>
         </div>
       ) : null}
     </div>

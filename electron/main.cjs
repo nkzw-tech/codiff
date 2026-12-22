@@ -12,6 +12,8 @@ const {
   ipcMain,
   Menu,
   nativeTheme,
+  Notification,
+  powerMonitor,
   screen,
   shell,
 } = require('electron');
@@ -28,6 +30,10 @@ const {
   submitPullRequestReview,
   validateRepositoryPath,
 } = require('./git-state.cjs');
+const {
+  readPullRequestDiscussion,
+  actOnPullRequestThread,
+} = require('./git-state/pull-request-discussion.cjs');
 const { readCodeThemes } = require('./code-themes.cjs');
 const { attachExternalLinkHandling } = require('./external-links.cjs');
 const { listReviewRequests, readReviewProjects } = require('./git-state/review-requests.cjs');
@@ -37,7 +43,7 @@ const { getOpenAIModelReasoningEffort, normalizeOpenAIModel } = require('./codex
 const { readCodexModels } = require('./codex-models.cjs');
 const { readPiModels } = require('./pi-models.cjs');
 const { createModelCatalog } = require('./model-discovery-command.cjs');
-const { createWalkthroughCommit } = require('./walkthrough-commit.cjs');
+const { createWalkthroughCommit, readPreviousCommit } = require('./walkthrough-commit.cjs');
 const { readKeyboardLayout, watchKeyboardLayout } = require('./keyboard-layout.cjs');
 const { diagnoseWalkthroughMismatch } = require('./walkthrough-diagnosis.cjs');
 const { readCommitMessageReply } = require('./walkthrough-commit-message.cjs');
@@ -95,6 +101,8 @@ const {
   getLaunchPath,
 } = require('./main/command-line.cjs');
 const { createSkillInstallers } = require('./main/agent-skill.cjs');
+const inbox = require('./main/inbox.cjs');
+const { watchInbox } = require('./main/inbox-watcher.cjs');
 const { createEditorOpener } = require('./main/editor.cjs');
 const { createDefinitionSearchCoordinator } = require('./definition-search.cjs');
 const { createTerminalHelper } = require('./main/terminal-helper.cjs');
@@ -403,14 +411,14 @@ const normalizeSettings = (current, changes = {}) => {
   return settings;
 };
 
-/** @param {Partial<CodiffConfig>} nextConfig */
-const updateConfig = (nextConfig) => {
+/** @param {{settings?: Partial<CodiffConfig['settings']>, keymap?: Partial<CodiffConfig['keymap']>}} nextConfig */
+const updateConfig = (nextConfig, saveInterface = false) => {
   config = {
     keymap: { ...config.keymap, ...nextConfig.keymap },
     settings: normalizeSettings(config.settings, nextConfig.settings),
   };
   nativeTheme.themeSource = config.settings.theme;
-  writeConfig(config);
+  writeConfig(config, { saveInterface });
   refreshInstalledAgentFiles();
   sendConfigChanged();
   Menu.setApplicationMenu(buildApplicationMenu());
@@ -1238,6 +1246,8 @@ const createWindow = (
   });
   window.on('closed', () => {
     openWindows.delete(window);
+    if (!openWindows.size) closeInboxWatcher();
+    inboxCheckouts.delete(webContentsId);
     definitionSearchCoordinator.cancel(webContentsId);
     repositoryWatcherCoordinator.detach(webContentsId);
     clearMarkdownDocumentWatchers(webContentsId);
@@ -1264,6 +1274,9 @@ const createWindow = (
     void restoreRepositoryWindowTitleAfterLoad(window, initialRepositoryState).catch(() => {});
   });
 
+  // Warm the shared SQLite watcher while Chromium loads the renderer. The
+  // renderer still checks data_version and shares the in-flight read.
+  void listInbox().catch(() => {});
   const rendererURL = process.env.ELECTRON_RENDERER_URL;
   if (rendererURL) {
     window.loadURL(rendererURL);
@@ -1362,6 +1375,15 @@ const focusOrCreateWindow = async (
   launchOptions = { repositoryPathProvided: true, walkthrough: false },
   preloadedRepositoryState = undefined,
 ) => {
+  if (launchOptions.inbox) {
+    const target =
+      BrowserWindow.getFocusedWindow() ?? [...openWindows].find((w) => !w.isDestroyed());
+    if (target) {
+      focusWindow(target);
+      target.webContents.send('codiff:inboxOpen');
+      return target;
+    }
+  }
   if (launchOptions.source?.type === 'range') {
     if (!openWindows.size) {
       // Open the first window while Git reads the range. A second launch can match it once loaded.
@@ -1530,6 +1552,8 @@ if (!initialLaunchOptions || !lock) {
   app.setName('Codiff');
 
   const startup = app.whenReady().then(() => {
+    // A sleeping Mac can cross a snooze deadline without a write or visibility change.
+    powerMonitor.on('resume', () => inboxWatcher?.check());
     migrateFromPreferences(app.getPath('userData'), normalizeOpenAIModel);
     config = readConfig();
     codeThemes = readCodeThemes(config.settings.codeTheme);
@@ -1636,6 +1660,7 @@ if (!initialLaunchOptions || !lock) {
 
   app.on('will-quit', () => {
     modelDiscoveryAbort.abort();
+    closeInboxWatcher();
   });
 
   app.on('activate', async () => {
@@ -1702,10 +1727,140 @@ ipcMain.handle('codiff:openReleasePage', () => {
   );
 });
 
+/** @type {Map<number,{path:string,url:string}>} */
+const inboxCheckouts = new Map();
+const { createInboxPreloader } = require('./main/inbox-preload.cjs');
+const inboxPreloader = createInboxPreloader();
+/** @type {ReturnType<typeof watchInbox> | undefined} */
+let inboxWatcher;
+
+const pumpQueue = inbox.queuePump(() =>
+  inbox.run(inbox.binary(app.isPackaged), { verb: 'drain-reviews' }),
+);
+function closeInboxWatcher() {
+  pumpQueue(undefined);
+  inboxWatcher?.close();
+  inboxWatcher = undefined;
+}
+
+function listInbox() {
+  if (!inboxWatcher) {
+    const changedDecisions = inbox.decisions();
+    inboxWatcher = watchInbox({
+      read: () => inbox.run(inbox.binary(app.isPackaged), { verb: 'list', all: true }),
+      onChange: () => {
+        for (const window of openWindows) {
+          if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+            window.webContents.send('codiff:inboxChanged');
+          }
+        }
+      },
+      onSnapshot: (snapshot) => {
+        pumpQueue(snapshot);
+        notifyInbox(changedDecisions(snapshot));
+      },
+    });
+  }
+  return inboxWatcher.list();
+}
+
+/** @param {ReadonlyArray<import('../core/inbox.ts').InboxItem>} changes */
+function notifyInbox(changes) {
+  if (!changes.length || !Notification.isSupported() || BrowserWindow.getFocusedWindow()) return;
+  const item = changes[0];
+  const notification = new Notification(
+    changes.length === 1
+      ? {
+          title: '#' + item.number + ' ' + item.title + ' · ' + item.repo,
+          body: item.summary || item.status,
+        }
+      : { title: 'Codiff Inbox', body: changes.length + ' pull requests need attention' },
+  );
+  notification.on('click', () => {
+    const target = [...openWindows].find((w) => !w.isDestroyed() && !w.webContents.isDestroyed());
+    if (target) {
+      focusWindow(target);
+      target.webContents.send('codiff:inboxOpen', changes.length === 1 ? item.id : undefined);
+    }
+  });
+  notification.show();
+}
+
+/** @param {Electron.IpcMainInvokeEvent} event @param {import('../core/inbox.ts').InboxRequest} request */
+async function inboxRequest(event, request) {
+  const id = event.sender.id;
+  const path = inbox.binary(app.isPackaged);
+  switch (request.verb) {
+    case 'preload':
+      inboxPreloader.start(await listInbox(), request.id);
+      return;
+    case 'preferences': {
+      const { settings, keymap } = request;
+      const wasDetecting = Boolean(initialAgentDetection);
+      if (
+        settings.agentBackend &&
+        settings.agentBackend !== getWindowConfig(id).settings.agentBackend
+      ) {
+        initialAgentDetection = undefined;
+        updateWindowAgentPreferences(config.settings.agentBackend, settings.agentBackend, id);
+      } else if (settings.agentBackend) {
+        delete settings.agentBackend;
+      }
+      if (settings.codeTheme !== undefined) codeThemes = readCodeThemes(settings.codeTheme);
+      updateConfig({ settings, keymap }, Object.hasOwn(settings, 'interface'));
+      if (wasDetecting && !initialAgentDetection) finishInitialAgentDetection();
+      if (settings.checkForUpdates !== undefined)
+        updater?.setUpdatesEnabled(settings.checkForUpdates);
+      return getWindowConfig(id);
+    }
+    case 'open-review-thread': {
+      const snapshot = await listInbox();
+      const entry = snapshot.subscriptions.find(
+        (s) => s.repo.toLowerCase() === request.repo.toLowerCase(),
+      );
+      if (!entry?.reviewThread) throw new Error('No review thread for this repository');
+      return shell.openExternal(inbox.threadURL(entry.reviewThread.id));
+    }
+    case 'thread': {
+      const item = await inbox.run(path, { verb: 'show', id: request.id });
+      const url = inbox.threadURL(item.threadId);
+      await shell.openExternal(url);
+      return { url };
+    }
+    case 'install': {
+      const slug = request.slug || 'codiff-app';
+      if (!/^[a-z0-9-]+$/i.test(slug)) throw new Error('Invalid GitHub App');
+      return shell.openExternal('https://github.com/apps/' + slug + '/installations/new');
+    }
+    default: {
+      if (request.verb === 'list' && request.all) return listInbox();
+      const result = await inbox.run(path, request);
+      if (!['list', 'repositories', 'review-threads'].includes(request.verb)) inboxWatcher?.check();
+      if (request.verb === 'connect') await shell.openExternal(inbox.pairingURL(result.url));
+      if (request.verb === 'open' && !event.sender.isDestroyed()) inboxCheckouts.set(id, result);
+      return result;
+    }
+  }
+}
+ipcMain.handle('codiff:inbox', inboxRequest);
+
+// A full reload reads this window's launch options again, including its current pane.
+ipcMain.on('codiff:setInboxVisible', (event, visible) => {
+  const options = windowLaunchOptions.get(event.sender.id);
+  if (options && typeof visible === 'boolean') {
+    windowLaunchOptions.set(event.sender.id, { ...options, inbox: visible });
+  }
+});
+
 ipcMain.handle('codiff:getRepositoryState', async (event, source) => {
   const request = Symbol();
   windowRepositoryRequests.set(event.sender.id, request);
-  const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
+  const pending = inboxCheckouts.get(event.sender.id);
+  const checkout =
+    pending && source?.type === 'pull-request' && pending.url === source.url ? pending : undefined;
+  if (checkout) inboxCheckouts.delete(event.sender.id);
+  const repositoryPath =
+    checkout?.path ?? (windowRepositories.get(event.sender.id) || getLaunchPath());
   const launchOptions = windowLaunchOptions.get(event.sender.id);
   const walkthroughState = walkthroughLaunchController.getInitialRepositoryState(
     event.sender.id,
@@ -1721,7 +1876,12 @@ ipcMain.handle('codiff:getRepositoryState', async (event, source) => {
   }
   const state = initialState
     ? await initialState
-    : await readRepositoryStateWithConfig(repositoryPath, source || launchOptions?.source);
+    : checkout
+      ? await readRepositoryState(repositoryPath, source, {
+          showWhitespace: config.settings.showWhitespace,
+          inbox: inboxPreloader.take(await listInbox(), checkout),
+        })
+      : await readRepositoryStateWithConfig(repositoryPath, source || launchOptions?.source);
   if (windowRepositoryRequests.get(event.sender.id) === request) {
     storeResolvedRepositoryState(event.sender.id, state);
     rememberLastRepositoryPath(state.root);
@@ -2102,6 +2262,10 @@ ipcMain.handle('codiff:askReviewAssistant', async (event, request) => {
   return { ...result, agentId: agent.id };
 });
 
+ipcMain.handle('codiff:getPreviousCommit', (event) =>
+  readPreviousCommit(windowRepositories.get(event.sender.id) || getLaunchPath()),
+);
+
 ipcMain.handle('codiff:createWalkthroughCommit', async (event, request) => {
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
   const result = await createWalkthroughCommit(repositoryPath, request, (chunk) => {
@@ -2132,6 +2296,13 @@ ipcMain.handle('codiff:updateWalkthroughCommitMessage', async (event, request) =
         );
   return readCommitMessageReply(state, request, agent, getAgentOptions(agent));
 });
+
+ipcMain.handle('codiff:readPullRequestDiscussion', (event, url) =>
+  readPullRequestDiscussion(windowRepositories.get(event.sender.id) || getLaunchPath(), url),
+);
+ipcMain.handle('codiff:actOnPullRequestThread', (event, request) =>
+  actOnPullRequestThread(windowRepositories.get(event.sender.id) || getLaunchPath(), request),
+);
 
 ipcMain.handle('codiff:submitPullRequestComment', async (event, request) => {
   const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
@@ -2191,7 +2362,10 @@ ipcMain.handle('codiff:getPreferences', (event) =>
   configToPreferences(getWindowConfig(event.sender.id)),
 );
 
-ipcMain.handle('codiff:getConfig', (event) => getWindowConfig(event.sender.id));
+ipcMain.handle('codiff:getConfig', (event) => ({
+  ...getWindowConfig(event.sender.id),
+  supportsPreferencePatches: true,
+}));
 
 ipcMain.handle('codiff:getKeyboardLayout', () => readKeyboardLayout());
 

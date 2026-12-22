@@ -20,36 +20,33 @@ import type {
 import type { WalkthroughReviewTarget } from '../components/walkthrough/NarrativeWalkthroughView.tsx';
 import { useNarrativeNavigation } from '../components/walkthrough/useNarrativeNavigation.ts';
 import { nextWalkthroughResponseLabelIndex } from '../components/walkthrough/WalkthroughProgress.tsx';
-import type { WalkthroughFileError } from '../components/WalkthroughFileError.tsx';
+import { useReviewWalkthrough } from '../data/useReviewData.ts';
 
 type MainMode = 'commit' | 'review';
 
 type UseAppWalkthroughOptions = {
   preferencesRef: RefObject<CodiffPreferences>;
   state: RepositoryState | null;
-  stateGenerationRef: RefObject<number>;
   stateRef: RefObject<RepositoryState | null>;
 };
 
 const emptyFiles: ReadonlyArray<ChangedFile> = [];
 
-export function useAppWalkthrough({
-  preferencesRef,
-  state,
-  stateGenerationRef,
-  stateRef,
-}: UseAppWalkthroughOptions) {
+export function useAppWalkthrough({ preferencesRef, state, stateRef }: UseAppWalkthroughOptions) {
   const [mainMode, setMainMode] = useState<MainMode>('review');
-  const [narrativeWalkthrough, setNarrativeWalkthrough] = useState<NarrativeWalkthrough | null>(
-    null,
-  );
-  const [shareWalkthroughEnabled, setShareWalkthroughEnabled] = useState(false);
+  const {
+    narrativeWalkthrough,
+    setNarrativeWalkthrough,
+    setShareWalkthroughEnabled,
+    setWalkthroughError,
+    setWalkthroughFileError,
+    setWalkthroughLoading,
+    shareWalkthroughEnabled,
+    walkthroughError,
+    walkthroughFileError,
+    walkthroughLoading,
+  } = useReviewWalkthrough();
   const [sidebarMode, setSidebarMode] = useState<SidebarMode>('tree');
-  const [walkthroughError, setWalkthroughError] = useState<WalkthroughError | null>(null);
-  const [walkthroughFileError, setWalkthroughFileError] = useState<WalkthroughFileError | null>(
-    null,
-  );
-  const [walkthroughLoading, setWalkthroughLoading] = useState(false);
   const [walkthroughProgress, setWalkthroughProgress] = useState<{
     phase: WalkthroughProgressEvent['phase'] | null;
     responseLabelIndex: number;
@@ -106,6 +103,18 @@ export function useAppWalkthrough({
     [],
   );
 
+  // The same diff can be published many times while its walkthrough is generating.
+  // Only a replacement request, a source switch or changed files invalidate it.
+  const beginWalkthroughRequest = useCallback(() => {
+    const request = ++walkthroughRequestRef.current;
+    return () => walkthroughRequestRef.current === request;
+  }, []);
+
+  const cancelWalkthroughRequest = useCallback(() => {
+    walkthroughRequestRef.current += 1;
+    setWalkthroughLoading(false);
+  }, [setWalkthroughLoading]);
+
   const startWalkthroughLoading = useCallback(() => {
     setWalkthroughProgress((current) => ({
       phase: null,
@@ -113,7 +122,7 @@ export function useAppWalkthrough({
       stageRevision: current.stageRevision + 1,
     }));
     setWalkthroughLoading(true);
-  }, []);
+  }, [setWalkthroughLoading]);
 
   const commitWalkthrough = useCallback(
     (request: WalkthroughCommitRequest) =>
@@ -140,20 +149,13 @@ export function useAppWalkthrough({
 
   const loadNarrativeWalkthrough = useCallback(
     (source: RepositoryState['source'], options?: NarrativeWalkthroughRequestOptions) => {
-      const request = walkthroughRequestRef.current + 1;
-      walkthroughRequestRef.current = request;
-      const sourceKey = getSourceKey(source);
-      const stateGeneration = stateGenerationRef.current;
-      const isCurrentState = () =>
-        walkthroughRequestRef.current === request &&
-        stateGenerationRef.current === stateGeneration &&
-        getSourceKey(stateRef.current?.source ?? source) === sourceKey;
+      const isCurrentRequest = beginWalkthroughRequest();
       startWalkthroughLoading();
       setWalkthroughError(null);
       window.codiff
         .getNarrativeWalkthrough(source, options)
         .then((result) => {
-          if (!isCurrentState()) {
+          if (!isCurrentRequest()) {
             return;
           }
 
@@ -169,7 +171,7 @@ export function useAppWalkthrough({
           }
         })
         .catch((error: unknown) => {
-          if (!isCurrentState()) {
+          if (!isCurrentRequest()) {
             return;
           }
 
@@ -179,12 +181,18 @@ export function useAppWalkthrough({
           });
         })
         .finally(() => {
-          if (walkthroughRequestRef.current === request) {
+          if (isCurrentRequest()) {
             setWalkthroughLoading(false);
           }
         });
     },
-    [startWalkthroughLoading, stateGenerationRef, stateRef],
+    [
+      beginWalkthroughRequest,
+      startWalkthroughLoading,
+      setNarrativeWalkthrough,
+      setWalkthroughError,
+      setWalkthroughLoading,
+    ],
   );
 
   const refreshWalkthroughForState = useCallback(
@@ -192,14 +200,13 @@ export function useAppWalkthrough({
       nextState: RepositoryState,
       previousWalkthrough: NarrativeWalkthrough | null = narrativeWalkthroughRef.current,
     ) => {
+      cancelWalkthroughRequest();
       if (sidebarModeRef.current !== 'walkthrough' && previousWalkthrough == null) {
         return;
       }
 
-      walkthroughRequestRef.current += 1;
       setNarrativeWalkthrough(null);
       setWalkthroughError(null);
-      setWalkthroughLoading(false);
       if (nextState.files.length === 0) {
         return;
       }
@@ -209,12 +216,16 @@ export function useAppWalkthrough({
         previousWalkthrough: previousWalkthrough ?? undefined,
       });
     },
-    [loadNarrativeWalkthrough],
+    [
+      cancelWalkthroughRequest,
+      loadNarrativeWalkthrough,
+      setNarrativeWalkthrough,
+      setWalkthroughError,
+    ],
   );
 
   const changeSidebarMode = useCallback(
     (mode: SidebarMode) => {
-      setMainMode('review');
       if (mode !== 'walkthrough') {
         setSidebarMode(mode);
         return;
@@ -236,7 +247,16 @@ export function useAppWalkthrough({
 
       loadNarrativeWalkthrough(state.source);
     },
-    [loadNarrativeWalkthrough, narrativeWalkthrough, state, walkthroughError, walkthroughLoading],
+    [
+      loadNarrativeWalkthrough,
+      narrativeWalkthrough,
+      state,
+      walkthroughError,
+      walkthroughLoading,
+      setNarrativeWalkthrough,
+      setWalkthroughError,
+      setWalkthroughLoading,
+    ],
   );
 
   const openCommitView = useCallback(() => {
@@ -248,15 +268,10 @@ export function useAppWalkthrough({
     ) {
       return;
     }
-    if (narrativeWalkthroughRef.current) {
-      narrativeNavigation.enterCommit();
-    }
-    setSidebarMode('tree');
     setMainMode('commit');
-  }, [narrativeNavigation, stateRef]);
+  }, [stateRef]);
 
   const closeCommitView = useCallback(() => {
-    setSidebarMode('tree');
     setMainMode('review');
   }, []);
 
@@ -332,6 +347,8 @@ export function useAppWalkthrough({
 
   return {
     activeReviewCommandTargetRef,
+    beginWalkthroughRequest,
+    cancelWalkthroughRequest,
     changeSidebarMode,
     closeCommitView,
     commitWalkthrough,

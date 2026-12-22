@@ -5,4 +5,5 @@ export default defineEnv({
   AUTH_GITHUB_CLIENT_ID: string(),
   AUTH_GITHUB_CLIENT_SECRET: string(),
   BETTER_AUTH_SECRET: string(),
+  INBOX_WEBHOOK_SECRET: string().optional(),
 });

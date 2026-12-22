@@ -226,53 +226,60 @@ const readWorkingTreeState = async (launchPath, options = {}) => {
   ]);
   const status = [...parseStatus(trackedStatus), ...untrackedItems].sort(fileSort);
   /** @type {Array<ChangedFile>} */
-  const files = [];
+  const files = new Array(status.length);
+  // Untracked files need separate stat and read calls. Bound concurrency for
+  // large working trees and retain Git order even when reads finish out of order.
+  let cursor = 0;
+  async function readFiles() {
+    while (cursor < status.length) {
+      const index = cursor++;
+      const item = status[index];
+      /** @type {Array<DiffSection>} */
+      const sections = [];
 
-  for (const item of status) {
-    /** @type {Array<DiffSection>} */
-    const sections = [];
+      if (item.staged) {
+        sections.push(
+          await createSection(repoRoot, item, 'staged', {
+            patch: stagedPatches.get(item.path),
+            patchOnly: shouldUsePatchOnly,
+            showWhitespace: options.showWhitespace,
+          }),
+        );
+      }
 
-    if (item.staged) {
-      sections.push(
-        await createSection(repoRoot, item, 'staged', {
-          patch: stagedPatches.get(item.path),
-          patchOnly: shouldUsePatchOnly,
-          showWhitespace: options.showWhitespace,
-        }),
+      if (item.unstaged) {
+        sections.push(
+          await createSection(repoRoot, item, 'unstaged', {
+            patch: item.status === 'conflicted' ? undefined : unstagedPatches.get(item.path),
+            patchOnly: shouldUsePatchOnly,
+            showWhitespace: options.showWhitespace,
+          }),
+        );
+      }
+
+      const fingerprint = getFingerprint(
+        `${item.status}\n${item.oldPath || ''}\n${sections
+          .map(
+            (section) =>
+              `${section.loadState || 'ready'}\n${section.binary ? 'binary' : 'text'}\n${
+                section.patch
+              }\n${section.summary?.reason || ''}\n${section.summary?.fingerprint || ''}\n${
+                section.oldFile?.contents || ''
+              }\n${section.newFile?.contents || ''}`,
+          )
+          .join('\n')}`,
       );
+
+      files[index] = {
+        fingerprint,
+        oldPath: item.oldPath,
+        path: item.path,
+        sections,
+        status: item.status,
+      };
     }
-
-    if (item.unstaged) {
-      sections.push(
-        await createSection(repoRoot, item, 'unstaged', {
-          patch: item.status === 'conflicted' ? undefined : unstagedPatches.get(item.path),
-          patchOnly: shouldUsePatchOnly,
-          showWhitespace: options.showWhitespace,
-        }),
-      );
-    }
-
-    const fingerprint = getFingerprint(
-      `${item.status}\n${item.oldPath || ''}\n${sections
-        .map(
-          (section) =>
-            `${section.loadState || 'ready'}\n${section.binary ? 'binary' : 'text'}\n${
-              section.patch
-            }\n${section.summary?.reason || ''}\n${section.summary?.fingerprint || ''}\n${
-              section.oldFile?.contents || ''
-            }\n${section.newFile?.contents || ''}`,
-        )
-        .join('\n')}`,
-    );
-
-    files.push({
-      fingerprint,
-      oldPath: item.oldPath,
-      path: item.path,
-      sections,
-      status: item.status,
-    });
   }
+  await Promise.all(Array.from({ length: Math.min(4, status.length) }, readFiles));
 
   return {
     files,
@@ -285,12 +292,20 @@ const readWorkingTreeState = async (launchPath, options = {}) => {
   };
 };
 
+// A search or a viewport full of images can request several paths at once.
+// Share only the running Git command. The next read sees fresh index state.
+/** @type {Map<string, Promise<Map<string, StatusItem>>>} */
+const pendingStatus = new Map();
 /** @param {string} repoRoot @param {string} path @returns {Promise<StatusItem>} */
 const getStatusItemForPath = async (repoRoot, path) => {
-  const trackedStatus = parseStatus(
-    await git(repoRoot, ['status', '--porcelain=v1', '-z', '-uno']),
-  );
-  const trackedItem = trackedStatus.find((item) => item.path === path);
+  let pending = pendingStatus.get(repoRoot);
+  if (!pending) {
+    pending = git(repoRoot, ['status', '--porcelain=v1', '-z', '-uno'])
+      .then((raw) => new Map(parseStatus(raw).map((item) => [item.path, item])))
+      .finally(() => pendingStatus.delete(repoRoot));
+    pendingStatus.set(repoRoot, pending);
+  }
+  const trackedItem = (await pending).get(path);
   if (trackedItem) {
     return trackedItem;
   }

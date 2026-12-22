@@ -5,14 +5,19 @@ import type {
   SharedWalkthroughSnapshot,
 } from '@nkzw/codiff-core';
 import {
+  CodiffSettingsBar,
+  PendingReviewDraftContext,
+  useOnlineCodiffPreferences,
+} from '@nkzw/codiff-core/react';
+import {
   resolveSubmittedShareReply,
   resolveSubmittedShareThread,
   SharedWalkthroughApp,
   type SharedWalkthroughCommenting,
 } from '@nkzw/codiff-service/react';
 import type { Walkthrough } from '@nkzw/codiff-service/views';
-import { useRouter } from '@void/react';
-import { use, useEffect, useEffectEvent, useState } from 'react';
+import { useConfirmLeave, useRouter } from '@void/react';
+import { use, useCallback, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import {
   type ViewRef,
@@ -24,7 +29,6 @@ import {
   view,
 } from 'react-fate';
 import { auth } from 'void/client/react';
-import { CodiffSettingsBar, useOnlineCodiffPreferences } from '../ReviewSettings.tsx';
 import {
   ShareComments,
   ShareCommentMessageView,
@@ -190,7 +194,9 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
     }
   }, null);
   const returnHome = useEffectEvent(() => {
-    void router.visit('/', { replace: true }).catch((error) => window.alert(errorMessage(error)));
+    void router
+      .visit('/', { confirmLeave: false, replace: true })
+      .catch((error) => window.alert(errorMessage(error)));
   });
   useEffect(() => {
     if (deleted === true) {
@@ -434,10 +440,32 @@ const Viewer = ({ walkthrough: walkthroughRef }: { walkthrough: ViewRef<'Walkthr
   );
 };
 
+function DraftGuard({ children }: { children: ReactNode }) {
+  const [drafts, setDrafts] = useState(0);
+  const register = useCallback(() => {
+    setDrafts((count) => count + 1);
+    return () => setDrafts((count) => count - 1);
+  }, []);
+  const { asking, leave, stay } = useConfirmLeave(drafts > 0);
+  useEffect(() => {
+    if (asking) {
+      if (window.confirm('Leave this walkthrough and discard unsent comments?')) {
+        leave();
+      } else {
+        stay();
+      }
+    }
+  }, [asking, leave, stay]);
+
+  return <PendingReviewDraftContext value={register}>{children}</PendingReviewDraftContext>;
+}
+
 const Screen = ({ slug }: { slug: string }) => {
   const { walkthroughBySlug } = useRequest(requestFor(slug));
   return walkthroughBySlug ? (
-    <Viewer key={slug} walkthrough={walkthroughBySlug} />
+    <DraftGuard key={slug}>
+      <Viewer walkthrough={walkthroughBySlug} />
+    </DraftGuard>
   ) : (
     <ViewerError
       detail={new Error('Unable to load walkthrough (404).')}
@@ -447,12 +475,18 @@ const Screen = ({ slug }: { slug: string }) => {
 };
 
 export default function WalkthroughPage({ slug }: { slug: string }) {
+  const client = useFateClient();
   return (
     <ErrorBoundary
-      fallbackRender={({ error }) => (
-        <ViewerError detail={error} title="Shared walkthrough unavailable" />
+      fallbackRender={({ error, resetErrorBoundary }) => (
+        <ViewerError
+          detail={error}
+          onRetry={() => resetErrorBoundary()}
+          title="Shared walkthrough unavailable"
+        />
       )}
       onError={() => manifests.delete(slug)}
+      onReset={() => client.clearFailedReads()}
       resetKeys={[slug]}
     >
       <Screen slug={slug} />

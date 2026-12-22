@@ -4,6 +4,11 @@ import { createChangedFile } from './helpers/fixtures.ts';
 
 test.each([
   'src/App.tsx',
+  'packages/edge/src/void-header-specs.ts',
+  'src/runner/tools/definitions.ts',
+  'apps/editor/src/tools/Editor.tsx',
+  'src/client/playground/PlaygroundLayout.tsx',
+  'packages/create-fate/templates/app/src/index.ts',
   'core/config/defaults.ts',
   'src/config.ts',
   'lib/client.generated.ts',
@@ -24,6 +29,14 @@ test.each([
 test.each([
   'src/App.test.tsx',
   'src/App.spec.ts',
+  'src/App.specs.ts',
+  'bench/benches/workspace_load.rs',
+  'benches/parser.rs',
+  'packages/parser/bench/queries.js',
+  'evals/cli/recipes.mjs',
+  'tools/pack/dts-fixtures/basic/index.d.ts',
+  'hermes/map-fixtures/demo-1.tsx',
+  'playground/vue-pages/test/routes.ts',
   'src/parse.bench.ts',
   'core/__tests__/helpers/setup.ts',
   'tests/fixtures/example.ts',
@@ -51,6 +64,10 @@ test.each([
   'examples/demo.tsx',
   'scripts/release.ts',
   'tools/build.py',
+  'tools/pack/src/compiler.ts',
+  'playground/react-pages/src/App.tsx',
+  'napi/playground/src/app/app.component.ts',
+  'docs/src/tools/index.ts',
   'bin/codiff.js',
   '.github/workflows/test.yml',
   '.gitlab-ci.yml',
@@ -107,7 +124,13 @@ test('category counts partition the same loaded text changes as the total', () =
   expect(getDiffSummary(files, false)).toEqual({
     categories: {
       other: { additions: 2, countable: true, deletions: 3 },
-      prod: { additions: 3, countable: true, deletions: 1 },
+      prod: {
+        additions: 3,
+        countable: true,
+        deletions: 1,
+        files: 1,
+        largest: [{ changed: 4, path: 'src/app.ts' }],
+      },
       tests: { additions: 2, countable: true, deletions: 2 },
     },
     total: { additions: 7, countable: true, deletions: 6 },

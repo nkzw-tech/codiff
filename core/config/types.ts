@@ -17,6 +17,7 @@ export type CodiffSettings = {
   codeFontSize: number;
   codeTheme: CodeThemeSetting;
   copyCommentsOnClose: boolean;
+  defaultView: 'review' | 'inbox';
   diffStyle: CodiffDiffStyle;
   editorCommand: string;
   expandUnchanged: boolean;
@@ -26,11 +27,11 @@ export type CodiffSettings = {
   openAIReasoningEffort: string;
   opencodeModel: string;
   piModel: string;
+  productionFirst: boolean;
   renderMarkdownAs: 'preview' | 'source';
   reviewCommentsPrefix: string;
   showOutdated: boolean;
   showWhitespace: boolean;
-  sidebarPosition: 'left' | 'right';
   theme: CodiffTheme;
   walkthroughPrompt: string;
   wordWrap: boolean;
@@ -57,7 +58,10 @@ export type CodiffKeymap = {
   prevSearchMatch: KeyCombo;
   shortcutsHelp: KeyCombo;
   submitComment: KeyCombo;
+  switchToInbox: KeyCombo;
+  switchToReview: KeyCombo;
   toggleSidebar: KeyCombo;
+  toggleViewed: string;
   toggleWordWrap: KeyCombo;
 };
 

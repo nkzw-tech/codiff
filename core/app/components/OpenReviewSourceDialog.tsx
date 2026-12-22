@@ -4,24 +4,21 @@ import { Button } from './Button.tsx';
 
 const dialogCopy: Record<
   OpenReviewSourceKind,
-  { description: string; label: string; placeholder: string; title: string }
+  { label: string; placeholder: string; title: string }
 > = {
   branch: {
-    description: 'Compare the current working tree with a branch.',
     label: 'Branch name',
-    placeholder: 'main',
+    placeholder: 'Branch name',
     title: 'Open Branch',
   },
   commit: {
-    description: 'Review a commit by SHA or revision, such as HEAD~1.',
     label: 'Commit',
     placeholder: 'HEAD~1 or a commit SHA',
     title: 'Open Commit',
   },
   'pull-request': {
-    description: 'Paste a PR number or a GitHub or GitLab pull request link.',
     label: 'Pull request',
-    placeholder: '#123 or https://github.com/owner/repo/pull/123',
+    placeholder: 'PR number or URL',
     title: 'Open PR',
   },
 };
@@ -74,7 +71,6 @@ export function OpenReviewSourceDialog({
       }}
     >
       <form
-        aria-describedby="open-review-source-description"
         aria-labelledby="open-review-source-title"
         aria-modal="true"
         className="open-review-source-dialog"
@@ -89,14 +85,11 @@ export function OpenReviewSourceDialog({
       >
         <div className="open-review-source-heading">
           <h2 id="open-review-source-title">{copy.title}</h2>
-          <p id="open-review-source-description">{copy.description}</p>
         </div>
         <div className="open-review-source-field">
-          <label className="open-review-source-label" htmlFor="open-review-source-input">
-            {copy.label}
-          </label>
           <input
             aria-describedby={error ? 'open-review-source-error' : undefined}
+            aria-label={copy.label}
             autoFocus
             className="open-review-source-input"
             disabled={submitting}
@@ -121,7 +114,7 @@ export function OpenReviewSourceDialog({
             Cancel
           </Button>
           <Button disabled={submitting} type="submit">
-            {submitting ? 'Opening…' : 'Open'}
+            Open
           </Button>
         </div>
       </form>

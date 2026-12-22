@@ -14,6 +14,10 @@ const night = {
 };
 const day = { ...night, appearance: 'light', style: { created: '#005599' } };
 
+test('an omitted code theme uses the built-in colors', () => {
+  expect(readCodeThemes(undefined)).toEqual({});
+});
+
 test('one installed JSON theme works in both appearances and supplies the diff and sidebar colors', async () => {
   using dir = createTemporaryDirectorySync('codiff-code-theme.');
   const pkg = join(dir.path, 'node_modules', 'example-theme');

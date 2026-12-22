@@ -5,6 +5,7 @@ mod browser;
 pub mod comments;
 mod drafts;
 pub mod highlight;
+pub mod inbox;
 pub mod keys;
 mod markdown;
 mod narrative;
@@ -336,7 +337,12 @@ impl Delivered {
 impl Session {
     async fn open(&mut self, app: &mut App, opened: browser::Opened) -> Result<()> {
         app.browser = None;
-        if self.source == opened.source {
+        // The Inbox can reopen this PR after a new push.
+        let changed =
+            app.state.pull_request.as_ref().zip(opened.state.pull_request.as_ref()).is_some_and(
+                |(old, new)| old.head_sha != new.head_sha || old.base_sha != new.base_sha,
+            );
+        if self.source == opened.source && !changed {
             return Ok(());
         }
         if self.sending.is_some()
@@ -841,6 +847,22 @@ async fn review(
             && let Err(error) = store.sync(app)
         {
             app.notice = Some(format!("Could not save drafts: {error}"));
+        }
+        if let Some(action) = app.inbox_request.take() {
+            let merge = action == keys::Action::MergePullRequest;
+            if session.sending.is_some() || !app.send.is_empty() {
+                app.notice = Some("Review submission in progress.".into());
+            } else {
+                match inbox::from_review(terminal, &mut keys, app, session.options, merge).await {
+                    Ok(Some(opened)) => {
+                        if let Err(error) = session.open(app, opened).await {
+                            app.notice = Some(format!("{error:#}"));
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => app.notice = Some(format!("{error:#}")),
+                }
+            }
         }
         if std::mem::take(&mut app.request_walkthrough) && session.generation.is_none() {
             if matches!(session.narrative, Narrative::None) {

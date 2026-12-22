@@ -1,15 +1,29 @@
 import type { ChangedFile } from '../types.ts';
-import type { DiffLineCount } from './app-types.ts';
 import { getDiffLineCount, getTotalDiffLineCount } from './diff.ts';
 
 export type DiffFileCategory = 'prod' | 'tests' | 'other';
 
 const testDirectory =
-  /^(?:__)?(?:tests?|specs?|fixtures?|snapshots?|mocks?)(?:__)?$|^(?:e2e|testdata|testutils|test-utils|testing|benchmarks?|cypress|playwright)$/i;
+  /^(?:__)?(?:tests?|specs?|fixtures?|snapshots?|mocks?)(?:__)?$|^(?:e2e|testdata|testutils|test-utils|testing|bench(?:es|marks?)?|evals|cypress|playwright)$|[-_]fixtures$/i;
 const testFilename =
-  /(?:[._-](?:tests?|specs?|bench)(?:[._-]|$)|^(?:test[._-]|conftest\.|Test[A-Z])|Tests?\.[^.]+$)/;
+  /(?:(?:[._-](?:tests?|spec|bench)|\.specs)(?:[._-]|$)|^(?:test[._-]|conftest\.|Test[A-Z])|Tests?\.[^.]+$)/;
 const supportDirectory =
-  /^(?:docs?|documentation|examples?|scripts?|tools?|tooling|bin|ci|\.github|\.gitlab|\.circleci|\.husky|\.vscode|\.idea|vendor|vendors|third[-_]party|node_modules|dist|coverage|out)$/i;
+  /^(?:docs?|documentation|examples?|scripts?|tooling|bin|ci|\.github|\.gitlab|\.circleci|\.husky|\.vscode|\.idea|vendor|vendors|third[-_]party|node_modules|dist|coverage|out)$/i;
+// In application source, "tools" and "playground" can be shipped features.
+// A top-level tools/ or playground/ still owns any nested src/ directories.
+const isSupportPath = (directories: ReadonlyArray<string>) => {
+  let inSource = false;
+  for (const directory of directories) {
+    if (
+      supportDirectory.test(directory) ||
+      (!inSource && /^(?:tools?|playgrounds?)$/i.test(directory))
+    ) {
+      return true;
+    }
+    inSource ||= /^(?:src|app|lib)$/i.test(directory);
+  }
+  return false;
+};
 const supportFilename =
   /(?:^\.|[._-]config(?:[._-]|$)|(?:^|[._-])lock(?:[._-]|b?$)|^(?:readme|changelog|license|licence|contributing|authors|codeowners|makefile|gnumakefile|justfile|dockerfile|containerfile|procfile|gemfile|rakefile|brewfile)(?:[._-]|$)|^(?:package\.json|cargo\.toml|go\.(?:mod|sum|work)|pyproject\.toml|requirements[^/]*\.txt|composer\.json|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|gradlew(?:\.bat)?|tsconfig[^/]*\.json|jsconfig[^/]*\.json|npm-shrinkwrap\.json)$)/i;
 const sourceExtension =
@@ -33,7 +47,7 @@ export const getDiffFileCategory = (path: string): DiffFileCategory => {
     return 'tests';
   }
   if (
-    directories.some((part) => supportDirectory.test(part)) ||
+    isSupportPath(directories) ||
     supportFilename.test(filename) ||
     /\.(?:mdx?|rst|adoc|sh|bash|zsh|fish|ps1|bat|cmd)$/i.test(filename)
   ) {
@@ -50,18 +64,52 @@ export const getDiffFileCategory = (path: string): DiffFileCategory => {
   return 'other';
 };
 
+export type ProductionSummary = {
+  additions: number;
+  deletions: number;
+  files: number;
+  largest: Array<{ changed: number; path: string }>;
+};
+
+export function productionSummary(): ProductionSummary {
+  return { additions: 0, deletions: 0, files: 0, largest: [] };
+}
+
+// Keep the list selector bounded even for PRs with thousands of files.
+export function addProductionFile(
+  summary: ProductionSummary,
+  path: string,
+  additions: number,
+  deletions: number,
+) {
+  summary.additions += additions;
+  summary.deletions += deletions;
+  summary.files++;
+  const changed = additions + deletions;
+  const { largest } = summary;
+  if (largest.length < 4 || changed > largest[3].changed) {
+    largest.push({ changed, path });
+    largest.sort((a, b) => b.changed - a.changed);
+    largest.length = Math.min(largest.length, 4);
+  }
+}
+
 export const getDiffSummary = (files: ReadonlyArray<ChangedFile>, showWhitespace: boolean) => {
-  const categories: Record<DiffFileCategory, DiffLineCount> = {
+  const categories = {
     other: { additions: 0, countable: true, deletions: 0 },
-    prod: { additions: 0, countable: true, deletions: 0 },
+    prod: { ...productionSummary(), countable: true },
     tests: { additions: 0, countable: true, deletions: 0 },
   };
   const lineCounts = files.map((file) => {
     const lineCount = getDiffLineCount(file, showWhitespace);
     if (lineCount.countable) {
-      const category = categories[getDiffFileCategory(file.path)];
-      category.additions += lineCount.additions;
-      category.deletions += lineCount.deletions;
+      const role = getDiffFileCategory(file.path);
+      if (role === 'prod') {
+        addProductionFile(categories.prod, file.path, lineCount.additions, lineCount.deletions);
+      } else {
+        categories[role].additions += lineCount.additions;
+        categories[role].deletions += lineCount.deletions;
+      }
     }
     return lineCount;
   });

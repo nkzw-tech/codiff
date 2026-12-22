@@ -24,9 +24,7 @@ const { getRepositoryWindowTitle, restoreRepositoryWindowTitleAfterLoad } =
 const root = '/Users/reviewer/Documents/GitHub/MyCoolRepo';
 
 test('titles windows with the repository and selected source', () => {
-  expect(getRepositoryWindowTitle({ root, source: { type: 'working-tree' } })).toBe(
-    'MyCoolRepo · Codiff',
-  );
+  expect(getRepositoryWindowTitle({ root, source: { type: 'working-tree' } })).toBe('MyCoolRepo');
   expect(
     getRepositoryWindowTitle({
       root,
@@ -36,28 +34,28 @@ test('titles windows with the repository and selected source', () => {
         url: 'https://github.com/framer/MyCoolRepo/pull/1337',
       },
     }),
-  ).toBe('MyCoolRepo/1337 · Codiff');
+  ).toBe('MyCoolRepo/1337');
   expect(
     getRepositoryWindowTitle({
       root,
       source: { type: 'pull-request', url: 'https://github.com/framer/MyCoolRepo/pull/1338' },
     }),
-  ).toBe('MyCoolRepo/1338 · Codiff');
+  ).toBe('MyCoolRepo/1338');
   expect(
     getRepositoryWindowTitle({
       root,
       source: { ref: 'feature/new-title', type: 'branch-working-tree' },
     }),
-  ).toBe('MyCoolRepo/feature/new-title · Codiff');
+  ).toBe('MyCoolRepo/feature/new-title');
   expect(getRepositoryWindowTitle({ root, source: { ref: 'a1b2c3d4', type: 'commit' } })).toBe(
-    'MyCoolRepo/a1b2c3d · Codiff',
+    'MyCoolRepo/a1b2c3d',
   );
   expect(
     getRepositoryWindowTitle({
       root,
       source: { base: 'main', head: 'feature', symmetric: true, type: 'range' },
     }),
-  ).toBe('MyCoolRepo/main...feature · Codiff');
+  ).toBe('MyCoolRepo/main...feature');
 });
 
 test('restores the repository title after the renderer loads', async () => {
@@ -74,5 +72,5 @@ test('restores the repository title after the renderer loads', async () => {
   target.setTitle('Codiff');
   await restoreRepositoryWindowTitleAfterLoad(target, Promise.resolve(state));
 
-  expect(title).toBe('MyCoolRepo · Codiff');
+  expect(title).toBe('MyCoolRepo');
 });

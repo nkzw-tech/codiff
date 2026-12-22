@@ -70,6 +70,12 @@
           "default": false,
           "description": "Copy pending review comments to clipboard when closing a window."
         },
+        "defaultView": {
+          "type": "string",
+          "enum": ["review", "inbox"],
+          "default": "review",
+          "description": "The view that opens when you run codiff without arguments."
+        },
         "diffStyle": {
           "type": "string",
           "enum": ["split", "unified"],
@@ -128,16 +134,15 @@
           "default": "# Address these Review Comments",
           "description": "Markdown prefix prepended to copied review comments. Set to an empty string to omit the heading entirely."
         },
-        "sidebarPosition": {
-          "type": "string",
-          "enum": ["left", "right"],
-          "default": "left",
-          "description": "Side of the desktop window where the file sidebar appears."
-        },
         "showOutdated": {
           "type": "boolean",
           "default": false,
           "description": "Show review comments anchored to outdated diff lines. Hidden by default, matching GitHub's review UI."
+        },
+        "productionFirst": {
+          "type": "boolean",
+          "default": true,
+          "description": "Group the file tree and diffs by production, tests and other files."
         },
         "showWhitespace": {
           "type": "boolean",
@@ -192,6 +197,11 @@
           "default": "Mod+p",
           "description": "Focus the file filter search input in the sidebar."
         },
+        "toggleViewed": {
+          "type": "string",
+          "default": "v",
+          "description": "Toggle viewed for the current file or walkthrough selection."
+        },
         "nextHunk": {
           "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }],
           "default": ["Ctrl+ArrowDown", "j"],
@@ -241,6 +251,16 @@
           "type": "string",
           "default": "Escape",
           "description": "Discard an empty review comment."
+        },
+        "switchToInbox": {
+          "type": "string",
+          "default": "Mod+1",
+          "description": "Switch to Inbox."
+        },
+        "switchToReview": {
+          "type": "string",
+          "default": "Mod+2",
+          "description": "Switch to Review."
         },
         "toggleSidebar": {
           "type": "string",
@@ -408,6 +428,16 @@
               "$ref": "#/definitions/terminalKey",
               "description": "Submit a review of the pull request.",
               "default": "S"
+            },
+            "open_inbox": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Open the Inbox.",
+              "default": "I"
+            },
+            "merge_pull_request": {
+              "$ref": "#/definitions/terminalKey",
+              "description": "Inspect checks and merge a pull request.",
+              "default": "M"
             },
             "send_comments": {
               "$ref": "#/definitions/terminalKey",

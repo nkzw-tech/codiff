@@ -1,5 +1,4 @@
 import { ArrowsClockwiseIcon as ArrowsClockwise } from '@phosphor-icons/react/ArrowsClockwise';
-import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { CircleDashedIcon as CircleDashed } from '@phosphor-icons/react/CircleDashed';
 import { GitMergeIcon as GitMerge } from '@phosphor-icons/react/GitMerge';
 import { GitPullRequestIcon as GitPullRequest } from '@phosphor-icons/react/GitPullRequest';
@@ -14,9 +13,13 @@ import type {
   ReviewRequestSummary,
   ReviewSource,
 } from '../../types.ts';
+import { useActiveReviews, useInboxRow, useMergedPullRequests } from '../data/inbox.ts';
 import type { useReviewProjects } from '../hooks/useReviewProjects.ts';
 import { useReviewRequests } from '../hooks/useReviewRequests.ts';
 import { Button } from './Button.tsx';
+import { sectionFor } from './inbox/model.ts';
+import { Select } from './Select.tsx';
+import { SidebarSearch } from './SidebarSearch.tsx';
 
 const filters = { all: 'All states', closed: 'Closed', merged: 'Merged', open: 'Open' };
 const sorts = { newest: 'Newest first', oldest: 'Oldest first', updated: 'Recently updated' };
@@ -33,31 +36,6 @@ const readOptions = (key: string): { filter: ReviewRequestFilter; sort: ReviewRe
   }
   return defaultOptions;
 };
-
-function Select({
-  children,
-  label,
-  onChange,
-  value,
-}: {
-  children: ReactNode;
-  label: string;
-  onChange: (value: string) => void;
-  value: string;
-}) {
-  return (
-    <label className="review-requests-select">
-      <select
-        aria-label={label}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        value={value}
-      >
-        {children}
-      </select>
-      <CaretDown aria-hidden size={10} weight="bold" />
-    </label>
-  );
-}
 
 const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'narrow' });
 
@@ -137,18 +115,14 @@ export function ReviewRequestSidebar({
 
   return (
     <div className="review-requests-sidebar" hidden={!active}>
-      <div className="sidebar-search-row">
-        <input
-          aria-label={`Search ${noun}`}
-          className="sidebar-search"
-          onChange={(event) => setSearch(event.currentTarget.value)}
-          placeholder={`Search ${noun}…`}
-          ref={inputRef}
-          spellCheck={false}
-          type="search"
-          value={search}
-        />
-      </div>
+      <SidebarSearch
+        aria-label={`Search ${noun}`}
+        keymap={keymap}
+        onChange={(e) => setSearch(e.currentTarget.value)}
+        placeholder={`Search ${noun}…`}
+        ref={inputRef}
+        value={search}
+      />
       {project ? (
         <ReviewRequestList
           active={active}
@@ -166,14 +140,7 @@ export function ReviewRequestSidebar({
                   </option>
                 ))}
               </Select>
-            ) : (
-              <span
-                className="review-requests-project-name"
-                title={`${project.host}/${project.path}`}
-              >
-                {project.path}
-              </span>
-            )
+            ) : null
           }
           root={root}
           search={query}
@@ -181,16 +148,22 @@ export function ReviewRequestSidebar({
         />
       ) : (
         <div className="review-requests-message" role={reviewProjects.error ? 'alert' : 'status'}>
-          {reviewProjects.loading ? (
-            'Finding review repositories…'
-          ) : reviewProjects.error ? (
+          {reviewProjects.error ? (
             <>
               <strong>Could not read Git remotes</strong>
               <span>{reviewProjects.error}</span>
-              <Button onClick={reviewProjects.retry} size="sm" type="button" variant="secondary">
+              <Button
+                disabled={reviewProjects.loading}
+                onClick={reviewProjects.retry}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
                 Retry
               </Button>
             </>
+          ) : reviewProjects.loading ? (
+            'Finding review repositories…'
           ) : (
             'Add a GitHub or GitLab remote to browse reviews.'
           )}
@@ -229,7 +202,19 @@ function ReviewRequestList({
     active && !searching,
   );
   const listRef = useRef<HTMLDivElement>(null);
-  const entries = page?.entries ?? [];
+  const merged = useMergedPullRequests();
+  const getActiveReview = useActiveReviews();
+  const entries = (page?.entries ?? []).flatMap((entry) => {
+    if (
+      project.host !== 'github.com' ||
+      !merged.has(project.path.toLowerCase() + '#' + entry.source.number)
+    ) {
+      return [entry];
+    }
+    return filter === 'open' || filter === 'closed'
+      ? []
+      : [{ ...entry, draft: false, state: 'merged' as const }];
+  });
 
   const changeOptions = (next: typeof options) => {
     setOptions(next);
@@ -248,13 +233,15 @@ function ReviewRequestList({
 
   return (
     <>
-      <div className="review-requests-controls">
+      <div
+        className={projectPicker ? 'review-requests-controls' : 'review-requests-controls compact'}
+      >
         <div className="review-requests-project">
           {projectPicker}
           <Button
             aria-label={`Refresh ${noun}`}
             className="review-requests-refresh"
-            disabled={searching || (loading && !error)}
+            disabled={searching || loading}
             onClick={() => load()}
             size="icon"
             title={`Refresh ${noun}`}
@@ -312,7 +299,7 @@ function ReviewRequestList({
         {entries.map((entry) => {
           const { icon: Icon, label, tone } = getStatus(entry);
           const { source, updatedAt } = entry;
-          const reference = `${project.provider === 'gitlab' ? '!' : '#'}${source.number}`;
+          const title = `${project.provider === 'gitlab' ? '!' : '#'}${source.number} ${source.title}`;
           const date = new Date(updatedAt);
           const selected = currentUrl?.toLowerCase() === source.url.toLowerCase();
           return (
@@ -331,14 +318,18 @@ function ReviewRequestList({
                 size={15}
                 weight="bold"
               />
-              <span className="review-request-title" title={source.title}>
-                {source.title}
+              <span className="review-request-title" title={title}>
+                {title}
               </span>
               <span className="review-request-meta">
-                <span>
-                  <span className="review-request-number">{reference}</span>
-                  {entry.author ? ` · ${entry.author}` : ''}
-                </span>
+                <span>{entry.author}</span>
+                {entry.state === 'open' && project.host === 'github.com' && entry.headSha && (
+                  <RequestStatus
+                    headSha={entry.headSha}
+                    id={project.path + '#' + source.number}
+                    reviewing={!!getActiveReview(project.path + '#' + source.number)}
+                  />
+                )}
                 <time dateTime={date.toISOString()} title={date.toLocaleString()}>
                   {formatUpdatedAt(updatedAt)}
                 </time>
@@ -350,11 +341,17 @@ function ReviewRequestList({
           <div className="review-requests-message" role="alert">
             <strong>Could not load {noun}</strong>
             <span>{error.replace(/^Error invoking remote method '[^']+': Error: /, '')}</span>
-            <Button onClick={retry} size="sm" type="button" variant="secondary">
+            <Button
+              disabled={loading || searching}
+              onClick={retry}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
               Retry
             </Button>
           </div>
-        ) : loading || searching ? (
+        ) : (loading && !page) || searching ? (
           <div className="review-requests-message" role="status">
             Loading {noun}…
           </div>
@@ -377,5 +374,37 @@ function ReviewRequestList({
         ) : null}
       </div>
     </>
+  );
+}
+
+function RequestStatus({
+  headSha,
+  id,
+  reviewing,
+}: {
+  headSha: string;
+  id: string;
+  reviewing: boolean;
+}) {
+  const item = useInboxRow(id);
+  if (!item || item.headSha !== headSha || item.removed || item.snoozedUntil || item.closed) {
+    return null;
+  }
+  const status = reviewing ? 'reviewing' : sectionFor(item);
+  if (status === 'merged') {
+    return null;
+  }
+  const labels = {
+    decision: 'Decision',
+    feedback: 'Feedback',
+    ready: 'Ready',
+    reviewing: 'In review',
+    unreviewed: 'Needs review',
+    waiting: 'Waiting',
+  };
+  return (
+    <span className="review-request-status" data-status={status}>
+      {labels[status]}
+    </span>
   );
 }

@@ -11,12 +11,14 @@ import {
   type CommitModel,
 } from '../../../lib/narrative-walkthrough.ts';
 import type {
+  PreviousCommit,
   WalkthroughCommitMessageRequest,
   WalkthroughCommitMessageResult,
   WalkthroughCommitRequest,
   WalkthroughCommitResult,
 } from '../../../types.ts';
 import { Button } from '../Button.tsx';
+import { MarkdownEditor } from '../LazyMarkdownEditor.tsx';
 import { ChapterIcon, WalkthroughLineCount } from './parts.tsx';
 
 export type CommitHandler = (request: WalkthroughCommitRequest) => Promise<WalkthroughCommitResult>;
@@ -317,15 +319,16 @@ function MessageDraft({
                 type="button"
               >
                 <ArrowsClockwise size={14} />
-                {updating ? 'Updating…' : 'Update the message'}
+                Update the message
               </button>
             </span>
           </div>
         ) : null}
         <div className={`wt-commit-msg-body${flash ? ' flash' : ''}`}>
-          <textarea
-            className="wt-commit-msg-input"
-            onChange={(event) => onChange(event.target.value)}
+          <MarkdownEditor
+            ariaLabel="Commit summary"
+            contentClassName="wt-commit-msg-input"
+            onChange={onChange}
             placeholder="Describe the change in a paragraph or two…"
             spellCheck={false}
             value={value}
@@ -344,6 +347,7 @@ export function CommitView({
   onCommit,
   onCommitOutput,
   onUpdateMessage,
+  panel,
 }: {
   branch: string | null;
   draft: CommitDraftState;
@@ -351,6 +355,15 @@ export function CommitView({
   onCommit: CommitHandler;
   onCommitOutput?: CommitOutputSubscriber;
   onUpdateMessage: CommitMessageHandler;
+  panel?: {
+    active: boolean;
+    getPreviousCommit: () => Promise<PreviousCommit | null>;
+    render: (
+      content: import('react').ReactNode,
+      busy: boolean,
+      amendHead?: string,
+    ) => import('react').ReactNode;
+  };
 }) {
   const selected = draft.commitSelected;
   const selectedFiles = model.files.filter((file) => selected.has(file.path));
@@ -358,10 +371,18 @@ export function CommitView({
     (sum, file) => ({ added: sum.added + file.added, deleted: sum.deleted + file.deleted }),
     { added: 0, deleted: 0 },
   );
-  const subject = draft.commitSubject;
+  const [amend, setAmend] = useState<{
+    body: string;
+    previous: PreviousCommit;
+    subject: string;
+  } | null>(null);
+  const subject = amend?.subject ?? draft.commitSubject;
+  const body = amend?.body ?? draft.commitBody;
+  const messageChanged =
+    amend && (subject.trim() !== amend.previous.subject || body.trim() !== amend.previous.body);
   const allSelected = selectedFiles.length === model.files.length;
 
-  const [status, setStatus] = useState<'idle' | 'submitting'>('idle');
+  const [status, setStatus] = useState<'idle' | 'loading' | 'submitting'>('idle');
   const [result, setResult] = useState<WalkthroughCommitResult | null>(null);
   const [output, setOutput] = useState('');
   // Remounts the log terminal on each commit attempt so it starts empty.
@@ -375,9 +396,10 @@ export function CommitView({
     status === 'idle' &&
     !committed &&
     !updating &&
-    selectedFiles.length > 0 &&
+    (selectedFiles.length > 0 || !!messageChanged) &&
     subject.trim().length > 0;
-  const canUpdate = !allSelected && selectedFiles.length > 0 && !committed;
+  const canUpdate =
+    !amend && status === 'idle' && !allSelected && selectedFiles.length > 0 && !committed;
 
   const updateMessage = async () => {
     if (!canUpdate || updating) {
@@ -414,11 +436,14 @@ export function CommitView({
     const unsubscribe = onCommitOutput?.((chunk) => setOutput((current) => current + chunk));
     try {
       const next = await onCommit({
-        body: draft.commitBody.trim(),
+        ...(amend && { amendHead: amend.previous.hash }),
+        body: body.trim(),
         paths: selectedFiles.map((file) => file.path),
         subject: subject.trim(),
       });
       setResult(next);
+    } catch (error) {
+      setResult({ reason: String(error), status: 'failed' });
     } finally {
       unsubscribe?.();
       setStatus('idle');
@@ -430,11 +455,45 @@ export function CommitView({
     setOutput('');
   };
 
+  const toggleAmend = async () => {
+    if (!panel || status !== 'idle' || updating || committed) {
+      return;
+    }
+    dismissFailure();
+    setUpdateError(null);
+    if (amend) {
+      setAmend(null);
+      return;
+    }
+    setStatus('loading');
+    try {
+      const previous = await panel.getPreviousCommit();
+      if (previous) {
+        setAmend({ body: previous.body, previous, subject: previous.subject });
+      } else {
+        setResult({ reason: 'No previous commit to amend.', status: 'failed' });
+      }
+    } catch (error) {
+      setResult({ reason: String(error), status: 'failed' });
+    } finally {
+      setStatus('idle');
+    }
+  };
+
   const failed = result?.status === 'failed';
   const showLog = status === 'submitting' || (failed && output.length > 0);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        (panel &&
+          (!panel.active || !(event.target as Element | null)?.closest?.('.ib-commit-panel')))
+      ) {
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
         event.preventDefault();
         void submit();
@@ -444,12 +503,12 @@ export function CommitView({
     return () => window.removeEventListener('keydown', onKeyDown);
     // https://github.com/react/react/issues/35499
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [submit]);
+  }, [panel, submit]);
 
-  return (
+  const content = (
     <div className="wt-commit">
       <div className="wt-commit-bar">
-        <span className="wt-commit-bar-title">Commit</span>
+        {!panel && <span className="wt-commit-bar-title">Commit</span>}
         {branch ? (
           <span className="wt-commit-bar-branch">
             <GitBranch size={13} /> {branch}
@@ -462,7 +521,7 @@ export function CommitView({
         </span>
       </div>
       <div className="wt-commit-scroll">
-        <div className="wt-commit-stage">
+        <div className="wt-commit-stage" inert={status === 'submitting'}>
           {committed ? (
             <div className="wt-commit-recap">
               <span className="wt-commit-recap-icon">
@@ -479,19 +538,34 @@ export function CommitView({
               </span>
             </div>
           ) : null}
-          <SubjectInput onChange={draft.setCommitSubject} value={draft.commitSubject} />
+          <SubjectInput
+            key={amend?.previous.hash ?? 'new-subject'}
+            onChange={
+              amend
+                ? (subject) => setAmend((current) => current && { ...current, subject })
+                : draft.setCommitSubject
+            }
+            value={subject}
+          />
           <MessageDraft
             canUpdate={canUpdate}
             flash={bodyFlash}
-            onChange={draft.setCommitBody}
+            key={amend ? 'amend-body' : 'new-body'}
+            onChange={
+              amend
+                ? (body) => setAmend((current) => current && { ...current, body })
+                : draft.setCommitBody
+            }
             onUpdate={updateMessage}
             updateError={updateError}
             updating={updating}
-            value={draft.commitBody}
+            value={body}
           />
           <div className="wt-stage-files">
             <div className="wt-stage-files-head">
-              <span className="wt-stage-files-title">Files in this commit</span>
+              <span className="wt-stage-files-title">
+                {amend ? 'Files to include' : 'Files in this commit'}
+              </span>
               <span className="wt-stage-files-sel">
                 {selectedFiles.length} of {model.files.length} selected
               </span>
@@ -518,7 +592,7 @@ export function CommitView({
                 ) : (
                   <>
                     <span className="wt-commit-log-pulse" />
-                    Committing…
+                    {amend ? 'Amending…' : 'Committing…'}
                   </>
                 )}
               </span>
@@ -555,21 +629,27 @@ export function CommitView({
             </span>
           ) : null}
           <span className="wt-commit-foot-actions">
+            {panel && (
+              <Button
+                className="wt-commit-amend"
+                disabled={status !== 'idle' || updating || committed}
+                onClick={toggleAmend}
+                type="button"
+                variant="ghost"
+              >
+                {amend ? 'Cancel' : 'Amend Previous Commit'}
+              </Button>
+            )}
             <Button
               action={submit}
               className="wt-commit-btn"
               disabled={!canCommit}
-              pendingPlaceholder={
-                <>
-                  <GitBranch size={16} />
-                  <span>Committing…</span>
-                </>
-              }
               type="button"
+              variant="positive"
             >
               <GitBranch size={16} />
               <span>
-                {committed ? 'Committed' : status === 'submitting' ? 'Committing…' : 'Commit'}
+                {amend ? (committed ? 'Amended' : 'Amend') : committed ? 'Committed' : 'Commit'}
               </span>
               {!allSelected && !committed ? (
                 <span className="lc">
@@ -582,4 +662,8 @@ export function CommitView({
       </div>
     </div>
   );
+
+  return panel
+    ? panel.render(content, status !== 'idle' || updating, amend?.previous.hash)
+    : content;
 }

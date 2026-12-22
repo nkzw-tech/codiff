@@ -99,3 +99,42 @@ test('does not run an action when onClick prevents the event', async () => {
   act(() => view.container.querySelector<HTMLButtonElement>('button')?.click());
   expect(action).not.toHaveBeenCalled();
 });
+
+test('preserves the label, icon and count while an action is pending', async () => {
+  const deferred = Promise.withResolvers<void>();
+  const action = vi.fn(() => deferred.promise);
+  await using view = await renderButton(
+    <Button action={action}>
+      <svg aria-hidden />
+      Commit <span>2 files</span>
+    </Button>,
+  );
+  const button = view.container.querySelector('button')!;
+  const icon = button.querySelector('svg');
+  act(() => button.click());
+  await waitFor(() => expect(button.disabled).toBe(true));
+  expect(button.querySelector('svg')).toBe(icon);
+  expect(button.textContent).toBe('Commit 2 files');
+  act(() => button.click());
+  expect(action).toHaveBeenCalledOnce();
+  await act(async () => deferred.resolve());
+  expect(button.disabled).toBe(false);
+});
+
+test('keeps a pending link in place and blocks repeated activation', async () => {
+  const deferred = Promise.withResolvers<void>();
+  const action = vi.fn(() => deferred.promise);
+  await using view = await renderButton(
+    <Button action={action} asChild>
+      <a href="#review">Review</a>
+    </Button>,
+  );
+  const link = view.container.querySelector('a')!;
+  act(() => link.click());
+  await waitFor(() => expect(link.getAttribute('aria-disabled')).toBe('true'));
+  expect(link.textContent).toBe('Review');
+  act(() => link.click());
+  expect(action).toHaveBeenCalledOnce();
+  await act(async () => deferred.resolve());
+  expect(link.hasAttribute('aria-disabled')).toBe(false);
+});

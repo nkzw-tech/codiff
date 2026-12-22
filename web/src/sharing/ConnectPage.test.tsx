@@ -9,7 +9,7 @@ const auth = vi.hoisted(() => ({
 }));
 
 const { client, useRequest, useView } = vi.hoisted(() => ({
-  client: { request: vi.fn() },
+  client: { clearFailedReads: vi.fn(), request: vi.fn() },
   useRequest: vi.fn(),
   useView: vi.fn(),
 }));
@@ -78,7 +78,12 @@ test('reports authenticated upload failures as server errors instead of sign-in 
   expect(container.textContent).toContain('Unable to authorize upload');
   expect(container.textContent).toContain('fate: transport does not support live views.');
   expect(container.textContent).not.toContain('Upload authorization required');
-  expect(container.querySelector('button')).toBeNull();
+  const retry = container.querySelector('button')!;
+  expect(retry.textContent).toBe('Retry');
+  useRequest.mockReturnValue({ uploadIntentByCode: null });
+  await act(async () => retry.click());
+  expect(client.clearFailedReads).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain('invalid or expired');
 });
 
 test('replaces the authorization link with the uploaded walkthrough', async () => {

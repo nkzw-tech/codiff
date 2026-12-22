@@ -1,0 +1,50 @@
+@import './App.css';
+@import './Inbox.css';
+@import './ReviewSettings.css';
+
+.merge-request-shell .review-source-title {
+  flex: 1;
+  overflow: hidden;
+}
+.review-source-title .source-description-title {
+  font: 600 13px/28px var(--font-sans);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.review-source-title .source-description-title-editor:focus {
+  text-overflow: clip;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.merge-request-shell .review-navigation .review-mode-control button {
+  flex: 1;
+}
+.merge-request-shell .review-repository a {
+  color: inherit;
+  text-decoration: none;
+}
+.merge-request-shell .review-repository a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 540px) {
+  .merge-request-shell .review-top-bar {
+    padding-inline: 5px;
+  }
+}
+
+.merge-request-shell .ib-review {
+  container-type: inline-size;
+}
+@container (width < 420px) {
+  .merge-request-shell .ib-review > footer.ib-row {
+    gap: 5px;
+    padding: 10px;
+  }
+  .merge-request-shell .ib-review > footer .codiff-button {
+    padding-inline: 7px;
+  }
+  .merge-request-shell .ib-review > footer .codiff-button svg {
+    display: none;
+  }
+}

@@ -1,41 +1,43 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReviewRequestListQuery, ReviewRequestPage } from '../../types.ts';
-
-type CachedPage = ReviewRequestPage & { loadedAt: number; pages: number };
-type ListResult = { error?: string; loading?: boolean; page?: CachedPage; retryCursor?: string };
+import { useCallback, useEffect } from 'react';
+import { type EntityOf, view, useView } from 'react-fate';
+import type { ReviewRequestListQuery } from '../../types.ts';
+import { type CodiffClient, useCodiffClient } from '../data/client.ts';
+import type { ReviewRequestResult } from '../data/review.ts';
+const IndexView = view<EntityOf<CodiffClient, 'ReviewWorkspace'>>()({ requestKeys: true });
+const RequestView = view<EntityOf<CodiffClient, 'ReviewRequestResult'>>()({ result: true });
 
 export function useReviewRequests(query: Omit<ReviewRequestListQuery, 'cursor'>, active: boolean) {
   const { filter, projectId, search, sort } = query;
   const key = JSON.stringify([projectId, filter, search, sort]);
-  const [results, setResults] = useState<ReadonlyMap<string, ListResult>>(() => new Map());
-  const result = results.get(key);
-  const latestResults = useRef(results);
-  const pending = useRef(new Set<string>());
-
+  const client = useCodiffClient();
+  const { requestKeys } = useView(IndexView, client.ref('ReviewWorkspace', 'main', IndexView));
+  const result = useView(
+    RequestView,
+    requestKeys.includes(key) ? client.ref('ReviewRequestResult', key, RequestView) : null,
+  )?.result;
+  const readCached = useCallback(
+    () =>
+      client.peekView(RequestView, client.ref('ReviewRequestResult', key, RequestView))?.data
+        .result,
+    [client, key],
+  );
   const load = useCallback(
     (cursor?: string) => {
-      if (!projectId || pending.current.has(key)) {
+      const cached = readCached();
+      if (!projectId || cached?.loading) {
         return;
       }
-      pending.current.add(key);
-      const previousPage = latestResults.current.get(key)?.page;
-      const update = (next: ListResult) => {
-        const updated = new Map(latestResults.current);
-        updated.delete(key);
-        updated.set(key, next);
-        if (updated.size > 16) {
-          const oldest = updated.keys().next().value;
-          if (oldest != null) {
-            updated.delete(oldest);
-          }
+      const previousPage = cached?.page;
+      const pending = { error: cached?.error, loading: true, page: previousPage };
+      void client.mutations.review.requests({ input: { id: key, result: pending } });
+      const update = (next: ReviewRequestResult) => {
+        // A result that has since been evicted or superseded must not resurrect an old query.
+        if (readCached() === pending) {
+          void client.mutations.review.requests({ input: { id: key, result: next } });
         }
-        latestResults.current = updated;
-        setResults(updated);
       };
-      update({ loading: true, page: previousPage });
       void window.codiff.listReviewRequests({ cursor, filter, projectId, search, sort }).then(
         (page) => {
-          pending.current.delete(key);
           const entries = new Map(
             (cursor ? (previousPage?.entries ?? []) : []).map((entry) => [entry.source.url, entry]),
           );
@@ -52,7 +54,6 @@ export function useReviewRequests(query: Omit<ReviewRequestListQuery, 'cursor'>,
           });
         },
         (error: unknown) => {
-          pending.current.delete(key);
           update({
             error: error instanceof Error ? error.message : String(error),
             page: previousPage,
@@ -61,19 +62,19 @@ export function useReviewRequests(query: Omit<ReviewRequestListQuery, 'cursor'>,
         },
       );
     },
-    [filter, key, projectId, search, setResults, sort],
+    [client, filter, key, projectId, search, readCached, sort],
   );
 
   useEffect(() => {
     if (!active) {
       return;
     }
-    const cached = latestResults.current.get(key);
+    const cached = readCached();
     // Refresh a stale first page without resetting a longer list on tab changes.
     if (!cached || (cached.page?.pages === 1 && Date.now() - cached.page.loadedAt > 60_000)) {
       load();
     }
-  }, [active, key, load]);
+  }, [active, load, readCached]);
 
   return {
     error: result?.error,

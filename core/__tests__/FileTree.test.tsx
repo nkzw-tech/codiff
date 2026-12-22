@@ -60,3 +60,33 @@ test('review file trees share selection, activation, decorations, and row stylin
     ).toBe('true');
   });
 });
+
+test('external navigation replaces the selection when production groups are enabled', async () => {
+  const files = ['src/tools/run.ts', 'bench/parse.ts', 'playground/app.ts'].map((path) =>
+    createChangedFile(path),
+  );
+  const onActivatePath = vi.fn();
+  const tree = (selectedPath: string) => (
+    <ReviewFileTree
+      files={files}
+      onActivatePath={onActivatePath}
+      productionFirst
+      selectedPath={selectedPath}
+      showWhitespace={false}
+    />
+  );
+  await using view = await renderReact(tree(files[0].path));
+  const selection = () =>
+    Array.from(
+      view.container
+        .querySelector('file-tree-container')!
+        .shadowRoot!.querySelectorAll('[aria-selected="true"]'),
+      (row) => row.getAttribute('data-item-path'),
+    );
+  await waitFor(() => expect(selection()).toEqual(['Production/src/tools/run.ts']));
+  await view.rerender(tree(files[1].path));
+  await waitFor(() => expect(selection()).toEqual(['Tests/bench/parse.ts']));
+  await view.rerender(tree(files[2].path));
+  await waitFor(() => expect(selection()).toEqual(['Other/playground/app.ts']));
+  expect(onActivatePath).not.toHaveBeenCalled();
+});

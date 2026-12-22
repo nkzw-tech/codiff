@@ -42,6 +42,8 @@ pub enum Action {
     PostComment,
     DeleteComment,
     SubmitReview,
+    OpenInbox,
+    MergePullRequest,
     SendComments,
     ToggleFocus,
     ToggleSidebar,
@@ -50,7 +52,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 33] = [
+    pub const ALL: [Action; 35] = [
         Action::MoveDown,
         Action::MoveUp,
         Action::ScrollLeft,
@@ -79,6 +81,8 @@ impl Action {
         Action::PostComment,
         Action::DeleteComment,
         Action::SubmitReview,
+        Action::OpenInbox,
+        Action::MergePullRequest,
         Action::SendComments,
         Action::ToggleFocus,
         Action::ToggleSidebar,
@@ -126,6 +130,10 @@ impl Action {
             Action::DeleteComment => ("delete_comment", &["d"], "delete the draft or answer"),
             Action::SubmitReview => {
                 ("submit_review", &["S"], "submit a review of the pull request")
+            }
+            Action::OpenInbox => ("open_inbox", &["I"], "open the Inbox"),
+            Action::MergePullRequest => {
+                ("merge_pull_request", &["M"], "inspect checks and merge a pull request")
             }
             Action::SendComments => ("send_comments", &["m"], "send the comments to an agent"),
             Action::ToggleFocus => {

@@ -74,6 +74,7 @@ export type ReviewScrollTarget = {
   behavior?: ReviewScrollBehavior;
   blockId?: string;
   commentId?: string;
+  lineNumber?: number;
   path?: string;
   request: number;
 };
@@ -173,7 +174,8 @@ export type CodeViewItemMetadata = {
   file: ChangedFile;
   isCollapsed: boolean;
   isMarkdownPreview: boolean;
-  isSelected: boolean;
+  /** Walkthrough override. Regular file selection follows the current path. */
+  isSelected?: boolean;
   isViewed: boolean;
   lineCount: DiffLineCount;
   reviewIdentity: ReviewIdentity;

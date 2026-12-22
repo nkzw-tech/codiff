@@ -354,7 +354,9 @@ const run = async () => {
   }
 
   const executable = packaged ? nativeExecutable : (await import('electron')).default;
-  const child = spawn(executable, packaged ? [] : [root], {
+  const args = packaged ? [] : [root];
+  if (parsedArguments.inbox) args.push('--inbox');
+  const child = spawn(executable, args, {
     detached: true,
     env: childEnv,
     stdio: 'ignore',
