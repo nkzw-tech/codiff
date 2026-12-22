@@ -5,26 +5,27 @@
 </p>
 
 <p align="center">
-  Review local Git changes in the Codiff desktop app or in your terminal with <code>codiff --tui</code>.
+  Review local changes and pull requests on your desktop or in the terminal. Open <a href="#inbox">Codiff Inbox</a> with <code>codiff -i</code>.
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./web/src/assets/codiff-dark.webp" />
-    <img alt="Codiff desktop app showing a code walkthrough" width="48%" src="./web/src/assets/codiff-light.webp" />
+    <img alt="Codiff Inbox showing a pull request that needs feedback and the finding behind it" width="48%" src="./web/src/assets/codiff-light.webp" />
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./web/src/assets/codiff-tui-dark.webp" />
-    <img alt="Codiff TUI showing a walkthrough and split diff in the terminal" width="48%" src="./web/src/assets/codiff-tui-light.webp" />
+    <img alt="Codiff terminal showing a split diff with production files above tests" width="48%" src="./web/src/assets/codiff-tui-light.webp" />
   </picture>
 </p>
 
 ## Why Codiff
 
-- **Fast Local Reviews:** Review and commit changes in any Git repository.
-- **LLM Walkthroughs:** Run `codiff -w` to generate an optimized commit walkthrough.
-- **Inline Review Comments:** Comment directly on GitHub pull requests and GitLab merge requests, or copy review comments as Markdown for follow-ups.
-- **Lightweight Definition Navigation:** Mod/Ctrl-click an identifier to find likely local definitions without starting a language server.
+- **Triage pull requests.** Follow individual GitHub repositories in [Inbox](#inbox). See what’s ready to merge, what needs feedback and what needs your decision.
+- **Check the reasoning.** Open an agent finding at the exact line in the diff. Edit the suggested feedback before sending it.
+- **Review local work.** Compare branches, walk through commits and stage changes alongside the diff. Use `codiff -w` for a guided walkthrough.
+- **Comment inline.** Post comments on GitHub pull requests and GitLab merge requests, or copy them as Markdown.
+- **Follow the code.** Cmd/Ctrl-click an identifier to find likely local definitions without starting a language server.
 
 ## Download
 
@@ -41,13 +42,11 @@ Homebrew and the Linux Debian and RPM packages install the `codiff` shell comman
 ## Command Line
 
 ```bash
-codiff
-```
-
-Run it from any Git repository, or pass a path:
-
-```bash
-codiff /path/to/repository
+codiff .                   # Review local changes
+codiff -i                  # Open Inbox
+codiff pr 42               # Review a pull request
+codiff --tui -i            # Open Inbox in the terminal
+codiff /path/to/repository # Review another checkout
 ```
 
 ### Terminal review
@@ -159,9 +158,13 @@ Launching Codiff in multiple repositories opens a separate native window for eac
 
 ## Inbox
 
-Open `codiff -i` to choose individual GitHub repositories and track their pull requests. In the desktop app, switch between Inbox and Review without losing your place in the diff. Use **Review** to edit feedback, comment, request changes or approve. **Merge** opens the checks and merge options.
+Sign in with `gh auth login` if needed. Run `codiff -i` and choose the GitHub repositories you want to follow. Your subscriptions stay on this machine and leave your GitHub watch settings unchanged. On macOS, enable background updates to keep Inbox current while Codiff is closed.
 
-On macOS, enable background updates during setup. Choose **Monitor** for GitHub updates alone, **Review** for agent findings, or **Automate** to start a discussion for actionable findings. Publishing a review or merging requires an explicit action.
+Choose **Monitor** for GitHub updates, **Review** for agent findings or **Automate** to start a discussion about actionable findings. Codex keeps one review thread per repository. You can also connect an existing thread in **Settings → Inbox**.
+
+In the desktop app, select a card to read the findings. Click a file and line number to inspect the code, or click the pull request title to open the full diff. Use **Cmd/Ctrl+1** for Inbox and **Cmd/Ctrl+2** for Review.
+
+**Review** opens an editable draft. **Review & discuss** puts the conversation and your draft beside the diff. **Merge** shows checks and merge options. You choose when to post feedback or merge.
 
 Agents can read the local cache with `codiff inbox list --json` and `codiff inbox show 'owner/repo#42' --json`. See the [CLI guide](docs/inbox-cli.md) and [webhook and self-hosting guide](docs/inbox-relay.md).
 

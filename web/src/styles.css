@@ -527,18 +527,41 @@ body {
 }
 
 .codiff-web-guide-preview .codiff-web-segmented {
+  background: var(--code-bg);
+  border: 1px solid var(--file-border);
+  border-radius: 24px;
+  corner-shape: squircle;
+  display: grid;
+  gap: 2px;
   grid-template-columns: repeat(2, 1fr);
   margin-bottom: 16px;
+  padding: 2px;
 }
 
 .codiff-web-guide-preview button {
   align-items: center;
+  background: transparent;
+  border-radius: 18px;
+  color: var(--sidebar-text);
+  corner-shape: squircle;
+  cursor: pointer;
   display: flex;
+  font: 700 12px/1 var(--font-sans);
   gap: 7px;
   justify-content: center;
   min-height: 36px;
   padding: 0 14px;
-  text-transform: none;
+  white-space: nowrap;
+}
+
+.codiff-web-guide-preview button:hover,
+.codiff-web-guide-preview button[aria-pressed='true'] {
+  background: var(--hover-wash);
+  color: var(--text);
+}
+
+.codiff-web-guide-preview button[aria-pressed='true'] {
+  box-shadow: 0 0 0 1px var(--file-border);
 }
 
 .codiff-web-guide-preview button:focus-visible {

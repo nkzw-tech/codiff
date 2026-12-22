@@ -11,14 +11,14 @@ import SignInButton from './SignInButton.tsx';
 
 const previews = [
   {
-    alt: 'Desktop app showing a walkthrough with a chapter list and an annotated diff',
+    alt: 'Codiff Inbox showing a pull request and its review findings',
     dark: darkPreview,
     icon: DesktopIcon,
     label: 'Desktop app',
     light: lightPreview,
   },
   {
-    alt: 'Terminal showing walkthrough stops beside a split diff with syntax highlighting',
+    alt: 'Codiff terminal showing a split diff with production files above tests',
     dark: darkTerminal,
     icon: TerminalWindowIcon,
     label: 'Terminal',
@@ -30,6 +30,10 @@ const cliCommands = [
   {
     command: 'codiff',
     description: 'Open the current Git repository in Codiff.',
+  },
+  {
+    command: 'codiff -i',
+    description: 'Open Inbox to follow GitHub repositories and review pull requests.',
   },
   {
     command: 'codiff --tui',
