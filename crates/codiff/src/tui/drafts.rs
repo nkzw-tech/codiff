@@ -1,6 +1,6 @@
 //! Durable drafts use the desktop wire format. Each write compares the body the
 //! editor actually saw, so another window's edit or submission cannot be undone.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
@@ -207,11 +207,18 @@ pub struct Store {
     path: PathBuf,
     scope: String,
     saved: Documents,
+    // A conflicting edit belongs to the other reviewer, not to this session's next send.
+    dismissed: BTreeSet<String>,
 }
 
 impl Store {
     pub fn new(path: PathBuf, state: &ReviewState, source: Option<&Source>) -> Self {
-        Self { path, scope: scope(state, source), saved: Documents::new() }
+        Self {
+            path,
+            scope: scope(state, source),
+            saved: Documents::new(),
+            dismissed: BTreeSet::new(),
+        }
     }
 
     pub fn refresh(&mut self, app: &mut App, source: Option<&Source>) -> Result<()> {
@@ -219,6 +226,7 @@ impl Store {
         if self.scope != next {
             self.scope = next;
             self.saved.clear();
+            self.dismissed.clear();
             app.drafts.drafts.clear();
             app.summaries.clear();
             app.refused.clear();
@@ -228,6 +236,13 @@ impl Store {
     }
 
     pub fn restore(&mut self, app: &mut App) -> Result<()> {
+        // Keep a failed local deletion pending until the review loop can retry it.
+        if app.state.pull_request.is_none() {
+            let current = snapshot(app);
+            if self.saved.keys().any(|id| !current.contains_key(id)) {
+                return Ok(());
+            }
+        }
         let mut docs = Vec::new();
         if self.path.exists() {
             let db = open(&self.path)?;
@@ -242,6 +257,7 @@ impl Store {
         app.summaries.clear();
         for record in docs {
             let doc = match record {
+                Record::Inline(doc) if self.dismissed.contains(&doc.id) => continue,
                 Record::Inline(doc) => doc,
                 Record::Summary(summary) => {
                     app.summaries.insert(summary.id.clone(), summary);
@@ -284,16 +300,24 @@ impl Store {
             };
             ensure!(rows == 1, "Draft changed in another review. Copy your edit and refresh.");
         }
+        let mut conflicts = Vec::new();
         for (id, old) in &self.saved {
-            if !current.contains_key(id) {
+            if !current.contains_key(id)
+                && tx.execute(sql!("delete-draft"), params![self.scope, id, old.body()])? == 0
+            {
                 ensure!(
-                    tx.execute(sql!("delete-draft"), params![self.scope, id, old.body()])? == 1,
+                    app.state.pull_request.is_none(),
                     "Draft changed in another review. Refresh before deleting."
                 );
+                conflicts.push(id.clone());
             }
         }
         tx.commit()?;
         self.saved = current;
+        if !conflicts.is_empty() {
+            self.dismissed.extend(conflicts);
+            anyhow::bail!("Draft changed in another review. Reopen to see saved drafts.");
+        }
         Ok(())
     }
 
