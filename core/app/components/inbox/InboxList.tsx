@@ -464,12 +464,21 @@ export function InboxList({
               <span className="ib-sp" />
               <CaretRightIcon />
             </button>
-            {subscriptions.map(({ repo }) => (
+            {subscriptions.map(({ path, repo }) => (
               <button
                 aria-current={active.repo === repo}
+                aria-haspopup="menu"
                 className="ib-nav"
                 key={repo}
                 onClick={() => setFilter({ ...active, repo: active.repo === repo ? '' : repo })}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  show({
+                    anchor: new DOMRect(event.clientX, event.clientY),
+                    page: 'repository',
+                    repository: { path, repo },
+                  });
+                }}
                 type="button"
               >
                 <GithubLogoIcon />

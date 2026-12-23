@@ -197,6 +197,7 @@ pub async fn run(db: &Connection, verb: &str, input: Value) -> Result<Value> {
         }
         "repositories" => return github::repositories(input["query"].as_str().unwrap_or("")).await,
         "checks" => return github::current(db, id()?).await,
+        "set-checkout" => github::set_checkout(db, &input).await?,
         "open" => return github::checkout(db, id()?, &input).await,
         "retry-failed" => {
             let _guard = lock(&format!("action:{}", id()?.to_ascii_lowercase()))?;

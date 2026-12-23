@@ -127,6 +127,7 @@ export type InboxRequest =
   | { slug?: string; verb: 'install' }
   | { verb: 'sync' | 'start' | 'stop' | 'disconnect' }
   | { path?: string; repo: string; threadId?: string; verb: 'subscribe' }
+  | { path: string; repo: string; verb: 'set-checkout' }
   | { cursor?: string; query?: string; repo: string; verb: 'review-threads' }
   | { repo: string; threadId: string | null; verb: 'set-review-thread' }
   | { repo: string; verb: 'open-review-thread' }

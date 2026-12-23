@@ -655,17 +655,24 @@ const startRepositoryWatcher = (browserWindow, repositoryPath) => {
   });
 };
 
-/** @param {import('electron').BaseWindow | undefined} browserWindow */
-const openRepositoryFolder = async (browserWindow) => {
+/** @param {import('electron').BaseWindow | undefined} browserWindow @param {string} [defaultPath] */
+const selectRepositoryFolder = async (browserWindow, defaultPath) => {
   const options = {
+    defaultPath,
     properties: /** @type {Array<'openDirectory'>} */ (['openDirectory']),
   };
   const result = browserWindow
     ? await dialog.showOpenDialog(browserWindow, options)
     : await dialog.showOpenDialog(options);
 
-  if (!result.canceled && result.filePaths[0]) {
-    focusOrCreateWindow(result.filePaths[0], { repositoryPathProvided: true, walkthrough: false });
+  return result.canceled ? undefined : result.filePaths[0];
+};
+
+/** @param {import('electron').BaseWindow | undefined} browserWindow */
+const openRepositoryFolder = async (browserWindow) => {
+  const folder = await selectRepositoryFolder(browserWindow);
+  if (folder) {
+    focusOrCreateWindow(folder, { repositoryPathProvided: true, walkthrough: false });
   }
 };
 
@@ -2426,6 +2433,10 @@ ipcMain.handle('codiff:openConfigFile', () => openConfigFile());
 
 ipcMain.handle('codiff:openRepositoryFolder', (event) =>
   openRepositoryFolder(BrowserWindow.fromWebContents(event.sender) ?? undefined),
+);
+
+ipcMain.handle('codiff:selectRepositoryFolder', (event, defaultPath) =>
+  selectRepositoryFolder(BrowserWindow.fromWebContents(event.sender) ?? undefined, defaultPath),
 );
 
 ipcMain.handle('codiff:findDefinitions', (event, request) =>

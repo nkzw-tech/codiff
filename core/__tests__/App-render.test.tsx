@@ -299,6 +299,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
     document: { ...request, version: 'next-version' },
     status: 'saved' as const,
   })),
+  selectRepositoryFolder: vi.fn(async () => undefined),
   setDiffStyle: vi.fn(async () => {}),
   setPullRequestFileViewed: vi.fn(async () => {}),
   setShowOutdated: vi.fn(async () => {}),
@@ -5413,6 +5414,138 @@ test.each([true, false])(
     );
   },
 );
+
+test('Inbox repository menus change the checkout without changing the filter or opening a PR', async () => {
+  const repo = inboxPR.repo;
+  const path = '/work/My Project';
+  const next = '/work/second checkout';
+  const selectRepositoryFolder = vi
+    .fn<Window['codiff']['selectRepositoryFolder']>()
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce('/other')
+    .mockResolvedValueOnce(next);
+  let saved = path;
+  const inbox = vi.fn(async (request: InboxRequest) => {
+    if (request.verb === 'open') {
+      return { number: inboxPR.number, path: saved, url: inboxPR.url };
+    }
+    if (request.verb === 'set-checkout') {
+      if (request.path === '/other') {
+        throw new Error('No matching remote');
+      }
+      saved = request.path;
+    }
+    return { ...inboxSnapshot, subscriptions: [{ path: saved, repo }, { repo: 'owner/empty' }] };
+  });
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    getRepositoryState: async () => ({
+      ...repositoryState,
+      launchPath: saved,
+      root: saved,
+      source: {
+        headSha: inboxPR.headSha,
+        provider: 'github',
+        type: 'pull-request',
+        url: inboxPR.url,
+      },
+    }),
+    inbox: inbox as Window['codiff']['inbox'],
+    selectRepositoryFolder,
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLElement>(selector)!;
+  const rightClick = (name: string) =>
+    act(async () => {
+      query(`.ib-sidebar [title="${name}"]`).dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, button: 2, cancelable: true }),
+      );
+    });
+  const choose = () => act(async () => query('.ib-menu [role="menuitem"]').click());
+  await waitFor(() => expect(query('.ib-entry-link')).toBeTruthy());
+  await rightClick('owner/empty');
+  expect(query('.ib-menu').textContent).toContain('No checkout selected');
+  expect(query('.ib-menu button').textContent).toBe('Choose folder…');
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  });
+  expect(query('.ib-menu')).toBeNull();
+  await rightClick(repo);
+  expect(query('.ib-menu code').textContent).toBe(path);
+  expect(query('.ib-menu button').textContent).toBe('Change folder…');
+  await choose();
+  expect(selectRepositoryFolder).toHaveBeenCalledWith(path);
+  expect(inbox).not.toHaveBeenCalledWith(expect.objectContaining({ verb: 'set-checkout' }));
+  await rightClick(repo);
+  await choose();
+  expect(query('.ib-menu [role="alert"]').textContent).toBe('No matching remote');
+  expect(query('.ib-menu code').textContent).toBe(path);
+  await choose();
+  expect(inbox).toHaveBeenCalledWith({ path: next, repo, verb: 'set-checkout' });
+  expect(query('.ib-menu')).toBeNull();
+  expect(query('.ib-sidebar [aria-current="true"] [title="owner/project"]')).toBeNull();
+  expect(inbox).not.toHaveBeenCalledWith(expect.objectContaining({ verb: 'open' }));
+  await rightClick(repo);
+  expect(query('.ib-menu code').textContent).toBe(next);
+  await act(async () => {
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  });
+  expect(query('.ib-menu')).toBeNull();
+  // Reopening the same revision must use the new checkout instead of the mounted Review.
+  await act(async () => query('.ib-entry-link').click());
+  expect(inbox).toHaveBeenCalledWith(expect.objectContaining({ id: inboxPR.id, verb: 'open' }));
+  expect(query('.ib-workspace').hidden).toBe(true);
+});
+
+test('Inbox lets you choose a checkout folder before opening the PR', async () => {
+  const path = '/local/My Projects/project';
+  const selectRepositoryFolder = vi
+    .fn<Window['codiff']['selectRepositoryFolder']>()
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce(path);
+  const inbox = vi.fn(async (request: InboxRequest) => {
+    if (request.verb !== 'open') {
+      return inboxSnapshot;
+    }
+    if (!request.path) {
+      throw new Error('codiff: Locate or clone ' + inboxPR.repo);
+    }
+    if (request.path !== path) {
+      throw new Error('codiff: Git could not read this folder as a repository.');
+    }
+    return { number: inboxPR.number, path, url: inboxPR.url };
+  });
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+    selectRepositoryFolder,
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLElement>(selector)!;
+  await waitFor(() => expect(query('.ib-entry-link')).toBeTruthy());
+  await act(async () => query('.ib-entry-link').click());
+  const input = app.container.querySelector<HTMLInputElement>('[aria-label="Local checkout"]')!;
+  const choose = () => act(async () => query('dialog .ib-pad button').click());
+  const submit = query('dialog footer button:last-child');
+  expect(query('dialog p').textContent).toBe('Locate or clone ' + inboxPR.repo);
+  expect(submit.textContent).toBe('Clone repository');
+  await setInputValue(input, '/local');
+  await choose();
+  expect(input.value).toBe('/local');
+  await act(async () => submit.click());
+  expect(query('dialog [role="alert"]').textContent).toBe(
+    'Git could not read this folder as a repository.',
+  );
+  expect(input.value).toBe('/local');
+  await choose();
+  expect(query('dialog [role="alert"]')).toBeNull();
+  expect(input.value).toBe(path);
+  expect(submit.textContent).toBe('Open');
+  expect(window.codiff.openRepositoryFolder).not.toHaveBeenCalled();
+  expect(inbox.mock.calls.filter(([request]) => request.verb === 'open')).toHaveLength(2);
+  await act(async () => submit.click());
+  expect(inbox).toHaveBeenCalledWith({ clone: false, id: inboxPR.id, path, verb: 'open' });
+});
 
 test('Inbox opens a PR outside a checkout and keeps the review and findings on mode changes', async () => {
   const source = {

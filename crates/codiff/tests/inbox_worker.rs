@@ -254,6 +254,57 @@ fi
         assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         serde_json::from_slice(&out.stdout).unwrap()
     }
+
+    fn add_remote(&self, name: &str, url: &str) {
+        assert!(
+            Command::new("git")
+                .current_dir(self.home.path().join("upstream"))
+                .args(["remote", "add", name, url])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+}
+
+#[test]
+fn open_explains_invalid_folders_and_remembers_the_checkout_across_prs() {
+    let f = Fixture::new();
+    let error = |args: &[&str]| {
+        let out = f.call(args);
+        assert!(!out.status.success());
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert!(error(&["open", ID]).contains("Locate or clone org/project"));
+    assert!(error(&["open", ID, "--path", "missing"]).contains("existing folder"));
+    assert!(error(&["open", ID, "--path", "."]).contains("Git could not read this folder"));
+    let repo = f.home.path().join("upstream");
+    f.add_remote("origin", "git@github.com:fork/project.git");
+    assert!(error(&["open", ID, "--path", "upstream"]).contains("no Git remote for org/project"));
+    f.add_remote("upstream", "git@github.com:org/project.git");
+    let selected = f.run(&["open", ID, "--path", "upstream"]);
+    assert_eq!(selected["path"], json!(repo.canonicalize().unwrap()));
+    assert_eq!(f.run(&["open", "org/project#43"])["path"], selected["path"]);
+}
+
+#[test]
+fn set_checkout_updates_only_a_matching_subscription_without_needing_a_pr() {
+    let f = Fixture::new();
+    f.add_remote("origin", "git@github.com:org/empty.git");
+    let set = ["set-checkout", "org/empty", "--path", "upstream"];
+    let unsubscribed = f.call(&set);
+    assert!(!unsubscribed.status.success());
+    assert!(String::from_utf8_lossy(&unsubscribed.stderr).contains("Not subscribed"));
+
+    f.run(&["subscribe", "org/empty", "--path", "."]);
+    let updated = f.run(&set);
+    let expected = f.home.path().join("upstream").canonicalize().unwrap();
+    assert_eq!(updated["subscriptions"][0], json!({"repo":"org/empty","path":expected}));
+    assert_eq!(f.run(&["open", "org/empty#1"])["path"], json!(expected));
+
+    assert!(!f.call(&["set-checkout", "org/empty", "--path", "."]).status.success());
+    assert!(!f.call(&["set-checkout", "org/project", "--path", "upstream"]).status.success());
+    assert_eq!(f.run(&["list"])["subscriptions"], updated["subscriptions"]);
 }
 
 #[test]

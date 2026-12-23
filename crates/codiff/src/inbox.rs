@@ -28,6 +28,7 @@ use std::io::Read;
   codiff inbox run owner/repo --run-id 123 --json
   codiff inbox failures owner/repo --run-id 123 --job-id 456 --json
   codiff inbox subscribe owner/repo --path .
+  codiff inbox set-checkout owner/repo --path .
   codiff inbox review-threads owner/repo --query Review --json
   codiff inbox set-review-thread owner/repo --thread-id <id>   (use new to reset)
   codiff inbox snooze 'owner/repo#42' --next-push
@@ -45,7 +46,7 @@ queued,autoMerge,inQueue,checkState,workflowState,checks (name,status,url),statu
 verdict,agentSummary,reviewExplanation,verification,reviewComplete,reviewHistory,threadId.
 Project checkSummary for compact CI counts and updatedAtIso or createdAtIso for UTC.
 
-Local: list, status, show, subscribe, unsubscribe, snooze, remove, restore, settings
+Local: list, status, show, subscribe, unsubscribe, set-checkout, snooze, remove, restore, settings
 Live reads: checks (current PR and CI), context, threads, issue, runs, run, failures
 Background: start, stop, daemon, connect, disconnect, sync, repositories
 In-chat reviews (local only, no agent launch):
@@ -153,8 +154,8 @@ impl Args {
         ensure!(data.is_object(), "Expected a JSON object on stdin");
         if let Some(target) = &self.target {
             let key = match self.command.as_str() {
-                "subscribe" | "unsubscribe" | "review-threads" | "set-review-thread" | "runs"
-                | "run" | "failures" | "review-in-thread" => "repo",
+                "subscribe" | "unsubscribe" | "set-checkout" | "review-threads"
+                | "set-review-thread" | "runs" | "run" | "failures" | "review-in-thread" => "repo",
                 "context" | "threads" | "issue" | "show" | "snooze" | "remove" | "restore"
                 | "open" | "checks" | "retry-failed" | "discuss" | "triage" | "review"
                 | "merge" | "verify" | "record-review" | "begin-review" => "id",

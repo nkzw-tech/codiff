@@ -50,19 +50,44 @@ pub(super) async fn repositories(query: &str) -> Result<Value> {
 }
 
 pub(super) async fn matches_repo(dir: &Path, repo: &str) -> bool {
-    if !dir.is_dir() {
-        return false;
-    }
+    verify_checkout(dir, repo).await.is_ok()
+}
+
+async fn verify_checkout(dir: &Path, repo: &str) -> Result<()> {
+    ensure!(dir.is_dir(), "Choose an existing folder for {repo}.");
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir).args(["remote", "-v"]);
-    let Ok(remotes) = output(cmd, 8).await else { return false };
-    remotes.lines().filter_map(|line| line.split_whitespace().nth(1)).any(|url| {
+    let Ok(remotes) = output(cmd, 8).await else {
+        bail!("Git could not read this folder as a repository. Choose a checkout of {repo}.");
+    };
+    let matches = remotes.lines().filter_map(|line| line.split_whitespace().nth(1)).any(|url| {
         let url = url.trim_end_matches('/').trim_end_matches(".git");
         ["https://github.com/", "git@github.com:", "ssh://git@github.com/"].iter().any(|prefix| {
             url.strip_prefix(prefix).is_some_and(|name| name.eq_ignore_ascii_case(repo))
         })
-    })
+    });
+    ensure!(matches, "This checkout has no Git remote for {repo}. Choose another folder.");
+    Ok(())
 }
+
+fn save_checkout(db: &Connection, repo: &str, path: &Path) -> Result<()> {
+    let path = path.to_str().context("Invalid checkout path")?;
+    let updated = db.execute("UPDATE subscriptions SET path=?2 WHERE repo=?1", (repo, path))?;
+    ensure!(updated == 1, "Not subscribed to {repo}");
+    Ok(())
+}
+
+pub(super) async fn set_checkout(db: &Connection, input: &Value) -> Result<()> {
+    let repo = input["repo"].as_str().context("Missing repository")?;
+    validate_repo(repo)?;
+    let path = input["path"].as_str().context("Expected --path")?;
+    let dir = Path::new(path)
+        .canonicalize()
+        .with_context(|| format!("Choose an existing folder for {repo}."))?;
+    verify_checkout(&dir, repo).await?;
+    save_checkout(db, repo, &dir)
+}
+
 pub(super) async fn checkout(db: &Connection, id: &str, input: &Value) -> Result<Value> {
     let (repo, number) = split_id(id)?;
     let (owner, name) = repo.split_once('/').unwrap();
@@ -97,9 +122,13 @@ pub(super) async fn checkout(db: &Connection, id: &str, input: &Value) -> Result
     }
     let mut found = None;
     for dir in candidates {
-        if matches_repo(&dir, repo).await {
-            found = Some(dir);
-            break;
+        match verify_checkout(&dir, repo).await {
+            Ok(()) => {
+                found = Some(dir);
+                break;
+            }
+            Err(error) if input["path"].is_string() && input["clone"] != true => return Err(error),
+            Err(_) => {}
         }
     }
     if found.is_none() && input["clone"] == true {
@@ -121,7 +150,7 @@ pub(super) async fn checkout(db: &Connection, id: &str, input: &Value) -> Result
         .with_context(|| format!("Locate or clone {repo} to open this pull request"))?
         .canonicalize()?;
     if sub.is_some() && sub.flatten().as_deref() != path.to_str() {
-        subscribe(db, repo, path.to_str())?;
+        save_checkout(db, repo, &path)?;
     }
     Ok(
         json!({"path":path,"number":number,"url":format!("https://github.com/{repo}/pull/{number}")}),

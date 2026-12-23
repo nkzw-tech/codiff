@@ -1,4 +1,10 @@
-import type { InboxFinding, InboxItem, InboxSnapshot, InboxStatus } from '../../../inbox.ts';
+import type {
+  InboxFinding,
+  InboxItem,
+  InboxRepository,
+  InboxSnapshot,
+  InboxStatus,
+} from '../../../inbox.ts';
 import type { ReviewSource } from '../../../types.ts';
 
 export const labels = {
@@ -319,10 +325,9 @@ type Destination = {
   page: Detail;
   previousDraft?: string;
 };
-export type Screen =
-  | { page: Page }
-  | (Destination & { headSha?: string; id: string; pending?: boolean });
-export type Target = { page: Page } | (Destination & { item: InboxItem });
+type Panel = { page: Page } | { anchor: DOMRect; page: 'repository'; repository: InboxRepository };
+export type Screen = Panel | (Destination & { headSha?: string; id: string; pending?: boolean });
+export type Target = Panel | (Destination & { item: InboxItem });
 
 // The selected revision stays fixed while its PR continues receiving updates.
 export function selectScreen(target: Target): Screen {

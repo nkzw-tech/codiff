@@ -1,9 +1,10 @@
 import { ArrowUpRightIcon } from '@phosphor-icons/react/ArrowUpRight';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
-import { useEffect, useId, useRef, useState } from 'react';
+import { FolderOpenIcon } from '@phosphor-icons/react/FolderOpen';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CodiffKeymap } from '../../../config/types.ts';
-import type { InboxItem, InboxRequest } from '../../../inbox.ts';
+import type { InboxItem, InboxRepository, InboxRequest } from '../../../inbox.ts';
 import { getAgentLabel } from '../../../lib/app-constants.ts';
 import {
   useActiveReviews,
@@ -635,18 +636,8 @@ const untilTomorrow = () => {
   return Math.ceil((tomorrow.getTime() - Date.now()) / 60_000);
 };
 
-export function ItemMenu({
-  anchor,
-  close,
-  inInbox,
-  item,
-  notify,
-  open,
-  show,
-}: Props & { anchor?: DOMRect; inInbox: boolean }) {
-  const { invoke } = useInboxActions();
+function useMenuDismiss(close: () => void, busy: boolean) {
   const ref = useRef<HTMLDivElement>(null);
-  const { busy, error, run } = useOperation();
   useEffect(() => {
     const dismiss = (e: PointerEvent) => {
       if (!busy && !ref.current?.contains(e.target as Node)) {
@@ -665,6 +656,71 @@ export function ItemMenu({
       window.removeEventListener('keydown', key);
     };
   }, [close, busy]);
+  return ref;
+}
+
+export function RepositoryMenu({
+  anchor,
+  close,
+  notify,
+  repository: { path, repo },
+}: Pick<Actions, 'close' | 'notify'> & { anchor: DOMRect; repository: InboxRepository }) {
+  const { invoke } = useInboxActions();
+  const { busy, error, run } = useOperation();
+  const ref = useMenuDismiss(close, busy);
+  const description = useId();
+  useLayoutEffect(() => {
+    const menu = ref.current!;
+    menu.style.left =
+      Math.max(6, Math.min(anchor.x, window.innerWidth - menu.offsetWidth - 6)) + 'px';
+    menu.style.top =
+      Math.max(42, Math.min(anchor.y, window.innerHeight - menu.offsetHeight - 6)) + 'px';
+  }, [anchor, error, ref]);
+  const choose = () =>
+    run(async () => {
+      const folder = await window.codiff.selectRepositoryFolder(path);
+      if (folder && folder !== path) {
+        await invoke({ path: folder, repo, verb: 'set-checkout' });
+        notify('Checkout updated for ' + repo);
+      }
+      close();
+    });
+  return (
+    <div aria-label={repo} className="ib ib-menu ib-repository-menu" ref={ref} role="menu">
+      <div id={description}>
+        <strong>{repo}</strong>
+        {path ? <code>{path}</code> : <span className="ib-sub">No checkout selected</span>}
+      </div>
+      <hr />
+      <button
+        aria-describedby={description}
+        autoFocus
+        className="ib-nav"
+        disabled={busy}
+        onClick={choose}
+        role="menuitem"
+        type="button"
+      >
+        <FolderOpenIcon aria-hidden />
+        {path ? 'Change folder…' : 'Choose folder…'}
+      </button>
+      {error}
+    </div>
+  );
+}
+
+export function ItemMenu({
+  anchor,
+  close,
+  inInbox,
+  item,
+  notify,
+  open,
+  show,
+}: Props & { anchor?: DOMRect; inInbox: boolean }) {
+  const { invoke } = useInboxActions();
+  const { busy, error, run } = useOperation();
+  const ref = useMenuDismiss(close, busy);
   const disposition = (command: InboxRequest) =>
     run(async () => {
       await invoke(command);
