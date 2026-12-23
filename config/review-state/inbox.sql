@@ -95,3 +95,29 @@ CREATE TABLE IF NOT EXISTS notification_retries (
   document TEXT NOT NULL,
   PRIMARY KEY(account, thread)
 ) WITHOUT ROWID;
+
+-- Conditional GETs must be confirmed by GitHub before reuse. Only retain
+-- the fields needed to reconstruct the checks, never the full Actions payload.
+CREATE TABLE IF NOT EXISTS workflow_validators (
+  repo TEXT COLLATE NOCASE NOT NULL REFERENCES subscriptions(repo) ON DELETE CASCADE,
+  head TEXT NOT NULL,
+  etag TEXT NOT NULL,
+  runs TEXT NOT NULL,
+  PRIMARY KEY(repo,head)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS notification_validators (
+  account TEXT COLLATE NOCASE NOT NULL,
+  scope TEXT NOT NULL,
+  query TEXT NOT NULL,
+  modified TEXT,
+  etag TEXT,
+  PRIMARY KEY(account,scope)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS notification_poll (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  login TEXT NOT NULL,
+  etag TEXT,
+  interval INTEGER NOT NULL DEFAULT 60
+);

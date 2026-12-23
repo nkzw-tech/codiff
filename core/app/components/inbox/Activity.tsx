@@ -731,7 +731,10 @@ export function ItemMenu({
           : command.verb === 'restore'
             ? 'Restored'
             : 'Snoozed',
-        { undo: command.verb === 'restore' ? undefined : item.id },
+        {
+          undo:
+            command.verb === 'restore' ? undefined : () => invoke({ id: item.id, verb: 'restore' }),
+        },
       );
     });
   return (

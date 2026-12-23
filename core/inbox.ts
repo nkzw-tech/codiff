@@ -175,6 +175,13 @@ export type InboxSnapshot = {
 export type InboxRequest =
   | { automatic?: boolean; verb: 'notification-sync' }
   | ({ verb: 'notification-thread' } & NotificationKey)
+  | {
+      account: string;
+      action: 'done' | 'undo-done';
+      items: ReadonlyArray<NotificationKey>;
+      sync: boolean;
+      verb: 'notification-action';
+    }
   | ({
       action: NotificationAction;
       body?: string;

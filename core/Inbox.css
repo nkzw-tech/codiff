@@ -1698,20 +1698,59 @@ dialog.ib-sheet::backdrop {
 
 /* The PR and notification sections share the same list and docked panel. */
 .ib-folder-heading {
-  gap: 0;
+  position: relative;
   flex: none;
 }
 .ib-folder-heading > .ib-nav {
   min-width: 0;
   flex: 1;
+  padding-left: 25px;
   font-weight: 610;
 }
-.ib-folder-heading > .codiff-button {
-  flex: none;
+.ib-folder-toggle {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  width: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--sidebar-text);
+  border-radius: 14px;
+  corner-shape: squircle;
+}
+.ib .ib-folder-toggle svg[width] {
+  width: 14px;
+  height: 14px;
+}
+.ib-folder-toggle:hover {
+  background: var(--hover-wash);
 }
 .ib-sidebar > .ib-notice-folder,
 .ib-sidebar > .ib-folder-heading ~ .ib-nav:not(.ib-sub) {
-  padding-left: 21px;
+  padding-left: 25px;
+}
+.ib-search-row:has(.ib-notice-done) {
+  flex-wrap: nowrap;
+}
+.ib-search-row:has(.ib-notice-done) .ib-search {
+  min-width: 0;
+}
+.ib-section-header:has(.ib-notice-done) > h2 {
+  flex: 1;
+}
+.ib-section-header .ib-notice-done {
+  margin-right: 15px;
+}
+.ib-entry .ib-row:has(> .ib-notice-done) {
+  gap: 2px;
+}
+.ib .codiff-button.ib-notice-done {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  color: var(--sidebar-text);
+}
+.ib .codiff-button.ib-notice-done:enabled:hover {
+  color: var(--diff-addition);
 }
 .ib-n-Mentions,
 .ib-n-Notifications {

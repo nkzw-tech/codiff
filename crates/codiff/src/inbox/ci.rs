@@ -13,7 +13,10 @@ async fn api(path: &str) -> Result<Value> {
 
 async fn pages(path: &str, field: &str) -> Result<Vec<Value>> {
     let response = gh(&["api", path, "--paginate", "--slurp"]).await?;
-    let pages: Vec<Value> = serde_json::from_str(&response)?;
+    collect_pages(serde_json::from_str(&response)?, field)
+}
+
+pub(super) fn collect_pages(pages: Vec<Value>, field: &str) -> Result<Vec<Value>> {
     let total =
         pages.first().and_then(|v| v["total_count"].as_u64()).context("Missing Actions count")?;
     let mut items = Vec::new();
@@ -62,13 +65,17 @@ async fn runs(repo: &str, input: &Value) -> Result<Value> {
     Ok(json!({"repo":repo,"branch":branch,"headSha":sha,"runs":runs}))
 }
 
-pub(super) async fn runs_for_head(repo: &str, sha: &str) -> Result<Vec<Value>> {
+pub(super) fn runs_path(repo: &str, sha: &str) -> Result<String> {
     validate_repo(repo)?;
     ensure!(
         sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
         "Expected a full commit SHA"
     );
-    let path = format!("repos/{repo}/actions/runs?head_sha={sha}&per_page=100");
+    Ok(format!("repos/{repo}/actions/runs?head_sha={sha}&per_page=100"))
+}
+
+pub(super) async fn runs_for_head(repo: &str, sha: &str) -> Result<Vec<Value>> {
+    let path = runs_path(repo, sha)?;
     let mut runs = pages(&path, "workflow_runs").await?;
     runs.retain(|run| run["head_sha"] == sha);
     Ok(runs)

@@ -128,11 +128,15 @@ async fn enrich(mut n: Value, raw: &Value) -> Result<Value> {
 async fn login() -> Result<String> {
     let user = github::read_gh(&["api", "user", "--jq", ".login"]).await?;
     let user = user.trim();
+    validate_login(user)?;
+    Ok(user.to_owned())
+}
+fn validate_login(user: &str) -> Result<()> {
     ensure!(
         !user.is_empty() && user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
         "Missing GitHub login"
     );
-    Ok(user.to_owned())
+    Ok(())
 }
 async fn verify_user(prefs: &Value) -> Result<()> {
     ensure!(
@@ -171,8 +175,34 @@ fn attach(db: &Connection, n: &mut Value) {
         n["ready"] = json!({"id":id,"headSha":item["headSha"],"reviewedAt":item["reviewedAt"],"viewerReview":item["viewerReview"]});
     }
 }
+// Revalidate /user even on an idle poll: gh can switch accounts while
+// the daemon is running. A 304 validates only the login paired with this ETag.
+async fn poll_login(db: &Connection) -> Result<String> {
+    let cached = db
+        .query_row("SELECT login,etag FROM notification_poll WHERE etag IS NOT NULL", [], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .optional()?;
+    let response = github::conditional::get(
+        "user",
+        cached.as_ref().map(|(_, tag)| format!("If-None-Match: {tag}")),
+    )
+    .await?;
+    if response.unchanged {
+        return Ok(cached.context("Missing GitHub login")?.0);
+    }
+    let user = response.pages[0]["login"].as_str().context("Missing GitHub login")?;
+    validate_login(user)?;
+    db.execute(
+        "INSERT INTO notification_poll(id,login,etag) VALUES(1,?,?)
+         ON CONFLICT(id) DO UPDATE SET login=excluded.login,etag=excluded.etag",
+        (user, response.etag),
+    )?;
+    Ok(user.to_owned())
+}
+
 async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
-    let user = login().await?;
+    let user = poll_login(db).await?;
     let old = account(prefs).ok();
     ensure!(
         old.is_none_or(|a| a.eq_ignore_ascii_case(&user)),
@@ -190,14 +220,37 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
         query.push_str("&since=");
         query.push_str(since);
     }
-    let response = github::read_gh(&["api", "--paginate", "--slurp", &query]).await?;
-    let pages: Vec<Vec<Value>> = serde_json::from_str(&response)?;
+    // An empty feed can have an ETag but no Last-Modified timestamp.
+    // Scope and cursor are both part of the representation being validated.
+    let condition = db
+        .query_row(
+            "SELECT etag,modified FROM notification_validators
+             WHERE account=? AND scope=? AND query=?",
+            params![user, mode, query],
+            |row| {
+                let tag: Option<String> = row.get(0)?;
+                let modified: Option<String> = row.get(1)?;
+                Ok(tag
+                    .map(|tag| format!("If-None-Match: {tag}"))
+                    .or_else(|| modified.map(|time| format!("If-Modified-Since: {time}"))))
+            },
+        )
+        .optional()?
+        .flatten();
+    let response = github::conditional::get(&query, condition).await?;
+    let interval = response.interval.unwrap_or(60).max(60);
+    db.execute("UPDATE notification_poll SET interval=?1 WHERE interval!=?1", [interval])?;
+    // An unchanged feed can still have pending comment retries.
+    let mut candidates = Vec::new();
+    for page in response.pages {
+        let Value::Array(mut rows) = page else { anyhow::bail!("Invalid notifications page") };
+        candidates.append(&mut rows);
+    }
     if old.is_none() && scope(&settings(db)?) == Some(mode) {
         save_settings(db, &json!({"notificationAccount":user}))?;
     }
     // A newer feed entry supersedes a queued retry for the same thread. Keep
     // retry timestamps out of the feed cursor, especially after scope changes.
-    let mut candidates: Vec<_> = pages.into_iter().flatten().collect();
     let newest =
         candidates.iter().filter_map(|raw| raw["updated_at"].as_str()).max().map(str::to_owned);
     {
@@ -320,6 +373,14 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
             )?;
         }
     }
+    // Publish the validator only after every change is stored or queued for retry.
+    if !response.unchanged {
+        db.execute(
+            "INSERT OR REPLACE INTO notification_validators(account,scope,query,modified,etag)
+             VALUES(?,?,?,?,?)",
+            params![user, mode, query, response.modified, response.etag],
+        )?;
+    }
     if let Some(error) = fetch_error {
         return Err(
             error.context("Could not load all notification details. Retrying on next sync.")
@@ -339,12 +400,13 @@ pub(super) async fn sync(db: &Connection, automatic: bool) -> Result<()> {
     let Ok(_lock) = lock("notification-sync") else { return Ok(()) };
     let label = "Sync notifications";
     if automatic {
-        let last: i64 = db.query_row(
-            "SELECT coalesce(max(updated_at),0) FROM jobs WHERE id='notifications'",
+        let next: i64 = db.query_row(
+            "SELECT coalesce(max(updated_at),0) + coalesce((SELECT interval FROM notification_poll),60)
+             FROM jobs WHERE id='notifications'",
             [],
             |r| r.get(0),
         )?;
-        if now() - last < 60 {
+        if now() < next {
             return Ok(());
         }
     }
@@ -385,8 +447,93 @@ fn get(db: &Connection, prefs: &Value, input: &Value) -> Result<Value> {
     Ok(n)
 }
 
+fn current_state(db: &Connection, login: &str, id: &str) -> Result<String> {
+    Ok(db.query_row(
+        "SELECT CASE WHEN state='snoozed' AND until_at<=?3 THEN 'inbox' ELSE state END FROM notification_threads WHERE account=?1 AND thread=?2",
+        params![login, id, now()],
+        |r| r.get(0),
+    )?)
+}
+
+// Recheck the displayed state too. Snoozes and PR routing can change without
+// a new GitHub timestamp, even while a filtered list is open.
+fn check_inbox(db: &Connection, prefs: &Value, key: &Value) -> Result<()> {
+    let mut n = get(db, prefs, key)?;
+    let state = current_state(db, account(prefs)?, text(&key["id"]))?;
+    if state == "decision" {
+        let mut items = show(db, text(&n["ready"]["id"])).into_iter().collect::<Vec<_>>();
+        n["state"] = json!(state);
+        let mut rows = Value::Array(vec![n]);
+        project(&mut items, &mut rows);
+        if rows[0]["state"] == "inbox" {
+            return Ok(());
+        }
+    }
+    ensure!(state == "inbox", "Notification moved. Refresh and try again.");
+    Ok(())
+}
+
+// One IPC call and one local transaction, even for a large folder. The
+// caller supplies the exact versions it saw, never a repository wildcard.
+async fn done(db: &Connection, input: &Value, prefs: &Value) -> Result<()> {
+    let login = account(prefs)?;
+    let keys = input["items"].as_array().context("Expected notification keys")?;
+    let undo = input["action"] == "undo-done";
+    let sync = prefs["notificationDone"] == true;
+    ensure!(!keys.is_empty() && (undo || input["action"] == "done"), "Invalid notification action");
+    ensure!(
+        input["account"] == login && input["sync"] == sync && scope(prefs).is_some(),
+        "Notification settings changed. Try again."
+    );
+    ensure!(!undo || !sync, "Cannot undo Done on GitHub");
+    let update = |conn: &Connection, key: &Value| -> Result<()> {
+        let id = text(&key["id"]);
+        let version = text(&key["version"]);
+        if undo {
+            // Newer activity, restores and reclassification win over Undo.
+            conn.execute("UPDATE notification_threads SET state='inbox' WHERE account=? AND thread=? AND version=? AND state='done'",params![login,id,version])?;
+        } else {
+            check_inbox(conn, prefs, key)?;
+            conn.execute("UPDATE notification_threads SET state='done', until_at=NULL WHERE account=? AND thread=? AND version=?",params![login,id,version])?;
+        }
+        Ok(())
+    };
+    if !sync {
+        let tx = db.unchecked_transaction()?;
+        for key in keys {
+            update(&tx, key)?;
+        }
+        tx.commit()?;
+        return Ok(());
+    }
+    // GitHub Done is per thread. Check the account once, serialize writes,
+    // and persist each success before trying the next. Never hold a database
+    // transaction across a network request.
+    verify_user(prefs).await?;
+    for key in keys {
+        let id = text(&key["id"]);
+        let _guard = lock(&format!("notification:{login}:{id}"))?;
+        let current = settings(db)?;
+        ensure!(
+            account(&current)? == login
+                && scope(&current) == scope(prefs)
+                && current["notificationDone"] == true,
+            "Notification settings changed. Try again."
+        );
+        check_inbox(db, prefs, key)?;
+        github::gh(&["api", "-X", "DELETE", &format!("notifications/threads/{id}")]).await?;
+        let tx = db.unchecked_transaction()?;
+        update(&tx, key)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
 pub(super) async fn act(db: &Connection, input: &Value) -> Result<()> {
     let prefs = settings(db)?;
+    if input.get("items").is_some() {
+        return done(db, input, &prefs).await;
+    }
     let login = account(&prefs)?;
     let mut n = get(db, &prefs, input)?;
     let id = text(&n["id"]).to_owned();
@@ -612,11 +759,7 @@ pub(super) async fn apply_prompt(db: &Connection, input: &Value) -> Result<()> {
         if old["version"] != n["version"] || old["muted"] == true {
             continue;
         }
-        let state: String = tx.query_row(
-            "SELECT CASE WHEN state='snoozed' AND until_at<=?3 THEN 'inbox' ELSE state END FROM notification_threads WHERE account=?1 AND thread=?2",
-            params![user, id, now()],
-            |r| r.get(0),
-        )?;
+        let state = current_state(&tx, user, id)?;
         if state == "done" || state == "snoozed" {
             continue;
         }

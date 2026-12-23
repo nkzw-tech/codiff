@@ -666,7 +666,7 @@ export function useInboxWorkspace({
               <Button
                 action={async () => {
                   try {
-                    await invoke({ id: notice.undo!, verb: 'restore' });
+                    await notice.undo?.();
                     announce((current) => (current === notice ? undefined : current));
                   } catch (error_) {
                     notify(message(error_));

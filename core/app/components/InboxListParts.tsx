@@ -13,6 +13,37 @@ export function InboxSearch(props: Omit<ComponentProps<'input'>, 'type'>) {
   );
 }
 
+export function InboxFolderHeading({
+  children,
+  folded,
+  label,
+  toggle,
+}: {
+  children: ReactNode;
+  folded: boolean;
+  label: string;
+  toggle: (folded: boolean) => void;
+}) {
+  const Caret = folded ? CaretRightIcon : CaretDownIcon;
+  return (
+    <div className="ib-row ib-folder-heading">
+      <button
+        aria-expanded={!folded}
+        aria-label={'Toggle ' + label}
+        className="ib-folder-toggle"
+        onClick={(event) => {
+          event.stopPropagation();
+          toggle(!folded);
+        }}
+        type="button"
+      >
+        <Caret weight="bold" />
+      </button>
+      {children}
+    </div>
+  );
+}
+
 export function InboxSection({
   action,
   children,

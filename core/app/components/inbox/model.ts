@@ -344,7 +344,7 @@ export function selectScreen(target: Target): Screen {
   const { item, ...destination } = target;
   return { ...destination, headSha: item.headSha, id: item.id };
 }
-export type NoticeOptions = { merged?: boolean; undo?: string };
+export type NoticeOptions = { merged?: boolean; undo?: () => Promise<unknown> };
 export type Actions = {
   close: () => void;
   notify: (text: string, options?: NoticeOptions) => void;

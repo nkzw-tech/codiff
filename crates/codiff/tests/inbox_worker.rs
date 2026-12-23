@@ -83,7 +83,18 @@ case "$1 $2" in
             *) /bin/cat "$HOME/current-json" ;;
         esac ;;
     'api repos/org/project/actions/runs?head_sha='*)
-        /bin/cat "$HOME/workflows-json" ;;
+        case "$*" in
+            *--include*)
+                if [ -f "$HOME/limited" ]; then echo 'gh: API rate limit exceeded (HTTP 403)' >&2; exit 1; fi
+                case "$*" in *'If-None-Match: "workflow"')
+                    if [ -f "$HOME/unchanged" ]; then
+                        printf 'HTTP/2.0 304 Not Modified\n\r\n'
+                        echo 'gh: HTTP 304' >&2;exit 1
+                    fi;;esac
+                printf 'HTTP/2.0 200 OK\nETag: "workflow"\r\n\r\n'
+                /usr/bin/sed 's/^\[//;s/\]$//' "$HOME/workflows-json" ;;
+            *) /bin/cat "$HOME/workflows-json" ;;
+        esac ;;
     'api repos/org/project/issues/42/comments?since='*) /bin/cat "$HOME/conversation" ;;
     'api repos/org/project/pulls/42/comments?since='*) /bin/cat "$HOME/inline" ;;
     'api repos/org/project/pulls/42/reviews?per_page='*) /bin/cat "$HOME/reviews" ;;
@@ -1318,4 +1329,67 @@ fn background_handoff_reviews_once_and_never_publishes() {
     assert_eq!(f.read("codex-log").lines().count(), 2);
     assert!(!f.home.path().join("review-args").exists());
     assert!(!f.home.path().join("merge-args").exists());
+}
+
+#[test]
+fn a_sync_revalidates_shared_heads_once_and_keeps_pr_specific_retries() {
+    let f = Fixture::new();
+    let mut pages: Value = serde_json::from_str(&f.read("list-json")).unwrap();
+    let nodes = &mut pages[0]["data"]["repository"]["pullRequests"]["nodes"];
+    let mut first = nodes[0].clone();
+    first["latestOpinionatedReviews"] =
+        json!({"nodes":[{"viewerDidAuthor":true,"state":"APPROVED","commit":{"oid":f.head}}]});
+    let mut second = first.clone();
+    second["number"] = json!(43);
+    *nodes = json!([first, second]);
+    f.put("list-json", pages);
+    f.put("workflows-json",json!([{"total_count":1,"workflow_runs":[
+        {"id":10,"event":"pull_request","head_sha":f.head,"status":"completed","conclusion":"failure","pull_requests":[{"number":42}]}
+    ]}]));
+    for pass in 1..=2 {
+        if pass == 2 {
+            f.put("unchanged", json!(true));
+            fs::remove_file(f.home.path().join("workflows-json")).unwrap();
+        }
+        let result = f.run(&["sync"]);
+        assert_eq!(f.read("gh-log").matches("/actions/runs?").count(), pass);
+        for item in result["items"].as_array().unwrap() {
+            assert_eq!(item["workflowState"], "FAILURE");
+            assert_eq!(item["canRetryChecks"], item["number"] == 42);
+        }
+    }
+    fs::remove_file(f.home.path().join("unchanged")).unwrap();
+    f.workflow("success");
+    let ready = f.run(&["sync"]);
+    assert_eq!(ready["items"][0]["status"], "ready");
+    f.workflow("action_required");
+    let blocked = f.run(&["sync"]);
+    assert_eq!(blocked["items"][0]["workflowState"], "ACTION_REQUIRED");
+    f.put("workflows-json", json!([{"total_count":2,"workflow_runs":[]}]));
+    assert_eq!(f.run(&["sync"])["items"][0]["workflowState"], "UNKNOWN");
+}
+
+#[test]
+fn a_rate_limit_stops_the_remaining_batch_without_trusting_stale_checks() {
+    let f = Fixture::new();
+    let mut pages: Value = serde_json::from_str(&f.read("list-json")).unwrap();
+    let nodes = &mut pages[0]["data"]["repository"]["pullRequests"]["nodes"];
+    let template = nodes[0].clone();
+    *nodes=Value::Array((42..52).map(|number|{
+        let mut pr=template.clone();
+        let head=format!("{number:040x}");
+        pr["number"]=json!(number);
+        pr["headRefOid"]=json!(head);
+        pr["latestOpinionatedReviews"]=json!({"nodes":[{"viewerDidAuthor":true,"state":"APPROVED","commit":{"oid":head}}]});
+        pr
+    }).collect());
+    f.put("list-json", pages);
+    f.put("limited", json!(true));
+    let result = f.run(&["sync"]);
+    assert!((1..=2).contains(&f.read("gh-log").matches("/actions/runs?").count()));
+    let rows = result["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    assert!(
+        rows.iter().all(|item| item["workflowState"] == "UNKNOWN" && item["status"] != "ready")
+    );
 }

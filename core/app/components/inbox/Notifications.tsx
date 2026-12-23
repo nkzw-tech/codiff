@@ -9,6 +9,7 @@ import { CaretDownIcon } from '@phosphor-icons/react/CaretDown';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { ChatCircleIcon } from '@phosphor-icons/react/ChatCircle';
 import { CheckIcon } from '@phosphor-icons/react/Check';
+import { ChecksIcon } from '@phosphor-icons/react/Checks';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
 import { FunnelIcon } from '@phosphor-icons/react/Funnel';
@@ -16,7 +17,16 @@ import { InfoIcon } from '@phosphor-icons/react/Info';
 import { MinusCircleIcon } from '@phosphor-icons/react/MinusCircle';
 import { NotePencilIcon } from '@phosphor-icons/react/NotePencil';
 import { XIcon } from '@phosphor-icons/react/X';
-import { memo, useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import {
+  memo,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useMemo,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import {
   ignoreReasons,
   type InboxItem,
@@ -33,7 +43,7 @@ import {
 } from '../../data/inbox.ts';
 import { Avatar } from '../Avatar.tsx';
 import { Button } from '../Button.tsx';
-import { InboxEntry, InboxSearch, InboxSection } from '../InboxListParts.tsx';
+import { InboxEntry, InboxFolderHeading, InboxSearch, InboxSection } from '../InboxListParts.tsx';
 import { MarkdownEditor, preloadMarkdownEditor, CommentMarkdown } from '../LazyMarkdownEditor.tsx';
 import { type Actions, elapsed, message } from './model.ts';
 import { RightPanel, Sheet, useOperation } from './Parts.tsx';
@@ -112,21 +122,14 @@ export function NotificationFolders({
             </button>
           );
           return main ? (
-            <div className="ib-row ib-folder-heading" key={f}>
+            <InboxFolderHeading
+              folded={foldNotices}
+              key={f}
+              label="notifications"
+              toggle={toggleNotices}
+            >
               {button}
-              <Button
-                aria-expanded={!foldNotices}
-                aria-label="Toggle notifications"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleNotices(!foldNotices);
-                }}
-                size="icon"
-                variant="ghost"
-              >
-                {foldNotices ? <CaretRightIcon /> : <CaretDownIcon />}
-              </Button>
-            </div>
+            </InboxFolderHeading>
           ) : (
             button
           );
@@ -696,11 +699,11 @@ export function NotificationList({
   loading?: string;
   noticeId?: string;
   notifications: Threads;
-  selectNotice: (id?: string) => void;
+  selectNotice: Dispatch<SetStateAction<string | undefined>>;
 }) {
   const { close, notify, show } = props;
-  const { invoke, threads } = useInboxActions();
-  const { notificationAccount } = useInboxSettings();
+  const { invoke, refresh, threads } = useInboxActions();
+  const { notificationAccount, notificationDone } = useInboxSettings();
   const timer = useRef<number | undefined>(undefined);
   const cancel = () => window.clearTimeout(timer.current);
   useEffect(() => cancel, [hidden, folder, notificationAccount, noticeId]);
@@ -750,7 +753,63 @@ export function NotificationList({
       );
     }
   };
+  const active = folder !== 'Ignored' && folder !== 'Snoozed';
+  const visible = folded.length ? filtered.filter((n) => !folded.includes(n.repo)) : filtered;
+  const done = async (targets: Threads) => {
+    if (busy || !targets.length || !notificationAccount) {
+      return;
+    }
+    cancel();
+    wait(true);
+    const request = {
+      account: notificationAccount,
+      items: targets.map(notificationKey),
+      sync: !!notificationDone,
+      verb: 'notification-action',
+    } as const;
+    try {
+      await invoke({ ...request, action: 'done' });
+      anchor(undefined);
+      notify(targets.length === 1 ? 'Done' : targets.length + ' notifications marked done', {
+        undo: request.sync ? undefined : () => invoke({ ...request, action: 'undo-done' }),
+      });
+      selectNotice((current) => (targets.some((n) => n.id === current) ? undefined : current));
+    } catch (error) {
+      // A GitHub batch may have completed some threads before a failure.
+      void refresh();
+      notify(message(error));
+    } finally {
+      wait(false);
+    }
+  };
+  const bulk = (targets: Threads, scope: string) => {
+    const count = targets.length;
+    const title =
+      'Mark ' +
+      count +
+      (count === 1 ? ' notification' : ' notifications') +
+      ' in ' +
+      scope +
+      ' done' +
+      (notificationDone ? ' on GitHub' : '');
+    return (
+      <Button
+        aria-label={title}
+        className="ib-notice-done"
+        disabled={busy || !count || !notificationAccount}
+        onClick={() => void done(targets)}
+        size="icon"
+        title={title}
+        variant="ghost"
+      >
+        <ChecksIcon weight="bold" />
+      </Button>
+    );
+  };
   const act: Act = async (n, action, minutes) => {
+    if (action === 'done' && n.state === 'inbox') {
+      return done([n]);
+    }
     wait(true);
     try {
       await invoke({ verb: 'notification-action', ...notificationKey(n), action, minutes });
@@ -766,9 +825,7 @@ export function NotificationList({
                 ? 'Unsubscribed'
                 : 'Done',
       );
-      if (noticeId === n.id) {
-        selectNotice(undefined);
-      }
+      selectNotice((current) => (current === n.id ? undefined : current));
     } catch (error) {
       notify(message(error));
     } finally {
@@ -800,6 +857,7 @@ export function NotificationList({
             {ascending ? 'Oldest' : 'Newest'}
             <CaretDownIcon />
           </Button>
+          {active && bulk(visible, folder)}
         </div>
         {label && (
           <div className="ib-row ib-sub">
@@ -824,6 +882,7 @@ export function NotificationList({
             const group = groups.get(title)!;
             return (
               <InboxSection
+                action={active && groups.size > 1 && bulk(group, title)}
                 count={group.length}
                 expanded={!folded.includes(title)}
                 key={title}
@@ -857,7 +916,6 @@ export function NotificationList({
                         e.preventDefault();
                         more(n, new DOMRect(e.clientX, e.clientY));
                       }}
-                      onFocus={() => preload(n)}
                       onPointerEnter={(e) => {
                         if (e.pointerType !== 'touch') {
                           preload(n);
@@ -875,10 +933,25 @@ export function NotificationList({
                             aria-current={detail?.id === n.id}
                             className="ib-item ib-sp"
                             onClick={() => choose(n)}
+                            onFocus={() => preload(n)}
                             type="button"
                           >
                             <Title n={n} />
                           </button>
+                          {active && (
+                            <Button
+                              aria-label={'Mark ' + n.title + ' done'}
+                              className="ib-notice-done"
+                              disabled={busy || !notificationAccount}
+                              onClick={() => void done([n])}
+                              onPointerEnter={cancel}
+                              size="icon"
+                              title={notificationDone ? 'Done on GitHub' : 'Done'}
+                              variant="ghost"
+                            >
+                              <CheckIcon weight="bold" />
+                            </Button>
+                          )}
                           <MoreButton more={more} n={n} />
                         </div>
                       }

@@ -88,7 +88,7 @@ fn repositories(db: &Connection) -> Result<Vec<String>> {
     let mut stmt = db.prepare("SELECT repo FROM subscriptions ORDER BY repo")?;
     Ok(stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
-async fn sync(db: &Connection, repos: &[String]) -> Result<()> {
+async fn sync(db: &Connection, repos: &[String], mut completed: impl FnMut(&str)) -> Result<()> {
     let _guard = lock("sync")?;
     let mut errors = vec![];
     for repo in repos {
@@ -96,7 +96,10 @@ async fn sync(db: &Connection, repos: &[String]) -> Result<()> {
         let label = format!("Sync {repo}");
         report(db, &id, &label, None, "running", None)?;
         match github::sync_repo(db, repo).await {
-            Ok(()) => report(db, &id, &label, None, "done", None)?,
+            Ok(()) => {
+                report(db, &id, &label, None, "done", None)?;
+                completed(repo);
+            }
             Err(err) => {
                 let msg = format!("{err:#}");
                 report(db, &id, &label, None, "error", Some(&msg))?;
@@ -108,11 +111,44 @@ async fn sync(db: &Connection, repos: &[String]) -> Result<()> {
     Ok(())
 }
 
+// Each successful sync reads the entire repository. A failed subscription
+// must not force every other repository through the 30-second retry loop.
+#[derive(Default)]
+struct SyncSchedule {
+    refreshed: std::collections::HashMap<String, (i64, Option<i64>)>,
+}
+
+impl SyncSchedule {
+    fn select(
+        &mut self,
+        repos: &[String],
+        relay: Option<&(Vec<String>, i64)>,
+        at: i64,
+    ) -> Vec<String> {
+        let interval = if relay.is_some() { 900 } else { 180 };
+        self.refreshed.retain(|repo, _| repos.contains(repo));
+        let mut selected = vec![];
+        for repo in repos {
+            if let Some(&(last, done)) = self.refreshed.get(repo) {
+                let changed = relay.is_some_and(|(changed, cursor)| {
+                    changed.contains(repo) && (done != Some(*cursor) || at - last >= 180)
+                });
+                if !changed && at - last < interval {
+                    continue;
+                }
+            }
+            // Leave failures due even if the next relay read has no wakeup.
+            self.refreshed.remove(repo);
+            selected.push(repo.clone());
+        }
+        selected
+    }
+}
+
 /// Relay wakeups reduce GitHub polling. Reconcile even with a healthy relay
 /// because webhooks can be lost. Ack only after all requested reads succeeded.
 async fn watch(db: &Connection) -> Result<()> {
-    let mut last_full = 0;
-    let mut previous = vec![];
+    let mut schedule = SyncSchedule::default();
     loop {
         let prefs = settings(db)?;
         if prefs["enabled"] == true && prefs["paused"] != true {
@@ -146,15 +182,13 @@ async fn watch(db: &Connection) -> Result<()> {
             } else {
                 None
             };
-            let full =
-                repos != previous || now() - last_full >= if relay.is_some() { 900 } else { 180 };
-            let selected = if full {
-                repos.as_slice()
-            } else {
-                relay.as_ref().map_or(&[][..], |(changed, _)| changed.as_slice())
-            };
+            let selected = schedule.select(&repos, relay.as_ref(), now());
+            let cursor = relay.as_ref().map(|(_, cursor)| *cursor);
             if !selected.is_empty()
-                && let Err(error) = sync(db, selected).await
+                && let Err(error) = sync(db, &selected, |repo| {
+                    schedule.refreshed.insert(repo.to_owned(), (now(), cursor));
+                })
+                .await
             {
                 report(db, "daemon", "Sync failed", None, "error", Some(&error.to_string()))?;
                 sleep(Duration::from_secs(30)).await;
@@ -163,14 +197,15 @@ async fn watch(db: &Connection) -> Result<()> {
             if let Some((_, cursor)) = relay {
                 relay::acknowledge(db, cursor)?;
             }
-            if full {
-                last_full = now();
-                previous = repos;
+            // Cursor equality only suppresses replay while retrying a failed
+            // batch. A denied repository can be due again with the same cursor.
+            for (_, cursor) in schedule.refreshed.values_mut() {
+                *cursor = None;
             }
         }
         let label = if prefs["paused"] == true {
             "Paused"
-        } else if previous.is_empty() {
+        } else if schedule.refreshed.is_empty() {
             "Listening"
         } else {
             "Inbox running"
@@ -192,7 +227,7 @@ pub async fn run(db: &Connection, verb: &str, input: Value) -> Result<Value> {
     let id = || input["id"].as_str().context("Expected owner/repo#number");
     match verb {
         "sync" => {
-            sync(db, &repositories(db)?).await?;
+            sync(db, &repositories(db)?, |_| {}).await?;
             if settings(db)?["notificationScope"].is_string() {
                 notifications::sync(db, false).await?;
             }
@@ -260,4 +295,35 @@ pub async fn run(db: &Connection, verb: &str, input: Value) -> Result<Value> {
         _ => bail!("Unknown inbox command: {verb}"),
     }
     snapshot(db)
+}
+
+#[cfg(test)]
+mod schedule_tests {
+    use super::*;
+
+    #[test]
+    fn only_failed_repositories_are_due_on_retry() {
+        let mut schedule = SyncSchedule::default();
+        let repos = vec!["org/a".to_owned(), "org/b".to_owned()];
+        assert_eq!(schedule.select(&repos, None, 0), repos);
+        schedule.refreshed.insert(repos[0].clone(), (0, None));
+        assert_eq!(schedule.select(&repos, None, 30), repos[1..]);
+        schedule.refreshed.insert(repos[1].clone(), (30, None));
+        assert!(schedule.select(&repos, None, 179).is_empty());
+        assert_eq!(schedule.select(&repos, None, 180), repos[..1]);
+        assert!(schedule.select(&[], None, 181).is_empty());
+        assert_eq!(schedule.select(&repos, None, 182), repos);
+    }
+
+    #[test]
+    fn newer_relay_delivery_always_wakes_a_previously_successful_repo() {
+        let mut schedule = SyncSchedule::default();
+        let repos = vec!["org/a".to_owned(), "org/b".to_owned()];
+        schedule.refreshed.insert(repos[0].clone(), (10, Some(100)));
+        assert_eq!(schedule.select(&repos, Some(&(repos.clone(), 100)), 40), repos[1..]);
+        assert_eq!(schedule.select(&repos, Some(&(repos.clone(), 101)), 70), repos);
+        schedule.refreshed.insert(repos[0].clone(), (0, None));
+        assert!(schedule.select(&repos[..1], Some(&(vec![], 100)), 899).is_empty());
+        assert_eq!(schedule.select(&repos[..1], Some(&(vec![], 100)), 900), repos[..1]);
+    }
 }

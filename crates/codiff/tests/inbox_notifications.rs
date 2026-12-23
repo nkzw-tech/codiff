@@ -18,7 +18,24 @@ impl Fixture {
 echo "$@" >> "$CODIFF_CONFIG_DIR/calls"
 case "$*" in
  "api user --jq .login") echo tester;;
- "api --paginate --slurp notifications?"*) /bin/cat "$CODIFF_CONFIG_DIR/feed";;
+ "api user --include"*)
+   if [ -f "$HOME/switched" ]; then printf 'HTTP/2.0 200 OK\n\r\n{"login":"elsewhere"}';exit;fi
+   case "$*" in *'If-None-Match: "tester"') printf 'HTTP/2.0 304 Not Modified\n\r\n';echo 'gh: HTTP 304' >&2;exit 1;;esac
+   printf 'HTTP/2.0 200 OK\nETag: "tester"\r\n\r\n{"login":"tester"}';;
+ "api notifications?"*)
+   if [ -f "$HOME/empty" ]; then
+      case "$*" in
+       *'If-None-Match: "empty"') printf 'HTTP/2.0 304 Not Modified\n\r\n';echo 'gh: HTTP 304' >&2;exit 1;;
+       *) printf 'HTTP/2.0 200 OK\nETag: "empty"\r\n\r\n[]';exit;;
+      esac
+   fi
+   case "$*" in *'If-Modified-Since: Thu, 01 Jan 2026 12:34:56 GMT')
+     if [ -f "$HOME/unchanged" ]; then
+       printf 'HTTP/2.0 304 Not Modified\nX-Poll-Interval: 180\r\n\r\n'
+       echo 'gh: HTTP 304' >&2;exit 1
+     fi;;esac
+   printf 'HTTP/2.0 200 OK\nLast-Modified: Thu, 01 Jan 2026 12:34:56 GMT\r\n\r\n'
+   /bin/cat "$CODIFF_CONFIG_DIR/feed";;
  "api repos/team/project/issues/comments/123")
    if [ -f "$CODIFF_CONFIG_DIR/unavailable" ]; then echo "HTTP 503" >&2; exit 1; fi
    echo '{"created_at":"2026-01-01T12:34:56Z","body":"Hold off, a crash is still reproducible.","user":{"login":"dev"}}';;
@@ -37,7 +54,11 @@ esac
         let version = format!("2026-01-{day}T12:34:56Z");
         let feed = json!([[{"id":"1","updated_at":version,"reason":"mention","repository":{"full_name":"jestjs/jest"},"subject":{"title":"Question","type":"Issue","url":"https://api.github.com/repos/jestjs/jest/issues/7"}}],
  [{"id":"2","updated_at":version,"reason":"comment","repository":{"full_name":"team/project"},"subject":{"title":"Fix crash","type":"PullRequest","url":"https://api.github.com/repos/team/project/pulls/9","latest_comment_url":"https://api.github.com/repos/team/project/issues/comments/123"}}]]);
-        fs::write(self.0.path().join("feed"), feed.to_string()).unwrap();
+        fs::write(
+            self.0.path().join("feed"),
+            format!("{}\nHTTP/2.0 200 OK\n\r\n{}", feed[0], feed[1]),
+        )
+        .unwrap();
     }
     fn run(&self, verb: &str, input: Value) -> Output {
         let mut child = Command::new(env!("CARGO_BIN_EXE_codiff"))
@@ -151,7 +172,7 @@ fn failed_comment_fetch_retries_independently_of_the_unread_feed() {
     assert_eq!(partial[0]["id"], "1");
     assert_eq!(t.call("show", json!({"id":"team/project#9"}))["status"], "ready");
     fs::remove_file(unavailable).unwrap();
-    fs::write(t.0.path().join("feed"), "[[]]").unwrap();
+    fs::write(t.0.path().join("feed"), "[]").unwrap();
     let recovered = t.call("notification-sync", json!({}));
     assert_eq!(recovered["items"][0]["notificationId"], "2");
     assert_eq!(recovered["items"][0]["status"], "decision");
@@ -303,4 +324,111 @@ echo '{"results":[{"id":"1","action":"ignore","category":"Acknowledgment","expla
     assert!(agents.contains("features.shell_tool=false"));
     assert!(!agents.contains("resume"));
     assert!(!t.calls().contains("-X "));
+}
+
+#[test]
+fn conditional_notifications_recheck_user_and_scope_and_obey_the_server_interval() {
+    let t = Fixture::new();
+    t.call("settings", json!({"notificationScope":"all"}));
+    fs::write(t.0.path().join("feed"), "[]").unwrap();
+    t.call("notification-sync", json!({}));
+    fs::write(t.0.path().join("unchanged"), "").unwrap();
+    t.call("notification-sync", json!({}));
+    let calls = t.calls();
+    assert_eq!(calls.matches("If-None-Match:").count(), 1);
+    assert_eq!(calls.matches("If-Modified-Since:").count(), 1);
+    t.db()
+        .execute("UPDATE jobs SET updated_at=unixepoch()-90 WHERE id='notifications'", [])
+        .unwrap();
+    t.call("notification-sync", json!({"automatic":true}));
+    assert_eq!(t.calls(), calls);
+    t.call("settings", json!({"notificationScope":"mentions"}));
+    t.call("notification-sync", json!({}));
+    assert_eq!(t.calls().matches("If-Modified-Since:").count(), 1);
+    fs::write(t.0.path().join("switched"), "").unwrap();
+    let output = t.run("notification-sync", json!({}));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("account changed"));
+    assert_eq!(t.calls().matches("api notifications?").count(), 3);
+}
+
+#[test]
+fn unchanged_feed_still_retries_missing_details() {
+    let t = Fixture::new();
+    ready_pr(&t, COMMENT_AT - 1);
+    fs::write(t.0.path().join("unavailable"), "").unwrap();
+    assert!(!t.run("notification-sync", json!({})).status.success());
+    fs::write(t.0.path().join("feed"), "[]").unwrap();
+    assert!(!t.run("notification-sync", json!({})).status.success());
+    assert!(!t.calls().contains("If-Modified-Since"));
+    fs::remove_file(t.0.path().join("unavailable")).unwrap();
+    fs::write(t.0.path().join("unchanged"), "").unwrap();
+    let snap = t.call("notification-sync", json!({}));
+    assert!(t.calls().contains("If-Modified-Since"));
+    assert_eq!(snap["items"][0]["notificationId"], "2");
+}
+
+#[test]
+fn empty_feed_reuses_the_etag_without_a_last_modified_header() {
+    let t = Fixture::new();
+    t.call("settings", json!({"notificationScope":"mentions"}));
+    fs::write(t.0.path().join("empty"), "").unwrap();
+    for _ in 0..2 {
+        assert_eq!(t.call("notification-sync", json!({}))["notifications"], json!([]));
+    }
+    assert_eq!(t.calls().matches(r#"If-None-Match: "empty""#).count(), 1);
+}
+
+#[test]
+fn done_matches_versions_and_undo_is_local() {
+    let t = Fixture::new();
+    t.call("settings", json!({"notificationScope":"all","notificationAgent":"rules"}));
+    t.call("notification-sync", json!({}));
+    let before = t.calls();
+    let mut request = json!({"account":"tester","sync":false,"action":"done","items":[{"id":"1","version":VERSION},{"id":"2","version":VERSION}]});
+    let mut stale = request.clone();
+    stale["items"][1]["version"] = json!("older");
+    assert!(!t.run("notification-action", stale).status.success());
+    assert_eq!(t.call("notifications", json!({})).as_array().unwrap().len(), 2);
+    assert_eq!(t.call("notification-action", request.clone())["notifications"], json!([]));
+    request["action"] = json!("undo-done");
+    assert_eq!(
+        t.call("notification-action", request.clone())["notifications"].as_array().unwrap().len(),
+        2
+    );
+    t.call(
+        "notification-action",
+        json!({"action":"snooze","id":"2","version":VERSION,"minutes":10}),
+    );
+    request["action"] = json!("done");
+    assert!(!t.run("notification-action", request.clone()).status.success());
+    request["items"].as_array_mut().unwrap().pop();
+    let remaining = t.call("notification-action", request);
+    assert_eq!(remaining["notifications"][0]["state"], "snoozed");
+    assert_eq!(remaining["notifications"].as_array().unwrap().len(), 1);
+    assert_eq!(t.calls(), before);
+}
+
+#[test]
+fn done_checks_account_once_and_preserves_unsynced_threads_on_failure() {
+    let t = Fixture::new();
+    t.call(
+        "settings",
+        json!({"notificationScope":"all","notificationAgent":"rules","notificationDone":true}),
+    );
+    t.call("notification-sync", json!({}));
+    let before = t.calls();
+    let mut request = json!({"account":"someone-else","sync":true,"action":"done","items":[{"id":"1","version":VERSION},{"id":"2","version":VERSION}]});
+    assert!(!t.run("notification-action", request.clone()).status.success());
+    assert_eq!(t.calls(), before);
+    request["account"] = json!("tester");
+    // The fake GitHub accepts DELETE for the first thread only.
+    assert!(!t.run("notification-action", request).status.success());
+    let calls = t.calls();
+    let writes = &calls[before.len()..];
+    assert_eq!(writes.matches("api user ").count(), 1);
+    assert_eq!(writes.matches("-X DELETE notifications/threads/").count(), 2);
+    let remaining = t.call("notifications", json!({}));
+    assert_eq!(remaining.as_array().unwrap().len(), 1);
+    assert_eq!(remaining[0]["id"], "2");
 }

@@ -24,7 +24,7 @@ import {
 } from '../../data/inbox.ts';
 import { Button } from '../Button.tsx';
 import { ChangeSize } from '../ChangeSize.tsx';
-import { InboxEntry, InboxSearch, InboxSection } from '../InboxListParts.tsx';
+import { InboxEntry, InboxFolderHeading, InboxSearch, InboxSection } from '../InboxListParts.tsx';
 import { Details } from './Activity.tsx';
 import {
   commentSnoozes,
@@ -489,7 +489,7 @@ export function InboxList({
       >
         {!collapsed && (
           <aside className="ib-sidebar" onClick={onNavigate}>
-            <div className="ib-row ib-folder-heading">
+            <InboxFolderHeading folded={foldPR} label="pull requests" toggle={togglePR}>
               <button
                 aria-current={!noticeFolder && active.folder === 'inbox'}
                 className="ib-nav"
@@ -505,19 +505,7 @@ export function InboxList({
                 <span className="ib-sp" />
                 {(!foldPR || !settings.hideCollapsedCounts) && (byFolder.get('inbox')?.length ?? 0)}
               </button>
-              <Button
-                aria-expanded={!foldPR}
-                aria-label="Toggle pull requests"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  togglePR(!foldPR);
-                }}
-                size="icon"
-                variant="ghost"
-              >
-                {foldPR ? <CaretRightIcon /> : <CaretDownIcon />}
-              </Button>
-            </div>
+            </InboxFolderHeading>
             {!foldPR &&
               folders.slice(1).map((folder) => {
                 const count = byFolder.get(folder)?.length ?? 0;

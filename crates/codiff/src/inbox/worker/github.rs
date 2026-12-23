@@ -1,9 +1,11 @@
 //! GitHub is contacted only by explicit operations or by the sync loop. A local
 //! query never starts gh. Use the user's existing CLI authentication throughout.
 mod comments;
+pub(super) mod conditional;
 mod workflows;
 
 use super::*;
+use rusqlite::OptionalExtension;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -178,10 +180,26 @@ async fn fetch(db: &Connection, repo: &str, number: Option<u64>) -> Result<Vec<V
     let (args, selection) = if let Some(n) = number {
         ("", format!("pullRequest(number:{n}) {{ {FIELDS} }}"))
     } else {
+        // GitHub charges for the requested nested connection sizes, even on
+        // short pages. Leave room for new PRs and always follow every cursor.
+        let count: Option<u32> = db
+            .query_row(
+                "SELECT (SELECT count(*) FROM items WHERE repo=?1
+                  AND NOT coalesce(json_extract(document,'$.merged'),0)
+                  AND NOT coalesce(json_extract(document,'$.closed'),0))
+                 FROM synced_repositories WHERE repo=?1",
+                [repo],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let size = count.map_or(40, |n| {
+            let pages = n.div_ceil(40).max(1);
+            (n.div_ceil(pages) + 5).next_multiple_of(5).clamp(10, 40)
+        });
         (
             ",$endCursor:String",
             format!(
-                "pullRequests(states:OPEN,first:40,after:$endCursor,orderBy:{{field:UPDATED_AT,direction:DESC}}){{ pageInfo {{ hasNextPage endCursor }} nodes {{ {FIELDS} }} }}"
+                "pullRequests(states:OPEN,first:{size},after:$endCursor,orderBy:{{field:UPDATED_AT,direction:DESC}}){{ pageInfo {{ hasNextPage endCursor }} nodes {{ {FIELDS} }} }}"
             ),
         )
     };
@@ -714,7 +732,7 @@ pub(super) async fn sync_repo(db: &Connection, repo: &str) -> Result<()> {
     // Check only active, reviewed revisions. The review worker also verifies a
     // first verdict via current(). Never hold a DB transaction over network I/O.
     let mut seen = HashSet::new();
-    let mut candidates = open.iter_mut().filter(|item| {
+    let candidates = open.iter_mut().filter(|item| {
         let id = item["id"].as_str().unwrap_or_default();
         seen.insert(id.to_ascii_lowercase())
             && (item["viewerReview"] == "APPROVED"
@@ -726,13 +744,7 @@ pub(super) async fn sync_repo(db: &Connection, repo: &str) -> Result<()> {
                             || old["workflowState"] == "ACTION_REQUIRED")
                 }))
     });
-    while let Some(first) = candidates.next() {
-        if let Some(second) = candidates.next() {
-            tokio::join!(workflows::verify(first), workflows::verify(second));
-        } else {
-            workflows::verify(first).await;
-        }
-    }
+    workflows::refresh(db, repo, candidates).await?;
     let seen = cache_open(db, repo, open)?;
     // Only reconcile missing cached PRs after all pages have succeeded.
     for item in snapshot(db)?["items"].as_array().into_iter().flatten() {

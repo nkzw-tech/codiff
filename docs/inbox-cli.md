@@ -112,6 +112,14 @@ Set `paused` to suspend background work. Use `codiff inbox settings` to see pref
 
 The daemon polls subscribed repositories and can use GitHub webhook notifications from a paired relay. Run `codiff inbox connect --json` and follow the returned URL to pair the device. Check the pairing code. Use `codiff inbox disconnect` to unpair. A manual `codiff inbox sync` reads GitHub immediately.
 
+### GitHub API usage
+
+Use `codiff inbox list`, `show` and `notifications` to read the local cache. Running `sync` before every read forces a repository refresh.
+
+Each sync checks GitHub Actions once per distinct reviewed commit in a repository. A workflow can start or require approval without a push. Codiff revalidates stored results with GitHub on every sync and checks live state before a merge. A failed read leaves CI unverified. The daemon retries failed repositories independently.
+
+Personal notifications use a separate poll that respects GitHub’s `X-Poll-Interval`. Codiff rechecks account identity and requests only changes to the feed. GitHub’s [conditional requests](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests) save primary REST quota on a `304` response. A paginated result still needs all pages.
+
 ## Agent work
 
 The daemon reviews one PR at a time. The first sync follows **Initial reviews**. Later pushes and conversation updates can trigger another review. A CI refresh alone rechecks readiness without starting an agent. The Inbox batch button includes unreviewed PRs from the initial import that match the active filters. It shows how many waiting PRs it includes. Use `triage` to review one PR on demand.

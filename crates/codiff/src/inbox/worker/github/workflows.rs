@@ -1,6 +1,10 @@
 //! Check runs alone omit GitHub Actions workflows awaiting approval. The Actions
 //! API may report action_required before any jobs exist for a contributor's PR.
+use super::conditional;
 use crate::inbox::ci;
+use anyhow::{Context, Result};
+use futures_util::{StreamExt, stream};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 pub(super) async fn verify(item: &mut Value) {
@@ -15,9 +19,114 @@ pub(super) async fn verify(item: &mut Value) {
         apply(item, None);
         return;
     };
-    item["canRetryChecks"] = json!(!retryable(item, &runs).is_empty());
+    apply_runs(item, &runs);
+}
+
+fn apply_runs(item: &mut Value, runs: &[Value]) {
+    item["canRetryChecks"] = json!(!retryable(item, runs).is_empty());
     let summaries = runs.iter().map(ci::summary).collect::<Vec<_>>();
     apply(item, Some(&summaries));
+}
+
+// Background sync still validates each exact head. A new run can be waiting
+// for approval even when the PR's timestamp and check rollup haven't changed.
+async fn revalidate(db: &Connection, repo: &str, head: &str) -> Result<Vec<Value>> {
+    let path = ci::runs_path(repo, head)?;
+    let cached = db
+        .query_row(
+            "SELECT etag, runs FROM workflow_validators WHERE repo=?1 AND head=?2",
+            (repo, head),
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?;
+    let response =
+        conditional::get(&path, cached.as_ref().map(|(tag, _)| format!("If-None-Match: {tag}")))
+            .await?;
+    if response.unchanged {
+        let (_, runs) = cached.context("Missing workflow data")?;
+        return Ok(serde_json::from_str(&runs)?);
+    }
+    let mut runs = ci::collect_pages(response.pages, "workflow_runs")?;
+    runs.retain(|run| run["head_sha"] == head);
+    if let Some(tag) = response.etag {
+        for run in &mut runs {
+            if let Some(fields) = run.as_object_mut() {
+                fields.retain(|key, _| {
+                    matches!(
+                        key.as_str(),
+                        "id" | "name"
+                            | "status"
+                            | "conclusion"
+                            | "event"
+                            | "html_url"
+                            | "pull_requests"
+                    )
+                });
+            }
+            if let Some(prs) = run["pull_requests"].as_array_mut() {
+                for pr in prs {
+                    *pr = json!({"number":pr["number"]});
+                }
+            }
+        }
+        db.execute(
+            "INSERT OR REPLACE INTO workflow_validators(repo,head,etag,runs) VALUES(?,?,?,?)",
+            (repo, head, tag, serde_json::to_string(&runs)?),
+        )?;
+    } else if cached.is_some() {
+        db.execute("DELETE FROM workflow_validators WHERE repo=? AND head=?", (repo, head))?;
+    }
+    Ok(runs)
+}
+
+pub(super) async fn refresh<'a>(
+    db: &Connection,
+    repo: &str,
+    candidates: impl Iterator<Item = &'a mut Value>,
+) -> Result<()> {
+    let mut groups = std::collections::BTreeMap::<String, Vec<&mut Value>>::new();
+    for item in candidates.filter(|item| item["draft"] != true) {
+        groups
+            .entry(item["headSha"].as_str().unwrap_or_default().to_owned())
+            .or_default()
+            .push(item);
+    }
+    let heads = groups.keys().collect::<Vec<_>>();
+    db.execute(
+        "DELETE FROM workflow_validators WHERE repo=?1
+         AND head NOT IN (SELECT value FROM json_each(?2))",
+        (repo, serde_json::to_string(&heads)?),
+    )?;
+    // Keep at most two reads in flight. Stop starting new requests for this
+    // batch if GitHub reports throttling. Never promote a stale success.
+    let limited = std::cell::Cell::new(false);
+    stream::iter(groups)
+        .for_each_concurrent(2, |(head, items)| {
+            let limited = &limited;
+            async move {
+                let runs = if limited.get() {
+                    None
+                } else {
+                    match revalidate(db, repo, &head).await {
+                        Ok(runs) => Some(runs),
+                        Err(error) => {
+                            if error.is::<conditional::RateLimited>() {
+                                limited.set(true);
+                            }
+                            None
+                        }
+                    }
+                };
+                for item in items {
+                    match &runs {
+                        Some(runs) => apply_runs(item, runs),
+                        None => apply(item, None),
+                    }
+                }
+            }
+        })
+        .await;
+    Ok(())
 }
 
 // Only GitHub can supply a run ID. Never use a check's external link as a POST target.

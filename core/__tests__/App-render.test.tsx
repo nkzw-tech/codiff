@@ -5249,6 +5249,86 @@ test('failed settings writes revert the switch and show a dismissible notice out
   expect(query(toggle)).toBeTruthy();
 });
 
+test('Done targets one notification, a repository or the expanded search results without opening a thread', async () => {
+  const version = '2026-01-01T12:34:56Z';
+  const notifications = ['first', 'second', 'third', 'fourth', 'ignored'].map((id, index) => ({
+    author: 'sam',
+    explanation: 'Mention',
+    id,
+    kind: 'Mentions' as const,
+    number: index + 1,
+    pr: false,
+    reason: 'mention',
+    repo: index < 2 ? 'team/a' : 'team/b',
+    state: index === 4 ? ('ignored' as const) : ('inbox' as const),
+    summary: '',
+    title: index === 3 ? 'unrelated' : 'Bindings ' + id,
+    type: 'Issue',
+    unread: true,
+    url: inboxPR.url,
+    version,
+  }));
+  const snapshot: InboxSnapshot = {
+    ...inboxSnapshot,
+    items: [],
+    notifications,
+    settings: {
+      ...inboxSnapshot.settings,
+      notificationAccount: 'reader',
+      notificationScope: 'all',
+    },
+    subscriptions: [],
+  };
+  const inbox = vi.fn(async (_request: InboxRequest) => snapshot);
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLButtonElement>(selector)!;
+  const click = async (selector: string) => act(async () => query(selector).click());
+  const toolbar = '.ib-search-row > .ib-notice-done:last-child';
+  const check = (ids: Array<string>, action = 'done') => {
+    expect(inbox).toHaveBeenCalledWith({
+      account: 'reader',
+      action,
+      items: ids.map((id) => ({ id, version })),
+      sync: false,
+      verb: 'notification-action',
+    });
+    expect(inbox).not.toHaveBeenCalledWith(
+      expect.objectContaining({ verb: 'notification-thread' }),
+    );
+    inbox.mockClear();
+  };
+  await waitFor(() => expect(query(toolbar)).toBeTruthy());
+  expect(
+    app.container.querySelectorAll('.ib-folder-heading > .ib-folder-toggle:first-child'),
+  ).toHaveLength(2);
+  await click('.ib-entry .ib-notice-done');
+  check(['first']);
+  await click('.ib-change-banner button.repository-change-reload');
+  check(['first'], 'undo-done');
+  await click('.ib-section-header .ib-notice-done');
+  check(['first', 'second']);
+  await setInputValue(
+    app.container.querySelector<HTMLInputElement>('.ib-search input')!,
+    'Bindings',
+  );
+  await click(toolbar);
+  check(['first', 'second', 'third']);
+  await click('.ib-section-header .ib-heading');
+  await click(toolbar);
+  check(['third']);
+  await setInputValue(
+    app.container.querySelector<HTMLInputElement>('.ib-search input')!,
+    'unrelated',
+  );
+  expect(query('.ib-section-header .ib-notice-done')).toBeNull();
+  await click(toolbar);
+  check(['fourth']);
+});
+
 test('Notifications format the excerpt before GitHub responds and share the hover read with clicks', async () => {
   const notification = {
     author: 'sam',
