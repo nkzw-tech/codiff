@@ -161,10 +161,12 @@ export type SourceSession = {
   }>;
 };
 
-export type RepositoryLoadError = {
-  kind: 'generic' | 'not-a-repository';
-  message: string;
-};
+export type RepositoryLoadError =
+  | {
+      kind: 'generic' | 'not-a-repository';
+      message: string;
+    }
+  | { kind: 'missing-pr'; message: string; number: number; url: string };
 
 export type CodeViewItemMetadata = {
   blockId: string;

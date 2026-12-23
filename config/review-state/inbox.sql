@@ -40,6 +40,14 @@ CREATE TABLE IF NOT EXISTS comment_snoozes (
   checked TEXT
 ) WITHOUT ROWID;
 
+-- Successful local probes are consumed once by the chat that ran them.
+CREATE TABLE IF NOT EXISTS review_probes (
+  token TEXT PRIMARY KEY,
+  item_id TEXT COLLATE NOCASE NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  document TEXT NOT NULL
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
   updated_at INTEGER NOT NULL,

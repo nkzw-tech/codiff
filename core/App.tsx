@@ -2025,7 +2025,10 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
                 onInstallTerminalHelper={installTerminalHelper}
               />
             ) : (
-              <RepositoryLoadErrorPanel error={loadError} />
+              <RepositoryLoadErrorPanel
+                error={loadError}
+                onOpen={(url) => selectSource({ provider: 'github', type: 'pull-request', url })}
+              />
             )}
           </div>
         </main>

@@ -61,11 +61,10 @@ async fn unresolved_ranges_fail_unless_they_name_a_directory() {
 }
 
 #[tokio::test]
-async fn reads_pull_requests_from_the_upstream_of_a_fork_first() {
+async fn numbered_pull_requests_default_to_origin_and_allow_named_remotes() {
     let repo = Repo::new();
     repo.write("a.txt", "a\n");
     repo.commit_all("base");
-    // Each remote that should lose has an owner that sorts first, so a tie would pick it.
     repo.git(&["remote", "add", "origin", "git@github.com:A/fork.git"]);
     repo.git(&["remote", "add", "upstream", "https://github.com/Owner/Repo.git"]);
     let pull_request = |number| {
@@ -75,13 +74,30 @@ async fn reads_pull_requests_from_the_upstream_of_a_fork_first() {
             number,
         }))
     };
-    assert_eq!(source(&repo, &["#75"]).await, pull_request(75), "upstream first");
-    assert_eq!(source(&repo, &["pr", "75"]).await, pull_request(75));
+    let fork = |number| {
+        Some(Source::PullRequest(PullRequestRef { owner: "A".into(), repo: "fork".into(), number }))
+    };
+    assert_eq!(source(&repo, &["#75"]).await, fork(75));
+    assert_eq!(source(&repo, &["pr", "75"]).await, fork(75));
+    use codiff_core::source::parse_target_with_remote;
+    let args = ["pr".into(), "75".into()];
+    let target = parse_target_with_remote(&args, repo.path(), Some("upstream")).await.unwrap();
+    assert_eq!(target.source, pull_request(75));
+    assert!(parse_target_with_remote(&args, repo.path(), Some("missing")).await.is_err());
+    assert!(
+        parse_target_with_remote(
+            &["https://github.com/Owner/Repo/pull/9".into()],
+            repo.path(),
+            Some("origin")
+        )
+        .await
+        .is_err()
+    );
     assert_eq!(
         source(&repo, &["pr", "https://github.com/Owner/Repo/pull/9"]).await,
         pull_request(9)
     );
-    assert_eq!(source(&repo, &["PULL-REQUEST", "#75"]).await, pull_request(75));
+    assert_eq!(source(&repo, &["PULL-REQUEST", "#75"]).await, fork(75));
     for url in [
         "https://github.com/Owner/Repo/pull/9",
         "https://github.com/Owner/Repo/pull/9/files?w=1#diff",
@@ -91,7 +107,7 @@ async fn reads_pull_requests_from_the_upstream_of_a_fork_first() {
         assert_eq!(source(&repo, &[url]).await, pull_request(9), "{url}");
     }
     // A path after the pull request names the repository.
-    assert_eq!(parse(&repo, &["#3", "."]).await.unwrap().source, pull_request(3));
+    assert_eq!(parse(&repo, &["#3", "."]).await.unwrap().source, fork(3));
 
     for (args, error) in [
         (&["mr", "3"][..], "GitLab merge requests are not supported"),
@@ -113,8 +129,11 @@ async fn reads_pull_requests_from_the_upstream_of_a_fork_first() {
     ] {
         clone.git(&["remote", "add", name, url]);
     }
-    assert_eq!(source(&clone, &["#75"]).await, pull_request(75), "github before origin");
-    clone.git(&["remote", "remove", "github"]);
+    assert_eq!(
+        codiff_core::source::default_github_repository(clone.path()).await.unwrap(),
+        Some(("Owner".into(), "Repo".into())),
+        "the PR browser keeps its existing default"
+    );
     assert_eq!(
         source(&clone, &["#75"]).await,
         Some(Source::PullRequest(PullRequestRef {

@@ -48,7 +48,13 @@ Project checkSummary for compact CI counts and updatedAtIso or createdAtIso for 
 Local: list, status, show, subscribe, unsubscribe, snooze, remove, restore, settings
 Live reads: checks (current PR and CI), context, threads, issue, runs, run, failures
 Background: start, stop, daemon, connect, disconnect, sync, repositories
-PR actions: open, checks, discuss, triage, queue-reviews, drain-reviews, review, merge
+In-chat reviews (local only, no agent launch):
+  codiff inbox verify 'owner/repo#42' --head-sha SHA --json -- pnpm test
+  codiff inbox record-review 'owner/repo#42' --head-sha SHA --input - --json
+  codiff inbox begin-review 'owner/repo#42' --head-sha SHA --json  (claim queued work in this chat)
+Background reviews: triage, queue-reviews, drain-reviews
+  codiff inbox review-in-thread owner/repo --thread-id UUID  (send blocked reviews to the connected Codex chat)
+PR actions: open, checks, discuss, review (publishes to GitHub), merge
   codiff inbox retry-failed 'owner/repo#42' --head-sha SHA  (failed GitHub Actions jobs and dependents)"
 )]
 struct Args {
@@ -124,11 +130,16 @@ struct Args {
     #[arg(long)]
     thread_id: Option<String>,
     #[arg(long)]
+    batch: Option<String>,
+    #[arg(long)]
     body: Option<String>,
     #[arg(long)]
     method: Option<String>,
     #[arg(long)]
     clone: bool,
+    /// Explicit local test command and arguments for verify, after --.
+    #[arg(last = true)]
+    test_command: Vec<String>,
 }
 
 impl Args {
@@ -143,10 +154,10 @@ impl Args {
         if let Some(target) = &self.target {
             let key = match self.command.as_str() {
                 "subscribe" | "unsubscribe" | "review-threads" | "set-review-thread" | "runs"
-                | "run" | "failures" => "repo",
+                | "run" | "failures" | "review-in-thread" => "repo",
                 "context" | "threads" | "issue" | "show" | "snooze" | "remove" | "restore"
                 | "open" | "checks" | "retry-failed" | "discuss" | "triage" | "review"
-                | "merge" => "id",
+                | "merge" | "verify" | "record-review" | "begin-review" => "id",
                 _ => anyhow::bail!("Unexpected argument {target}"),
             };
             data[key] = json!(target);
@@ -170,6 +181,7 @@ impl Args {
             ("nextComment", &self.next_comment),
             ("headSha", &self.head_sha),
             ("threadId", &self.thread_id),
+            ("batch", &self.batch),
             ("body", &self.body),
             ("method", &self.method),
         ] {
@@ -244,6 +256,14 @@ fn add_projection_fields(item: &mut Value, keys: &[&str]) {
 
 pub fn command(args: impl Iterator<Item = OsString>) -> Result<()> {
     let args = Args::parse_from(args);
+    ensure!(
+        args.command == "verify" || args.test_command.is_empty(),
+        "Only verify takes a test command"
+    );
+    ensure!(
+        args.command != "verify" || args.input.is_none(),
+        "Pass the test command after --, never through JSON"
+    );
     let input = args.payload()?;
     ensure!(
         args.command == "runs" || (input.get("branch").is_none() && input.get("commit").is_none()),
@@ -297,10 +317,14 @@ pub fn command(args: impl Iterator<Item = OsString>) -> Result<()> {
         ensure!(list.split(',').all(|k| !k.trim().is_empty()), "Expected comma-separated fields");
     }
     let db = open()?;
-    let mut output = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(execute(&db, &args.command, input))?;
+    let mut output =
+        tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+            if args.command == "verify" {
+                worker::verify(&db, &input, &args.test_command).await
+            } else {
+                execute(&db, &args.command, input).await
+            }
+        })?;
     if let Some(fields) = &fields {
         let keys: Vec<_> = fields.split(',').map(str::trim).collect();
         let mut found = std::collections::HashSet::new();

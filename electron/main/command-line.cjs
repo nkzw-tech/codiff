@@ -10,7 +10,7 @@ const { parseReviewUrl, resolveReviewUrl } = require('../review-source.cjs');
 /**
  * @typedef {import('../../core/types.ts').CodiffLaunchOptions} CodiffLaunchOptions
  * @typedef {{direction: string; name: string; owner: string; repo: string}} GitHubRemote
- * @typedef {{launchOptions: CodiffLaunchOptions; pullRequestNumber: number | null; repositoryPath: string | null}} ParsedCommandLineArguments
+ * @typedef {{launchOptions: CodiffLaunchOptions; pullRequestNumber: number | null; pullRequestProvider?: 'github' | 'gitlab'; remote?: string; repositoryPath: string | null}} ParsedCommandLineArguments
  */
 
 const commitHashPattern = /^[0-9a-f]{4,64}$/i;
@@ -99,10 +99,6 @@ const getReviewProviderMarker = (arg) =>
  * @param {string} arg */
 const parsePullRequestUrlArgument = (arg) => parseReviewUrl(arg)?.url ?? null;
 
-/** @param {string} repositoryPath @param {number} number */
-const resolvePullRequestUrl = (repositoryPath, number, provider) =>
-  resolveReviewUrl(repositoryPath, number, provider);
-
 /** @param {ReadonlyArray<string>} [commandLine] @returns {ParsedCommandLineArguments} */
 const parseCommandLineArguments = (commandLine = process.argv) => {
   const args = commandLine.slice(process.defaultApp ? 2 : 1);
@@ -146,6 +142,7 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
       'opencode-session': {
         type: 'string',
       },
+      remote: { type: 'string' },
       'pi-session': {
         type: 'string',
       },
@@ -331,6 +328,7 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
   return {
     launchOptions: {
       ...(values.inbox ? { inbox: true } : {}),
+      ...(sourcePullRequestNumber && values.remote === undefined ? { reviewByNumber: true } : {}),
       ...(values['apply-update'] === true ? { applyUpdate: true } : {}),
       ...(agentBackend ? { agentBackend } : {}),
       ...(agyExecutablePath ? { agyExecutablePath: resolve(agyExecutablePath) } : {}),
@@ -377,6 +375,7 @@ const parseCommandLineArguments = (commandLine = process.argv) => {
         : {}),
     },
     pullRequestNumber: sourcePullRequestNumber,
+    ...(typeof values.remote === 'string' ? { remote: values.remote } : {}),
     ...(sourceReviewProvider ? { pullRequestProvider: sourceReviewProvider } : {}),
     repositoryPath,
   };
@@ -388,8 +387,11 @@ const getCommandLineRepositoryPath = (commandLine = process.argv) =>
 
 /** @param {ReadonlyArray<string>} [commandLine] @param {string} [fallbackPath] @returns {CodiffLaunchOptions} */
 const getCommandLineLaunchOptions = (commandLine = process.argv, fallbackPath = process.cwd()) => {
-  const { launchOptions, pullRequestNumber, pullRequestProvider, repositoryPath } =
+  const { launchOptions, pullRequestNumber, pullRequestProvider, remote, repositoryPath } =
     parseCommandLineArguments(commandLine);
+  if (remote !== undefined && (!remote || pullRequestNumber == null || launchOptions.source)) {
+    throw new Error('Use --remote <name> with a numbered pull or merge request.');
+  }
   if (pullRequestNumber == null || launchOptions.source) {
     return launchOptions;
   }
@@ -398,7 +400,7 @@ const getCommandLineLaunchOptions = (commandLine = process.argv, fallbackPath = 
     ...launchOptions,
     source: {
       type: 'pull-request',
-      url: resolvePullRequestUrl(
+      url: resolveReviewUrl(
         resolve(
           (commandLine === process.argv ? process.env.CODIFF_REPOSITORY_PATH : '') ||
             repositoryPath ||
@@ -406,6 +408,7 @@ const getCommandLineLaunchOptions = (commandLine = process.argv, fallbackPath = 
         ),
         pullRequestNumber,
         pullRequestProvider ?? undefined,
+        remote,
       ),
       ...(pullRequestProvider ? { provider: pullRequestProvider } : {}),
     },

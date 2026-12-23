@@ -41,7 +41,7 @@ const RowView = view<PR>()({ ...rowFields, tracked: true });
 const DraftView = view<Draft>()({ body: true, persisted: true });
 const ItemsView = view<Inbox>()({ items: rowFields });
 const SummaryView = view<Inbox>()({
-  items: { removed: true, revision: { status: true }, snoozedUntil: true },
+  items: { id: true, removed: true, revision: { status: true }, snoozedUntil: true },
   jobs: { id: true, status: true },
   settings: true,
 });
@@ -50,6 +50,7 @@ const JobsView = view<Inbox>()({
     error: true,
     headSha: true,
     id: true,
+    inThread: true,
     itemId: true,
     label: true,
     status: true,
@@ -80,11 +81,15 @@ export function useInboxSummary() {
     SummaryView,
     client.ref<Inbox>('Inbox', 'main', SummaryView),
   );
+  const reviewing = new Set(
+    jobs.filter(isActiveReview).map((job) => prKey(job.id.slice('review:'.length))),
+  );
   const count = items.filter(
     (i) =>
       !i.removed &&
       !i.snoozedUntil &&
-      ['ready', 'decision', 'feedback'].includes(i.revision.status),
+      (['ready', 'decision', 'feedback'].includes(i.revision.status) ||
+        (i.revision.status === 'waiting' && reviewing.has(i.id))),
   ).length;
   return {
     count,
@@ -114,12 +119,15 @@ export function useInboxJobs(): InboxSnapshot['jobs'] {
   const client = useCodiffClient();
   return useView(JobsView, client.ref<Inbox>('Inbox', 'main', JobsView)).jobs;
 }
+function isActiveReview(job: Pick<InboxSnapshot['jobs'][number], 'id' | 'status'>) {
+  return job.id.startsWith('review:') && (job.status === 'queued' || job.status === 'running');
+}
 export function useActiveReviews() {
   const jobs = useInboxJobs();
   return useMemo(() => {
     const reviews = new Map<string, InboxSnapshot['jobs'][number]>();
     for (const job of jobs) {
-      if (job.id.startsWith('review:') && (job.status === 'queued' || job.status === 'running')) {
+      if (isActiveReview(job)) {
         reviews.set(prKey(job.id.slice('review:'.length)), job);
       }
     }

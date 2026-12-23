@@ -140,22 +140,13 @@ const readReviewRemotes = (repositoryPath) =>
     execFileSync('git', ['-C', repositoryPath, 'remote', '-v'], { encoding: 'utf8' }),
   );
 
-/** @param {{direction: string; name: string}} remote */
-const remotePriority = (remote) =>
-  remote.name === 'origin'
-    ? remote.direction === 'fetch'
-      ? 0
-      : 1
-    : remote.direction === 'fetch'
-      ? 2
-      : 3;
-
 /**
  * @param {string} repositoryPath
  * @param {number} number
  * @param {ReviewProvider | undefined} provider
+ * @param {string} [name]
  */
-const resolveReviewUrl = (repositoryPath, number, provider) => {
+const resolveReviewUrl = (repositoryPath, number, provider, name) => {
   let remotes;
   try {
     remotes = readReviewRemotes(repositoryPath);
@@ -165,9 +156,20 @@ const resolveReviewUrl = (repositoryPath, number, provider) => {
     );
   }
 
-  const remote = remotes
-    .filter((candidate) => !provider || candidate.provider === provider)
-    .sort((left, right) => remotePriority(left) - remotePriority(right))[0];
+  // A push URL may name a different fork. Reviews read from the fetch target.
+  const candidates = remotes.filter(
+    (candidate) =>
+      candidate.direction === 'fetch' && (!provider || candidate.provider === provider),
+  );
+  const remote =
+    name !== undefined
+      ? candidates.find((candidate) => candidate.name === name)
+      : (candidates.find((candidate) => candidate.name === 'origin') ?? candidates[0]);
+  if (!remote && name !== undefined) {
+    throw new Error(
+      `Cannot resolve review #${number} on remote "${name}". Check the remote name and provider.`,
+    );
+  }
   if (!remote) {
     throw new Error(
       `Could not resolve ${provider === 'gitlab' ? 'MR' : provider === 'github' ? 'PR' : 'review'} #${number} from this repository's remotes.`,

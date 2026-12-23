@@ -222,7 +222,7 @@ async fn lookup(id: &str) -> Result<Value> {
     Ok(t.clone())
 }
 
-fn repo_lock(repo: &str) -> Result<File> {
+pub(super) fn repo_lock(repo: &str) -> Result<File> {
     lock(&format!("review-thread:{}", repo.to_ascii_lowercase()))
 }
 
@@ -240,7 +240,7 @@ pub(super) async fn acquire(db: &Connection, repo: &str) -> Result<Option<File>>
         Err(e) => return Err(e),
     };
     if let Some(id) = triage::bound_thread(db, repo)?
-        && !idle(&id).await?
+        && idle_thread(&id).await?.is_none()
     {
         return Ok(None);
     }
@@ -267,15 +267,15 @@ fn has_writer(id: &str) -> Result<bool> {
     }
 }
 
-pub(super) async fn idle(id: &str) -> Result<bool> {
+pub(super) async fn idle_thread(id: &str) -> Result<Option<Value>> {
     #[cfg(unix)]
     if has_writer(id)? {
-        return Ok(false);
+        return Ok(None);
     }
     let t = lookup(id).await?;
-    match t["status"]["type"].as_str() {
-        Some("active") => Ok(false),
-        Some("idle") => Ok(true),
+    let idle = match t["status"]["type"].as_str() {
+        Some("active") => false,
+        Some("idle") => true,
         Some("notLoaded") => {
             // A different desktop process can own the live turn. Its incomplete
             // on-disk turn can appear interrupted until it writes a completion.
@@ -284,18 +284,21 @@ pub(super) async fn idle(id: &str) -> Result<bool> {
                 rpc("thread/turns/list", json!({"threadId":id,"limit":1,"itemsView":"notLoaded"}))
                     .await?;
             let turns = page["data"].as_array().context("Missing Codex turn status")?;
-            let Some(last) = turns.first() else { return Ok(true) };
+            let Some(last) = turns.first() else { return Ok(Some(t)) };
             match last["status"].as_str() {
-                Some("inProgress") => Ok(false),
-                Some("completed" | "failed") => Ok(true),
+                Some("inProgress") => false,
+                Some("completed" | "failed") => true,
                 // Allow abandoned sessions to recover after a quiet period.
-                Some("interrupted") => Ok(last["completedAt"].is_number()
-                    || t["updatedAt"].as_i64().is_some_and(|updated| updated < now() - 1200)),
+                Some("interrupted") => {
+                    last["completedAt"].is_number()
+                        || t["updatedAt"].as_i64().is_some_and(|updated| updated < now() - 1200)
+                }
                 _ => bail!("Codex could not confirm that the review thread is idle"),
             }
         }
         _ => bail!("Codex could not confirm that the review thread is idle"),
-    }
+    };
+    Ok(idle.then_some(t))
 }
 
 pub(super) async fn connect(db: &Connection, input: &Value, create: bool) -> Result<()> {

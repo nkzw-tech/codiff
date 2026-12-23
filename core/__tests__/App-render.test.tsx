@@ -172,6 +172,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
     identifier: request.identifier,
     status: 'ready' as const,
   })),
+  findPullRequestAlternatives: vi.fn(async () => []),
   getAgentSkillStatus: vi.fn(async () => ({
     installed: true,
     path: '/Users/reviewer/.codex/skills/codiff',
@@ -628,6 +629,39 @@ test('stale persisted collapsed sidebar state does not hide the sidebar on launc
   expect(
     app.container.querySelector('.sidebar [aria-label="Tree"]')?.getAttribute('aria-selected'),
   ).toBe('true');
+});
+
+test('a missing PR offers a confirmed remote and opens its diff only on click', async () => {
+  const url = 'https://github.com/react/react/pull/38904';
+  const getRepositoryState = vi.fn(async (source?: ReviewSource) => {
+    if (source?.type === 'pull-request' && source.url === url) {
+      return { ...repositoryState, source };
+    }
+    throw new Error(
+      "Error invoking remote method 'codiff:getRepositoryState': Error: PR #38904 not found on cpojer/react",
+    );
+  });
+  const findPullRequestAlternatives = vi.fn(async () => [{ repo: 'react/react', url }]);
+  window.codiff = createCodiffMock({ findPullRequestAlternatives, getRepositoryState });
+  await using app = await renderReact(<App />);
+  const button = () =>
+    [...app.container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Open #38904 on react/react',
+    );
+  await waitFor(() => expect(button()).toBeTruthy());
+  expect(app.container.textContent).toContain('PR #38904 not found on cpojer/react');
+  expect(findPullRequestAlternatives).toHaveBeenCalledWith(
+    'https://github.com/cpojer/react/pull/38904',
+  );
+  expect(getRepositoryState).toHaveBeenCalledTimes(1);
+  await act(async () => button()!.click());
+  await waitFor(() => expect(button()).toBeUndefined());
+  expect(getRepositoryState).toHaveBeenLastCalledWith({
+    provider: 'github',
+    type: 'pull-request',
+    url,
+  });
+  expect(app.container.querySelector('.empty-panel')).toBeNull();
 });
 
 test('keeps source-loading errors in the open-source dialog', async () => {
@@ -4404,7 +4438,12 @@ test('Inbox keeps the selected PR across updates and reveals notifications outsi
 });
 
 test('Needs review matches the batch and separates queued and running PRs', async () => {
-  const items = [1, 2, 3, 4].map(decision);
+  const items = [
+    decision(1),
+    decision(2),
+    { ...decision(3), status: 'waiting' as const },
+    { ...decision(4), reviewedAt: 123, verdict: 'decision' },
+  ];
   const inbox = vi.fn(async () => ({
     ...inboxSnapshot,
     items,
@@ -5103,6 +5142,16 @@ test('Activity reports queued revisions and Discuss queues a PR-specific message
   expect(query('.ib-side').textContent).toContain('Waiting for Codex to release the thread');
   expect(query('.ib-side').textContent).not.toMatch(/Subscriptions|Automation/);
   expect(query('.ib-side .ib-activity-job').textContent).toContain(inboxPR.headSha);
+  const handoff = [...app.container.querySelectorAll<HTMLButtonElement>('.ib-side button')].find(
+    (b) => b.textContent === 'Review in thread',
+  )!;
+  await act(async () => handoff.click());
+  expect(inbox).toHaveBeenCalledWith({
+    items: [{ headSha: inboxPR.headSha, id: inboxPR.id }],
+    repo: inboxPR.repo,
+    threadId: reviewThread.id,
+    verb: 'review-in-thread',
+  });
   await click('.ib-side [aria-label="Close"]');
   await clickDetailAction(app.container, 'Discuss');
   await waitFor(() => expect(inboxEditor(app.container, 'Ask agent')).toBeTruthy());

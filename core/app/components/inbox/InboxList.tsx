@@ -227,7 +227,9 @@ function InboxRow({
                   ? 'Reviewing…'
                   : reviewJob.waitingForThread
                     ? 'Waiting for thread'
-                    : 'Queued'}
+                    : reviewJob.inThread
+                      ? 'Queued in thread'
+                      : 'Queued'}
               </StatusLabel>
             </span>
           )}

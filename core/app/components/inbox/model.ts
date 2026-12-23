@@ -217,8 +217,11 @@ export function reviewSummary(item: InboxItem) {
     .join(' · ');
 }
 export function sectionFor(item: ListItem) {
+  if (item.reviewJob && item.status !== 'merged' && !item.closed && !item.draft && !item.queued) {
+    return 'reviewing';
+  }
   if (item.status === 'decision' && needsAgentReview(item) && item.summary !== 'Review failed') {
-    return item.reviewJob ? 'reviewing' : 'unreviewed';
+    return 'unreviewed';
   }
   return item.status;
 }
@@ -238,7 +241,7 @@ export function inFolder(item: ListItem, folder: Folder, now = 0) {
   return folder === 'inbox'
     ? current !== 'removed' &&
         current !== 'snoozed' &&
-        ['ready', 'feedback', 'decision'].includes(item.status)
+        (current === 'reviewing' || ['ready', 'feedback', 'decision'].includes(item.status))
     : current === folder;
 }
 export function matchesFilter(item: ListItem, author: string, repo: string, term: string) {

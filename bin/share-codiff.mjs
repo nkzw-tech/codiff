@@ -70,6 +70,7 @@ if (!pullRequestUrl && (parsed.pullRequestBranch || parsed.pullRequestNumber != 
       branch: parsed.pullRequestBranch,
       number: parsed.pullRequestNumber,
       provider: parsed.pullRequestProvider,
+      remote: parsed.remote,
       repositoryPath: parsed.requestedPath,
       url: pullRequestUrl,
     });

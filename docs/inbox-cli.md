@@ -31,7 +31,7 @@ codiff inbox set-review-thread owner/project --thread-id new
 
 Use `--thread-id <id>` with `subscribe` to connect a thread when adding a repository. A thread can belong to only one subscription. Choosing **New thread** leaves the old conversation in Codex. Switching threads preserves the review history for each PR. It does not import verdicts from earlier chat messages.
 
-Reviews and Discuss share the repository conversation. Codiff queues work while the thread is busy, including when the desktop app still holds the writer lock after a turn finishes. The previous review stays visible. If the wait persists, close that conversation in the other app so Codex can release the writer. Codiff retries automatically. It checks the latest turn header when the local Codex server has no live status. A recently interrupted turn without an end time can delay work for up to 20 minutes after the last update. Automatic reviews follow the latest eligible revision. Manual reviews and queued questions stay tied to the requested revision. A question is canceled if its thread changes before delivery.
+Reviews and Discuss share the repository conversation. Codiff queues work while the thread is busy, including when the desktop app still holds the writer lock after a turn finishes. Queued and running reviews appear under **In review**. The previous assessment stays in the PR details. Codiff retries automatically when the writer is released. It checks the latest turn header when the local Codex server has no live status. A recently interrupted turn without an end time can delay work for up to 20 minutes after the last update. Automatic reviews follow the latest eligible revision. Manual reviews and queued questions stay tied to the requested revision. A question is canceled if its thread changes before delivery.
 
 ## Background updates
 
@@ -76,11 +76,54 @@ The daemon polls subscribed repositories and can use GitHub webhook notification
 
 The daemon reviews one PR at a time. The first sync follows **Initial reviews**. Later pushes and conversation updates can trigger another review. A CI refresh alone rechecks readiness without starting an agent. The Inbox batch button includes unreviewed PRs from the initial import that match the active filters. It shows how many waiting PRs it includes. Use `triage` to review one PR on demand.
 
+### Send waiting reviews to an open Codex chat
+
+Choose **Activity → Review in thread** to send the repository’s blocked reviews as one message to its connected conversation. From outside the conversation you can also run `codiff inbox review-in-thread owner/project --thread-id <id>`. This uses the conversation’s current permissions and model. Background retries never send this message automatically.
+
+**Queued in thread** means Codex accepted the message. The job changes to **Running** when the conversation claims that revision with `codiff inbox begin-review 'owner/project#42' --head-sha SHA --batch BATCH --json`. A claim expires after 30 minutes without progress. Codiff then resumes normal retries. Superseded requests are skipped. Private discussion messages remain separate.
+
+### Review in the current conversation
+
+Ask your agent to “Re-review changed PRs here and update Codiff Inbox.” The Codiff skill keeps the review in that chat. It uses `verify` and `record-review` to save local findings without launching an agent or submitting a GitHub review. A connected Codex thread cannot use `triage` to review itself.
+
+Read the latest PR with `codiff inbox checks 'owner/project#42' --json`. Review the code, conversation and previous findings. In a clean worktree at the reviewed head with the target commit available, run a focused test. The command runs directly in your current environment with your permissions. Inspect it first and keep sensitive data out of arguments, which appear in review history.
+
+```sh
+codiff inbox verify 'owner/project#42' --head-sha "$head" --json -- pnpm test
+```
+
+Test output goes to stderr. On success, use the returned `verificationId` in the local assessment. The ID expires after 24 hours and is scoped to the PR, revision, prior review and originating Codex thread when available.
+
+```sh
+codiff inbox record-review 'owner/project#42' --head-sha "$head" --input - --json <<'JSON'
+{
+  "verificationId": "replace-with-the-returned-id",
+  "verdict": "feedback",
+  "complete": true,
+  "summary": "Canceling a retry still submits the same order twice.",
+  "explanation": "The retry handler keeps its timer when the dialog closes. Cancel it during cleanup.",
+  "verification": "A regression test reproduced two submissions after cancellation on the PR head.",
+  "findings": [
+    {
+      "title": "Cancel the pending retry",
+      "body": "Closing the dialog before the timeout leaves the callback active. Clear the timer on close to avoid a second submission.",
+      "path": "src/order.ts",
+      "line": 42
+    }
+  ]
+}
+JSON
+```
+
+Use `ready` for a complete review with no findings and `decision` for an open question. Both take an empty findings array. If verification was blocked, omit `verificationId`, include the reviewed `baseSha` and `activity`, and use `decision` with `complete: false`. Describe the blocker in the explanation.
+
+Codiff rechecks GitHub before saving. A successful write updates the card, review history and matching queued job together. A new revision requires a fresh review. The returned `status` reflects live CI and merge requirements independently of the agent's `verdict`.
+
 ### Repository reviews with Codex
 
 Codiff fetches the exact base and head commits into temporary Git worktrees. It uses the matching linked checkout as a source when possible. The reviewer can inspect the full diff, read related code, build, run focused tests and ask a subagent to challenge high-risk changes. Codiff includes a local `<repository-name>-pr-reviews/SKILL.md` from the Codex or user agent skills directory when present. A missing skill leaves the general review instructions in place.
 
-Codiff uses the configured Codex model and provider. Review commands run under a restricted Codex permissions profile with a scratch home and access to installed toolchains. On macOS the managed network proxy allows loopback for integration tests. The allowlist includes localhost, 127.0.0.1 and ::1. Localhost access can also reach other services on this Mac. Use monitor mode for repositories whose code you would not run with that access. Other platforms and offline dependency installs keep networking disabled. On macOS, Codiff attempts a frozen pnpm install for each revision using the local offline cache with install scripts disabled. A linked checkout can also supply read-only access to its root `node_modules` directory. Codiff removes the scratch trees after each review. An unavailable dependency or a test that requires a live service can leave the review incomplete. The worker allows 20 minutes per Codex review. Switch to `monitor` to disable automatic agent calls.
+New threads use Codiff’s configured model and reasoning effort. When resuming a thread for a review or discussion, Codiff uses the current model and effort reported by Codex. If Codex omits either setting, Codiff leaves it to Codex. Review commands run under a restricted Codex permissions profile with a scratch home and access to installed toolchains. On macOS the managed network proxy allows loopback for integration tests. The allowlist includes localhost, 127.0.0.1 and ::1. Localhost access can also reach other services on this Mac. Use monitor mode for repositories whose code you would not run with that access. Other platforms and offline dependency installs keep networking disabled. On macOS, Codiff attempts a frozen pnpm install for each revision using the local offline cache with install scripts disabled. A linked checkout can also supply read-only access to its root `node_modules` directory. Codiff removes the scratch trees after each review. An unavailable dependency or a test that requires a live service can leave the review incomplete. The worker allows 20 minutes per Codex review. Switch to `monitor` to disable automatic agent calls.
 
 **Ready to merge** requires a complete review, a recorded successful verification command, supporting evidence, a green check rollup and a successful applicable Actions workflow for the head SHA. A missing workflow or an inaccessible Actions API leaves CI unverified. A workflow awaiting approval shows **CI approval required**. An outstanding human review can still appear under **Ready to merge**. The merge panel shows the approval requirement and asks for separate confirmation before an override.
 

@@ -245,6 +245,8 @@ const codiff = {
   openReleasePage: () => ipcRenderer.invoke('codiff:openReleasePage'),
   openFile: (path, lineNumber) => ipcRenderer.invoke('codiff:openFile', path, lineNumber),
   openRepositoryFolder: () => ipcRenderer.invoke('codiff:openRepositoryFolder'),
+  findPullRequestAlternatives: (url) =>
+    ipcRenderer.invoke('codiff:findPullRequestAlternatives', url),
   resolvePullRequestUrl: (value) => ipcRenderer.invoke('codiff:resolvePullRequestUrl', value),
   setDiffStyle: (value) => ipcRenderer.invoke('codiff:setDiffStyle', value),
   setShowOutdated: (value) => ipcRenderer.invoke('codiff:setShowOutdated', value),

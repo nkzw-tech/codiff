@@ -95,6 +95,17 @@ const getErrorMessage = (error: unknown) =>
 
 export const getRepositoryLoadError = (error: unknown): RepositoryLoadError => {
   const message = getErrorMessage(error);
+  const missing = message.match(
+    /(?:^|Error: )(PR #([1-9]\d*) not found on ([a-z\d-]+\/[\w.-]+))$/i,
+  );
+  if (missing) {
+    return {
+      kind: 'missing-pr',
+      message: missing[1],
+      number: Number(missing[2]),
+      url: `https://github.com/${missing[3]}/pull/${missing[2]}`,
+    };
+  }
   return /not a git repository/i.test(message)
     ? {
         kind: 'not-a-repository',

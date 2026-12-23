@@ -85,6 +85,12 @@ export const flagDefinitions = [
     type: 'string',
   },
   {
+    argument: '<name>',
+    description: 'Use a named Git remote for a numbered pull or merge request.',
+    name: 'remote',
+    type: 'string',
+  },
+  {
     description: 'Share a walkthrough, then print its URL.',
     name: 'share',
     type: 'boolean',
@@ -134,6 +140,7 @@ const usageExamples = [
   { command: 'codiff a1b2c3d', description: 'Review a specific commit.' },
   { command: "codiff '#75'", description: 'Review pull request #75.' },
   { command: 'codiff pr 75', description: 'Review pull request #75 (alternate syntax).' },
+  { command: 'codiff pr 75 --remote upstream', description: 'Review #75 on the upstream remote.' },
   {
     command: 'codiff pr owner:feature',
     description: 'Review the open pull request for a branch.',
@@ -295,10 +302,17 @@ const getReviewProviderMarker = (arg) =>
 // Store the canonical form so pasted review tabs, queries and anchors never reach the Git layer.
 const parsePullRequestUrlArgument = (arg) => parseReviewUrl(arg)?.url ?? null;
 
-export const resolvePullRequestUrl = (repositoryPath, number, provider) =>
-  resolveReviewUrl(repositoryPath, number, provider);
+export const resolvePullRequestUrl = (repositoryPath, number, provider, remote) =>
+  resolveReviewUrl(repositoryPath, number, provider, remote);
 
-export const resolvePullRequestTargetUrl = ({ branch, number, provider, repositoryPath, url }) => {
+export const resolvePullRequestTargetUrl = ({
+  branch,
+  number,
+  provider,
+  remote = undefined,
+  repositoryPath,
+  url,
+}) => {
   if (url) {
     return url;
   }
@@ -333,7 +347,7 @@ export const resolvePullRequestTargetUrl = ({ branch, number, provider, reposito
     }
     throw new Error(notFoundMessage);
   }
-  return number != null ? resolvePullRequestUrl(repositoryPath, number, provider) : null;
+  return number != null ? resolvePullRequestUrl(repositoryPath, number, provider, remote) : null;
 };
 
 export const parseArguments = (args) => {
@@ -463,7 +477,15 @@ export const parseArguments = (args) => {
     }
   }
 
+  if (
+    values.remote !== undefined &&
+    (!values.remote || pullRequestNumber == null || pullRequestUrl)
+  ) {
+    throw new Error('Use --remote <name> with a numbered pull or merge request.');
+  }
+
   return {
+    ...(values.remote ? { remote: values.remote } : {}),
     ...(agentBackend ? { agentBackend } : {}),
     ...(agySessionId ? { agySessionId } : {}),
     ...(claudeSessionId ? { claudeSessionId } : {}),

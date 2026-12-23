@@ -1,8 +1,12 @@
 //! Separate scheduling and discussion from evidence-backed repository reviews.
+pub(super) mod handoff;
+mod inline;
 mod repository;
 use super::*;
 use crate::agent::{self, Agent};
-use crate::inbox::store::REVIEW_TIMEOUT;
+use crate::inbox::store::{REVIEW_TIMEOUT, in_thread};
+pub(super) use inline::record;
+pub(in crate::inbox) use inline::verify;
 use rusqlite::OptionalExtension;
 use std::path::Path;
 
@@ -61,7 +65,7 @@ fn schedule(db: &Connection, item: &Value, automatic: bool) -> Result<()> {
         if current["status"] != "queued" || current["automatic"] != true {
             return Ok(());
         }
-        if automatic && github::same_revision(item, &current) {
+        if (automatic || in_thread(&current, now())) && github::same_revision(item, &current) {
             return Ok(());
         }
         request["updatedAt"] = current["updatedAt"].clone();
@@ -292,9 +296,7 @@ fn successful_probe(event: &Value) -> Option<String> {
     }
     let command = item["command"].as_str()?;
     let captures = MARKER.captures(command)?;
-    const INSPECT: &[&str] =
-        &["cat", "echo", "printf", "true", "grep", "rg", "ls", "pwd", "git", "head", "tail", "sed"];
-    if INSPECT.contains(&captures[1].rsplit('/').next()?) {
+    if inspection_command(&captures[1]) {
         return None;
     }
     // A generated setup script can be much longer than the test it launches.
@@ -305,6 +307,12 @@ fn successful_probe(event: &Value) -> Option<String> {
         command
     };
     Some(recorded.chars().take(1000).collect())
+}
+
+fn inspection_command(program: &str) -> bool {
+    const INSPECT: &[&str] =
+        &["cat", "echo", "printf", "true", "grep", "rg", "ls", "pwd", "git", "head", "tail", "sed"];
+    INSPECT.contains(&program.rsplit('/').next().unwrap_or_default())
 }
 
 fn related(db: &Connection, item: &Value, workspace: &repository::Workspace) -> Result<Vec<Value>> {
@@ -363,7 +371,7 @@ async fn evaluate(
 ) -> Result<bool> {
     let codex = cfg.agent == Agent::Codex;
     let mut data = context(id, item, !codex).await?;
-    let mut history = item["reviewHistory"].as_array().cloned().unwrap_or_default();
+    let history = item["reviewHistory"].as_array().map(Vec::as_slice).unwrap_or_default();
     data["priorReviews"] = json!(&history[history.len().saturating_sub(3)..]);
     let (result, thread, probe, lines) = if codex {
         let mut workspace = repository::Workspace::prepare(db, item).await?;
@@ -395,6 +403,37 @@ async fn evaluate(
         );
         (answer(cfg, &prompt, &schema()).await?, None, None, Default::default())
     };
+    let live = github::current(db, id).await?;
+    let current = settings(db)?;
+    let assessment = Assessment { result, thread, probe, lines };
+    let verdict = save_review(db, item, live, assessment)?;
+    Ok(prefs["automation"] == "automate"
+        && current["agent"] == prefs["agent"]
+        && selected(&current)? == *cfg
+        && current["enabled"] == true
+        && current["automation"] == "automate"
+        && current["paused"] != true
+        && matches!(verdict, "feedback" | "decision"))
+}
+
+struct Assessment {
+    result: Value,
+    thread: Option<String>,
+    probe: Option<String>,
+    lines: std::collections::HashMap<String, u64>,
+}
+
+// Both the background worker and the active chat use identical evidence,
+// revision, classification and history rules.
+fn save_review(
+    db: &Connection,
+    item: &Value,
+    mut live: Value,
+    assessment: Assessment,
+) -> Result<&'static str> {
+    let Assessment { result, thread, probe, lines } = assessment;
+    let id = item["id"].as_str().context("Missing PR")?;
+    let mut history = item["reviewHistory"].as_array().cloned().unwrap_or_default();
     let summary = result["summary"]
         .as_str()
         .map(str::trim)
@@ -435,8 +474,6 @@ async fn evaluate(
     } else {
         "Review incomplete. Verification required."
     };
-    let mut live = github::current(db, id).await?;
-    let current = settings(db)?;
     ensure!(
         github::same_revision(&live, item)
             && live["baseSha"] == item["baseSha"]
@@ -465,6 +502,7 @@ async fn evaluate(
     live["reviewVersion"] = json!(2);
     live["verification"] = json!(if probe.is_some() { verification } else { "" });
     live["agentSummary"] = json!(summary);
+    live["reviewComplete"] = json!(complete);
     github::classify(&mut live);
     let mut patch = json!({
         "verdict":live["verdict"], "summary":live["summary"], "agentSummary":live["agentSummary"],
@@ -478,13 +516,7 @@ async fn evaluate(
         patch["threadAgent"] = json!("codex");
     }
     ensure!(patch_revision(db, item, &patch)?, "PR no longer in Inbox");
-    Ok(prefs["automation"] == "automate"
-        && current["agent"] == prefs["agent"]
-        && selected(&current)? == *cfg
-        && current["enabled"] == true
-        && current["automation"] == "automate"
-        && current["paused"] != true
-        && matches!(live["verdict"].as_str(), Some("feedback" | "decision")))
+    Ok(verdict)
 }
 
 pub(super) fn bound_thread(db: &Connection, repo: &str) -> Result<Option<String>> {
@@ -535,6 +567,14 @@ fn fail_review(db: &Connection, item: &Value, error: &str, manual: bool) -> Resu
 pub(super) async fn review(db: &Connection, id: &str) -> Result<()> {
     let item = show(db, id)?;
     ensure!(reviewable(&item) && item["queued"] != true, "Review requires an active pull request");
+    if let Some(caller) = inline::thread()
+        && bound_thread(db, github::split_id(id)?.0)?.as_ref() == Some(&caller)
+        && selected(&settings(db)?)?.agent == Agent::Codex
+    {
+        bail!(
+            "This is the connected review thread. Review here and use codiff inbox verify and record-review. Triage would wait for this same thread."
+        );
+    }
     let mut req = queued_review(&item);
     req["force"] = json!(true);
     dispatch(db, &req, None, false).await?;
@@ -549,6 +589,7 @@ fn defer(
 ) -> Result<Value> {
     let mut waiting = req.clone();
     waiting["waitingForThread"] = json!(true);
+    handoff::clear(&mut waiting);
     if req["automatic"] == true && !req["body"].is_string() {
         for attr in ["activity", "headSha", "baseRef"] {
             waiting[attr] = item[attr].clone();
@@ -609,6 +650,15 @@ async fn dispatch(
     let initial = settings(db)?;
     let cfg = selected(&initial);
     let discussion = req["body"].as_str();
+    if in_thread(req, now())
+        && cfg.as_ref().is_ok_and(|cfg| cfg.agent == Agent::Codex)
+        && bound_thread(db, repo)?.as_deref() == req["inlineThreadId"].as_str()
+        && let Ok(item) = show(db, id)
+        && github::same_revision(req, &item)
+        && should_review(req, &item, &initial)
+    {
+        return Ok(Value::Null);
+    }
     let guard = match &cfg {
         Ok(cfg) if cfg.agent == Agent::Codex && !known_busy => threads::acquire(db, repo).await,
         _ => Ok(None),
@@ -644,7 +694,8 @@ async fn dispatch(
         && queued.is_none()
         && let Some(active) = active_job(&tx, key)?
         && (active["status"] == "running"
-            || (active["automatic"] != true && github::same_revision(&item, &active)))
+            || ((active["automatic"] != true || in_thread(&active, now()))
+                && github::same_revision(&item, &active)))
     {
         return Ok(json!({"queued":true}));
     }
@@ -801,17 +852,23 @@ async fn codex_thread(
     } else {
         cmd.args(["--sandbox", "read-only"]).args(agent::INBOX_CODEX_ARGS);
     }
-    if let Some(model) = &cfg.model {
+    // Recheck after preparing the worktrees. Codex persists exec overrides on
+    // resume, so use the latest thread preferences even if the CLI defaults differ.
+    let thread = match previous {
+        Some(id) => Some(threads::idle_thread(id).await?.ok_or(threads::Busy)?),
+        None => None,
+    };
+    let (model, effort) = match &thread {
+        Some(t) => (t["model"].as_str(), t["reasoningEffort"].as_str()),
+        None => (cfg.model.as_deref(), cfg.effort.as_deref()),
+    };
+    if let Some(model) = model {
         cmd.arg("-m").arg(model);
     }
-    if let Some(effort) = &cfg.effort {
+    if let Some(effort) = effort {
         cmd.args(["-c", &format!("model_reasoning_effort={effort:?}")]);
     }
     if let Some(id) = previous {
-        // The user may have started a turn while we prepared the worktrees.
-        if !threads::idle(id).await? {
-            return Err(threads::Busy.into());
-        }
         cmd.args(["resume", id]);
     }
     cmd.arg("-");

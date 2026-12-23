@@ -416,6 +416,35 @@ test('resolvePullRequestUrl builds GitHub PR URLs from the origin remote', async
   );
 });
 
+test('numbered requests accept a named remote and never fall back on a typo', async () => {
+  await using logger = await createFakeOpenLogger();
+  const root = join(logger.directory, 'repo');
+  await mkdir(root);
+  await git(root, ['init']);
+  await git(root, ['remote', 'add', 'origin', 'git@github.com:fork/react.git']);
+  await git(root, ['remote', 'add', 'upstream', 'https://github.com/react/react.git']);
+  const args = ['pr', '38904', '--remote', 'upstream', root];
+  expect(parseArguments(args)).toMatchObject({
+    pullRequestNumber: 38_904,
+    remote: 'upstream',
+    requestedPath: root,
+  });
+  expect(resolvePullRequestUrl(root, 38_904, 'github', 'upstream')).toBe(
+    'https://github.com/react/react/pull/38904',
+  );
+  expect(() => resolvePullRequestUrl(root, 38_904, 'github', 'typo')).toThrow('typo');
+  expect(() =>
+    parseArguments(['--remote=origin', 'https://github.com/react/react/pull/38904']),
+  ).toThrow('--remote');
+  await execFileAsync(resolve('bin/codiff-app'), args, { env: logger.env });
+  expect((await logger.readArgs()).slice(3)).toEqual(['--remote=upstream', 'pr', '38904', root]);
+  await expect(
+    execFileAsync(resolve('bin/codiff-app'), ['pr', '38904', '--remote=nope', root], {
+      env: logger.env,
+    }),
+  ).rejects.toThrow('Unknown Git remote');
+});
+
 test('resolvePullRequestUrl builds GitLab MR URLs from an arbitrary GitLab remote', async () => {
   await using directory = await createTemporaryDirectory('codiff-cli-');
   const repositoryPath = directory.path;

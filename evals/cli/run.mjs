@@ -62,7 +62,7 @@ if (
 const guide = opts.skill
   ? (await readFile(join(root, 'codex/skills/codiff/SKILL.md'), 'utf8'))
       .split('## GitHub questions')[1]
-      .split('## Narrative walkthroughs')[0]
+      .split('## Review in this chat')[0]
       .trim()
   : '';
 await mkdir(dir, { recursive: true });

@@ -25,6 +25,10 @@ pub struct Cli {
     #[arg(short='i',long, conflicts_with_all=["target","commit","branch","walkthrough","walkthrough_file"])]
     pub inbox: bool,
 
+    /// Use a named Git remote for a numbered pull request.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["commit", "branch", "inbox"])]
+    pub remote: Option<String>,
+
     /// Open the terminal for this review.
     #[arg(short = 't', long, visible_alias = "terminal")]
     pub tui: bool,
@@ -150,14 +154,14 @@ impl Cli {
         &self,
         cwd: &std::path::Path,
     ) -> anyhow::Result<codiff_core::source::Target> {
-        use codiff_core::source::{Source, Target, parse_target};
+        use codiff_core::source::{Source, Target, parse_target_with_remote};
         let source = self
             .commit
             .as_ref()
             .map(|value| Source::Commit(value.clone()))
             .or_else(|| self.branch.as_ref().map(|value| Source::Branch(value.clone())));
         if source.is_none() {
-            return parse_target(&self.target, cwd).await;
+            return parse_target_with_remote(&self.target, cwd, self.remote.as_deref()).await;
         }
         anyhow::ensure!(self.target.len() <= 1, "a named source accepts one repository path");
         Ok(Target {

@@ -237,6 +237,7 @@ const run = async () => {
         branch: pullRequestBranch,
         number: pullRequestNumber,
         provider: pullRequestProvider ?? undefined,
+        remote: parsedArguments.remote,
         repositoryPath: requestedPath,
         url: pullRequestUrl,
       });
@@ -330,6 +331,8 @@ const run = async () => {
     CODIFF_CODEX_SESSION_ID: codexSessionId ?? '',
     CODIFF_OPENCODE_SESSION_ID: opencodeSessionId ?? '',
     CODIFF_PI_SESSION_ID: piSessionId ?? '',
+    CODIFF_PULL_REQUEST_NUMBER:
+      pullRequestNumber && !parsedArguments.remote ? String(pullRequestNumber) : '',
     CODIFF_PULL_REQUEST_URL: pullRequestUrl ?? '',
     CODIFF_REVIEW_PROVIDER: pullRequestProvider ?? '',
     CODIFF_RANGE: range ? `${range.base}${range.symmetric ? '...' : '..'}${range.head}` : '',

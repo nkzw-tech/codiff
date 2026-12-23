@@ -127,8 +127,16 @@ case "$*" in
               status=idle
               if [ -f "$HOME/thread-busy" ]; then status=active; fi
               if [ -f "$HOME/other-process" ]; then status=notLoaded; fi
-              printf '{"id":2,"result":{"data":[{"id":"%s","source":"vscode","name":"PR Review","cwd":"project","status":{"type":"%s"}}]}}\n' "$THREAD" "$status" ;;
+              preferences=""
+              if [ -f "$HOME/thread-preferences" ]; then preferences=$(/bin/cat "$HOME/thread-preferences"); fi
+              printf '{"id":2,"result":{"data":[{"id":"%s","source":"vscode","name":"PR Review","cwd":"project","status":{"type":"%s"}%s}]}}\n' "$THREAD" "$status" "$preferences" ;;
         esac
+        exit 0 ;;
+    'queue --thread '*)
+        if [ -f "$HOME/fail-queue" ]; then echo 'Could not queue' >&2; exit 1; fi
+        [ "$3" = "$THREAD" ] && [ "$4" = --message ] && [ "$6" = --resume ] || exit 2
+        printf '%s\n' "$5" >> "$HOME/queued-messages"
+        echo 'Warning: thread already has an active writer' >&2
         exit 0 ;;
     *'mcp list --json'*) echo '[{"name":"sample","enabled":true}]'; exit 0 ;;
 esac
@@ -232,8 +240,8 @@ fi
             .env("TEST_PATH", std::env::var_os("PATH").unwrap())
             .env("THREAD", THREAD)
             .arg("inbox")
-            .args(args)
-            .arg("--json");
+            .arg("--json")
+            .args(args);
         command
     }
 
@@ -512,6 +520,283 @@ fn connecting_is_explicit_and_unique_and_reset_does_not_resume_a_prs_old_thread(
 }
 
 #[test]
+fn reviews_and_discussions_follow_the_connected_threads_current_model_and_effort() {
+    let f = Fixture::new();
+    f.put(
+        "codiff.jsonc",
+        json!({"settings":{"openAIModel":"codiff-model","openAIReasoningEffort":"low"}}),
+    );
+    f.run(&["set-review-thread", "org/project", "--thread-id", THREAD]);
+
+    let preferences = f.home.path().join("thread-preferences");
+    fs::write(&preferences, r#","model":"review-model","reasoningEffort":"high""#).unwrap();
+    f.run(&["triage", ID]);
+    fs::write(&preferences, r#","model":"changed-model","reasoningEffort":"medium""#).unwrap();
+    f.run(&["discuss", ID, "--body", "Why?"]);
+    fs::remove_file(preferences).unwrap();
+    f.run(&["discuss", ID, "--body", "Older Codex?"]);
+    f.run(&["set-review-thread", "org/project", "--thread-id", "new"]);
+    f.run(&["discuss", ID, "--body", "Fresh thread"]);
+
+    let log = f.read("codex-log");
+    let calls: Vec<_> = log.lines().collect();
+    assert_eq!(calls.len(), 4);
+    for call in &calls[..3] {
+        assert!(call.contains(&format!("resume {THREAD}")));
+        assert!(!call.contains("codiff-model"));
+        assert!(!call.contains(r#"model_reasoning_effort="low""#));
+    }
+    assert!(calls[0].contains(r#"-m review-model -c model_reasoning_effort="high""#));
+    assert!(calls[1].contains(r#"-m changed-model -c model_reasoning_effort="medium""#));
+    assert!(!calls[2].contains(" -m "));
+    assert!(!calls[2].contains("model_reasoning_effort"));
+    assert!(calls[3].contains(r#"-m codiff-model -c model_reasoning_effort="low""#));
+    assert!(!calls[3].contains("resume"));
+}
+
+impl Fixture {
+    fn probe(&self, program: &str) -> Output {
+        self.command(&["verify", ID, "--head-sha", &self.head, "--", program])
+            .current_dir(self.home.path().join("upstream"))
+            .env("CODEX_THREAD_ID", THREAD)
+            .output()
+            .unwrap()
+    }
+
+    fn verified(&self) -> Value {
+        let root = self.home.path();
+        assert!(
+            Command::new("git")
+                .current_dir(root.join("upstream"))
+                .args(["checkout", "-q", "--detach", &self.head])
+                .status()
+                .unwrap()
+                .success()
+        );
+        executable(
+            root,
+            "probe",
+            r#"[ "$CODIFF_VERIFY" = 1 ] && [ "$(/bin/cat app.rs)" = "head" ] || exit 1
+echo 'verification output'"#,
+        );
+        let out = self.probe("probe");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let proof: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let mut result: Value = serde_json::from_str(&self.read("agent-result")).unwrap();
+        result["verificationId"] = proof["verificationId"].clone();
+        result
+    }
+
+    fn record(&self, data: &Value) -> Output {
+        self.put("review-input", data.clone());
+        self.command(&["record-review", ID, "--head-sha", &self.head, "--input", "-"])
+            .env("CODEX_THREAD_ID", THREAD)
+            .stdin(fs::File::open(self.home.path().join("review-input")).unwrap())
+            .output()
+            .unwrap()
+    }
+}
+
+#[test]
+fn desktop_handoff_queues_once_and_tracks_the_actual_start() {
+    let f = Fixture::new();
+    let db = rusqlite::Connection::open(f.home.path().join("inbox.sqlite3")).unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO preferences(id,document) VALUES (1,?1)",
+        [json!({"enabled":true,"agent":"codex","automation":"automate"}).to_string()],
+    )
+    .unwrap();
+    f.run(&["set-review-thread", "org/project", "--thread-id", THREAD]);
+    f.put("thread-busy", json!(true));
+    f.run(&["triage", ID]);
+    let handoff = ["review-in-thread", "org/project", "--thread-id", THREAD];
+    let status = || {
+        let state = f.run(&["status"]);
+        state["jobs"].as_array().unwrap().iter().find(|j| j["itemId"] == ID).unwrap().clone()
+    };
+    assert!(
+        !f.call(&[
+            "review-in-thread",
+            "org/project",
+            "--thread-id",
+            "22222222-2222-4333-8444-555555555555"
+        ])
+        .status
+        .success()
+    );
+    assert!(!f.command(&handoff).env("CODEX_THREAD_ID", THREAD).output().unwrap().status.success());
+    f.put("fail-queue", json!(true));
+    assert!(!f.call(&handoff).status.success());
+    assert_eq!(status()["waitingForThread"], true);
+    fs::remove_file(f.home.path().join("fail-queue")).unwrap();
+    f.run(&handoff);
+    assert_eq!(status()["status"], "queued");
+    assert_eq!(status()["inThread"], true);
+    assert_eq!(status()["waitingForThread"], false);
+    assert!(!f.call(&handoff).status.success());
+    let prompt = f.read("queued-messages");
+    assert_eq!(prompt.matches("begin-review").count(), 1);
+    assert!(prompt.contains(&format!("{ID} {}", f.head)));
+    let batch = prompt.split("--batch ").nth(1).unwrap().split_whitespace().next().unwrap();
+    let begin = |token: &str| {
+        f.command(&["begin-review", ID, "--head-sha", &f.head, "--batch", token])
+            .env("CODEX_THREAD_ID", THREAD)
+            .output()
+            .unwrap()
+    };
+    assert!(!begin("expired").status.success());
+    // Simulate an accepted message that was never consumed. The next
+    // pass must make it retryable and invalidate the delayed message.
+    db.execute(
+        "UPDATE jobs SET updated_at=1, document=json_set(document,'$.updatedAt',1) WHERE id=?1",
+        [format!("review:{ID}")],
+    )
+    .unwrap();
+    assert!(!begin(batch).status.success());
+    f.run(&["drain-reviews"]);
+    assert_eq!(status()["waitingForThread"], true);
+    f.run(&handoff);
+    assert!(!begin(batch).status.success());
+    let retry = f.read("queued-messages");
+    let batch = retry.rsplit("--batch ").next().unwrap().split_whitespace().next().unwrap();
+    let started = begin(batch);
+    assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
+    assert!(!begin(batch).status.success());
+    assert_eq!(status()["status"], "running");
+    fs::remove_file(f.home.path().join("thread-busy")).unwrap();
+    f.run(&["drain-reviews"]);
+    assert!(!f.home.path().join("codex-log").exists());
+    assert!(f.record(&f.verified()).status.success());
+    assert_eq!(status()["status"], "done");
+    assert!(!begin(batch).status.success());
+}
+
+#[test]
+fn active_chat_saves_feedback_and_replaces_its_waiting_job_without_delegation() {
+    let f = Fixture::new();
+    let db = rusqlite::Connection::open(f.home.path().join("inbox.sqlite3")).unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO preferences(id,document) VALUES (1,?1)",
+        [json!({"enabled":true,"agent":"codex","automation":"automate"}).to_string()],
+    )
+    .unwrap();
+    f.run(&["set-review-thread", "org/project", "--thread-id", THREAD]);
+    f.put("thread-busy", json!(true));
+    let queued = f.run(&["triage", ID]);
+    assert!(queued["jobs"].as_array().unwrap().iter().any(|j| j["waitingForThread"] == true));
+    let wrong = f.command(&["triage", ID]).env("CODEX_THREAD_ID", THREAD).output().unwrap();
+    assert!(!wrong.status.success());
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("record-review"));
+    let result = f.verified();
+    assert!(
+        f.run(&["status"])["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| j["itemId"] == ID && j["inThread"] == true && j["status"] == "running")
+    );
+    let mut invalid = result.clone();
+    invalid["findings"][0]["line"] = json!(2);
+    assert!(!f.record(&invalid).status.success());
+    let saved = f.record(&result);
+    assert!(saved.status.success(), "{}", String::from_utf8_lossy(&saved.stderr));
+    assert!(!f.record(&result).status.success());
+    fs::remove_file(f.home.path().join("thread-busy")).unwrap();
+    f.run(&["drain-reviews"]);
+    f.run(&["sync"]);
+    let item = f.run(&["show", ID]);
+    assert_eq!(item["status"], "feedback");
+    assert_eq!(item["reviewHistory"].as_array().unwrap().len(), 1);
+    assert_eq!(item["reviewHistory"][0]["threadId"], THREAD);
+    assert_eq!(item["reviewHistory"][0]["command"], "probe");
+    assert!(item["feedback"].as_str().unwrap().contains("Exercise the failure"));
+    assert_eq!(item["findings"], result["findings"]);
+    assert!(
+        f.run(&["status"])["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| j["itemId"] == ID && j["status"] == "done")
+    );
+    for name in ["codex-log", "review-body", "merge-args"] {
+        assert!(!f.home.path().join(name).exists());
+    }
+}
+
+#[test]
+fn inline_reviews_require_real_success_on_the_reviewed_revision_and_live_ci() {
+    let f = Fixture::new();
+    executable(f.home.path(), "success", "exit 0");
+    let wrong_head = f.probe("success");
+    assert!(!wrong_head.status.success());
+    assert!(String::from_utf8_lossy(&wrong_head.stderr).contains("reviewed head SHA"));
+    let mut result = f.verified();
+    executable(f.home.path(), "failed-test", "exit 1");
+    assert!(!f.probe("failed-test").status.success());
+    assert!(!f.probe("/bin/true").status.success());
+    fs::write(f.home.path().join("upstream/app.rs"), "dirty").unwrap();
+    assert!(!f.probe("probe").status.success());
+    fs::write(f.home.path().join("upstream/app.rs"), "head").unwrap();
+    result["findings"] = json!([]);
+    result["verdict"] = json!("ready");
+    let mut fake = result.clone();
+    fake["verificationId"] = json!("made-up");
+    fake["command"] = json!("CODIFF_VERIFY=1 probe");
+    assert!(!f.record(&fake).status.success());
+    f.workflow("failure");
+    let out = f.record(&result);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let item = f.run(&["show", ID]);
+    assert_ne!(item["status"], "ready");
+    assert_eq!(item["verdict"], "ready");
+    f.workflow("success");
+    assert_eq!(f.run(&["checks", ID])["status"], "ready");
+    let other = f.verified();
+    f.put("current-json", serde_json::from_str(&f.read("next-json")).unwrap());
+    assert!(!f.record(&other).status.success());
+    let new = f.run(&["show", ID]);
+    assert_eq!(new["headSha"], f.next);
+    assert!(new["verdict"].is_null());
+}
+
+#[test]
+fn verification_cannot_cross_chats_or_overwrite_a_new_review_of_the_same_head() {
+    let f = Fixture::new();
+    let result = f.verified();
+    f.put("review-input", result.clone());
+    let other = f
+        .command(&["record-review", ID, "--head-sha", &f.head, "--input", "-"])
+        .env("CODEX_THREAD_ID", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        .stdin(fs::File::open(f.home.path().join("review-input")).unwrap())
+        .output()
+        .unwrap();
+    assert!(!other.status.success());
+    assert!(String::from_utf8_lossy(&other.stderr).contains("another thread"));
+    let second = f.verified();
+    assert!(f.record(&second).status.success());
+    assert!(!f.record(&result).status.success());
+    assert_eq!(f.run(&["show", ID])["reviewHistory"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn inline_review_can_record_a_blocked_decision_but_never_fake_evidence() {
+    let f = Fixture::new();
+    let pr = f.run(&["show", ID]);
+    let mut result = json!({"baseSha":pr["baseSha"],"activity":pr["activity"],"verdict":"ready","complete":true,
+        "summary":"Run the missing integration test?","explanation":"The service was unavailable.",
+        "findings":[],"verification":"claimed pass","command":"probe"});
+    assert!(!f.record(&result).status.success());
+    result["verdict"] = json!("decision");
+    result["complete"] = json!(false);
+    let out = f.record(&result);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let item = f.run(&["show", ID]);
+    assert_eq!(item["status"], "decision");
+    assert_eq!(item["reviewComplete"], false);
+    assert!(item["reviewHistory"][0]["command"].is_null());
+}
+
+#[test]
 fn another_pr_uses_the_repository_thread_without_inheriting_a_verdict() {
     let f = Fixture::new();
     let mut pages: Value = serde_json::from_str(&f.read("list-json")).unwrap();
@@ -575,6 +860,7 @@ fn an_idle_desktop_writer_and_a_resume_race_both_preserve_the_review() {
     };
     assert!(waiting(&f.run(&["triage", ID])));
     assert_eq!(f.read("codex-log").lines().count(), 1);
+    writer.unlock().unwrap();
     drop(writer);
     f.put("writer-race", json!(true));
     assert!(waiting(&f.run(&["drain-reviews"])));

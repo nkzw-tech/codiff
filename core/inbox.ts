@@ -99,6 +99,7 @@ export type InboxSnapshot = {
     error?: string;
     headSha?: string;
     id: string;
+    inThread?: boolean;
     itemId?: string;
     label: string;
     status: 'queued' | 'running' | 'done' | 'error';
@@ -133,6 +134,12 @@ export type InboxRequest =
   | ({ verb: 'settings' } & Partial<InboxSettings>)
   | { id: string; verb: 'remove' | 'restore' }
   | { id: string; verb: 'triage' }
+  | {
+      items: ReadonlyArray<Pick<InboxItem, 'id' | 'headSha'>>;
+      repo: string;
+      threadId: string;
+      verb: 'review-in-thread';
+    }
   | { items: ReadonlyArray<Pick<InboxItem, 'id' | 'headSha'>>; verb: 'queue-reviews' }
   | { id: string; minutes: number; verb: 'snooze' }
   | { id: string; nextComment: 'author' | 'any'; verb: 'snooze' }

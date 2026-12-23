@@ -459,6 +459,7 @@ export type CodiffLaunchOptions = {
   opencodeSessionId?: string;
   piSessionId?: string;
   repositoryPathProvided: boolean;
+  reviewByNumber?: boolean;
   source?: ReviewSource;
   walkthrough: boolean;
   walkthroughContext?: WalkthroughContext;

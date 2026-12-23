@@ -1929,6 +1929,21 @@ ipcMain.handle('codiff:saveReviewProgress', (event, change) => {
   if (change.root === windowRepositories.get(event.sender.id)) saveReviewProgress(change);
 });
 
+ipcMain.handle('codiff:findPullRequestAlternatives', (event, url) => {
+  const launch = windowLaunchOptions.get(event.sender.id);
+  if (
+    !launch?.reviewByNumber ||
+    launch.source?.type !== 'pull-request' ||
+    launch.source.url !== url
+  )
+    return [];
+  const { findPullRequestAlternatives } = require('./git-state/pull-request.cjs');
+  return findPullRequestAlternatives(
+    windowRepositories.get(event.sender.id) || getLaunchPath(),
+    url,
+  );
+});
+
 ipcMain.handle('codiff:resolvePullRequestUrl', (event, value) => {
   const input = typeof value === 'string' ? value.trim() : '';
   const parsedUrl = parseReviewUrl(input);

@@ -150,6 +150,22 @@ pub struct ReviewComment {
     pub start_line: Option<u32>,
 }
 
+/// Only a 404 on initial PR metadata can trigger a remote suggestion.
+#[derive(Debug)]
+pub struct MissingPullRequest(pub PullRequestRef);
+
+impl std::fmt::Display for MissingPullRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PR #{} not found on {}/{}", self.0.number, self.0.owner, self.0.repo)
+    }
+}
+
+impl std::error::Error for MissingPullRequest {}
+
+pub async fn exists(root: &Path, reference: &PullRequestRef) -> bool {
+    read_metadata(root, reference).await.is_ok_and(|pr| pr["number"] == reference.number)
+}
+
 /// Reads the pull request's files and details. The repository must have a remote for
 /// the pull request's repository, as Codiff requires.
 pub async fn read(
@@ -159,7 +175,12 @@ pub async fn read(
     let base = format!("repos/{}/{}/pulls/{}", reference.owner, reference.repo, reference.number);
     let files_path = format!("{base}/files?per_page=100");
     let files_args = ["--paginate", "--slurp", files_path.as_str()];
-    let mut before = read_metadata(root, reference).await?;
+    let mut before = match read_metadata(root, reference).await {
+        Err(err) if err.to_string().contains("(HTTP 404)") => {
+            return Err(MissingPullRequest(reference.clone()).into());
+        }
+        result => result?,
+    };
     let mut retried = false;
     let (metadata, pages, diff, viewed, comments) = loop {
         let (pages, diff, viewed, comments) = tokio::try_join!(

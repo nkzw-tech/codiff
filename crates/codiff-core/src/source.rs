@@ -59,6 +59,14 @@ static MERGE_REQUEST_PATH: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^/.+?/(?:-/)?merge_requests/[1-9]\d*(?:/.*)?$").unwrap());
 
 pub async fn parse_target(args: &[String], cwd: &Path) -> Result<Target> {
+    parse_target_with_remote(args, cwd, None).await
+}
+
+pub async fn parse_target_with_remote(
+    args: &[String],
+    cwd: &Path,
+    remote: Option<&str>,
+) -> Result<Target> {
     let mut requested_path: Option<&str> = None;
     let mut source_candidate: Option<&str> = None;
     let mut range_candidate: Option<(&str, (String, String, bool))> = None;
@@ -159,6 +167,9 @@ pub async fn parse_target(args: &[String], cwd: &Path) -> Result<Target> {
     };
 
     let repo = repo_for(requested_path);
+    if remote.is_some() && pull_request_number.is_none() {
+        bail!("use --remote <name> with a numbered pull request");
+    }
     if let Some(branch) = pull_request_branch {
         let output = tokio::process::Command::new("gh")
             .args(["pr", "view", "--json", "state,url", "--", branch])
@@ -182,7 +193,7 @@ pub async fn parse_target(args: &[String], cwd: &Path) -> Result<Target> {
     }
     let pull_request = match (pull_request, pull_request_number) {
         (Some(reference), _) => Some(reference),
-        (None, Some(number)) => Some(resolve_pull_request(&repo, number).await?),
+        (None, Some(number)) => Some(resolve_pull_request(&repo, number, remote).await?),
         (None, None) => None,
     };
     let source = match (pull_request, source) {
@@ -243,11 +254,21 @@ pub fn parse_review_url(arg: &str) -> Result<Option<PullRequestRef>> {
     Ok(None)
 }
 
-/// The pull request with `number` in the GitHub repository a remote points at, picked as
-/// the GitHub CLI picks it: upstream, then github, then origin, then any other, so a
-/// fork's clone finds its upstream's pull requests.
-async fn resolve_pull_request(repo: &Path, number: u32) -> Result<PullRequestRef> {
-    let Some((owner, repo)) = default_github_repository(repo).await? else {
+/// Match desktop resolution for numbered PRs. Only fetch URLs can supply a diff.
+async fn resolve_pull_request(
+    root: &Path,
+    number: u32,
+    remote: Option<&str>,
+) -> Result<PullRequestRef> {
+    let selected = github_fetch_remotes(root)
+        .await?
+        .into_iter()
+        .filter(|(name, _, _)| remote.is_none_or(|wanted| name == wanted))
+        .min_by_key(|(name, _, _)| name != "origin");
+    let Some((_, owner, repo)) = selected else {
+        if let Some(name) = remote {
+            bail!("cannot resolve PR #{number} on GitHub remote {name:?}");
+        }
         bail!(
             "could not resolve PR #{number} from this repository's GitHub remotes; pass the pull request's URL"
         );
@@ -255,24 +276,25 @@ async fn resolve_pull_request(repo: &Path, number: u32) -> Result<PullRequestRef
     Ok(PullRequestRef { owner, repo, number })
 }
 
-pub async fn default_github_repository(repo: &Path) -> Result<Option<(String, String)>> {
+pub async fn github_fetch_remotes(repo: &Path) -> Result<Vec<(String, String, String)>> {
     let remotes = crate::git::git(repo, &["remote", "-v"]).await?;
-    let mut candidates: Vec<((u8, bool), String, String)> = Vec::new();
-    for line in remotes.lines() {
-        let mut fields = line.split_whitespace();
-        let (Some(name), Some(url), Some(direction)) =
-            (fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        let Some((owner, name_of_repo)) = github_repository(url) else {
-            continue;
-        };
-        let priority = (remote_rank(name), direction != "(fetch)");
-        candidates.push((priority, owner, name_of_repo));
-    }
-    candidates.sort();
-    Ok(candidates.into_iter().next().map(|(_, owner, repo)| (owner, repo)))
+    Ok(remotes
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let name = fields.next()?;
+            let (owner, repo) = github_repository(fields.next()?)?;
+            (fields.next()? == "(fetch)").then(|| (name.to_owned(), owner, repo))
+        })
+        .collect())
+}
+
+pub async fn default_github_repository(repo: &Path) -> Result<Option<(String, String)>> {
+    let remotes = github_fetch_remotes(repo).await?;
+    Ok(remotes
+        .into_iter()
+        .min_by_key(|(name, _, _)| remote_rank(name))
+        .map(|(_, owner, repo)| (owner, repo)))
 }
 
 /// How early a remote comes when picking one, as the GitHub CLI picks it.

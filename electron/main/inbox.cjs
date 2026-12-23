@@ -32,6 +32,7 @@ const remote = new Set([
   'checks',
   'retry-failed',
   'triage',
+  'review-in-thread',
   'drain-reviews',
   'merge',
   'review',

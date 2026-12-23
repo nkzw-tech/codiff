@@ -168,6 +168,13 @@ pub fn patch_revision(db: &Connection, item: &Value, patch: &Value) -> Result<bo
     Ok(n == 1)
 }
 
+// Keep the underlying job queued so an interrupted chat can be retried.
+pub(super) fn in_thread(job: &Value, clock: i64) -> bool {
+    job["status"] == "queued"
+        && job["inlineThreadId"].is_string()
+        && job["updatedAt"].as_i64().is_some_and(|at| at > clock - REVIEW_TIMEOUT)
+}
+
 pub fn job(db: &Connection, job: &Value) -> Result<()> {
     let id = job["id"].as_str().context("Missing job ID")?;
     let mut doc = job.clone();
@@ -480,9 +487,19 @@ pub(super) fn filtered_snapshot(db: &Connection, filter: &Value) -> Result<Value
         .query_map([], |r| r.get::<_, String>(0))?
         .map(|s| {
             let mut job: Value = serde_json::from_str(&s?)?;
+            if in_thread(&job, clock) {
+                job["inThread"] = json!(true);
+                job["waitingForThread"] = json!(false);
+                if job["inlineStarted"] == true {
+                    job["status"] = json!("running");
+                }
+            }
             // Pending messages belong only to the worker, never the public job list.
             if let Some(fields) = job.as_object_mut() {
                 fields.remove("body");
+                fields.remove("inlineStarted");
+                fields.remove("inlineThreadId");
+                fields.remove("inlineBatch");
             }
             if job["status"] == "running"
                 && job["id"].as_str().is_some_and(|id| id.starts_with("review:"))

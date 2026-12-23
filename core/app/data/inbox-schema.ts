@@ -139,6 +139,7 @@ const job = dataView<Job>('AgentJob')({
   error: true,
   headSha: true,
   id: true,
+  inThread: true,
   itemId: true,
   label: true,
   status: true,
@@ -465,10 +466,11 @@ function stageSnapshot(store: Store, snapshot: InboxSnapshot) {
     error: '',
     items,
     jobs: snapshot.jobs.map(
-      ({ error, headSha, id, itemId, label, status, updatedAt, waitingForThread }) => ({
+      ({ error, headSha, id, inThread, itemId, label, status, updatedAt, waitingForThread }) => ({
         error,
         headSha,
         id,
+        inThread,
         itemId,
         label,
         status,

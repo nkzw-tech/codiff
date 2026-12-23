@@ -74,6 +74,65 @@ fn review_skill(repo: &str) -> String {
     String::new()
 }
 
+async fn changed_lines(root: &Path, merge_base: &str, head: &str) -> Result<HashMap<String, u64>> {
+    // Capture locations before allowing the reviewer to create or modify
+    // scratch files. Never open an agent-supplied path on the host.
+    let mut diff = git(root);
+    diff.args([
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--name-only",
+        "--diff-filter=ACMRT",
+        "-z",
+        merge_base,
+        head,
+    ]);
+    let names = output(diff, 60).await?;
+    let mut lines = HashMap::new();
+    for name in names.split_terminator('\0') {
+        let path = root.join(name);
+        if let Ok(metadata) = path.symlink_metadata()
+            && metadata.is_file()
+            && metadata.len() <= 16 * 1024 * 1024
+            && let Ok(bytes) = fs::read(path)
+        {
+            let count = bytes.iter().filter(|&&c| c == b'\n').count()
+                + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
+            lines.insert(name.to_owned(), count as u64);
+        }
+    }
+    Ok(lines)
+}
+
+pub(super) async fn checkout_root() -> Result<PathBuf> {
+    let mut cmd = git(&std::env::current_dir()?);
+    cmd.args(["rev-parse", "--show-toplevel"]);
+    Ok(PathBuf::from(output(cmd, 10).await?.trim_end()))
+}
+
+pub(super) async fn check_checkout(root: &Path, head: &str) -> Result<()> {
+    let mut rev = git(root);
+    rev.args(["rev-parse", "HEAD"]);
+    ensure!(
+        output(rev, 10).await?.trim() == head,
+        "Run verify in a worktree at the reviewed head SHA"
+    );
+    let mut diff = git(root);
+    diff.args(["diff", "--no-ext-diff", "--no-textconv", "--quiet", "HEAD", "--"]);
+    output(diff, 30).await.context("Verification requires a clean tracked worktree")?;
+    Ok(())
+}
+
+pub(super) async fn checkout_lines(root: &Path, item: &Value) -> Result<HashMap<String, u64>> {
+    let head = oid(item, "headSha")?;
+    let base = oid(item, "baseSha")?;
+    let mut common = git(root);
+    common.args(["merge-base", base, head]);
+    let merge_base = output(common, 30).await.context("Fetch the reviewed base and head first")?;
+    changed_lines(root, merge_base.trim(), head).await
+}
+
 impl Workspace {
     pub fn path(&self) -> &Path {
         self.dir.path()
@@ -126,32 +185,7 @@ impl Workspace {
         }
         fs::create_dir(root.join("home"))?;
         fs::create_dir(root.join("tmp"))?;
-        // Capture locations before allowing the reviewer to create or modify
-        // scratch files. Never open an agent-supplied path on the host.
-        let mut diff = git(root);
-        diff.args([
-            "--git-dir=history.git",
-            "diff",
-            "--name-only",
-            "--diff-filter=ACMRT",
-            "-z",
-            &merge_base,
-            head,
-        ]);
-        let names = output(diff, 60).await?;
-        let mut lines = HashMap::new();
-        for name in names.split_terminator('\0') {
-            let path = root.join("head").join(name);
-            if let Ok(metadata) = path.symlink_metadata()
-                && metadata.is_file()
-                && metadata.len() <= 16 * 1024 * 1024
-                && let Ok(bytes) = fs::read(path)
-            {
-                let count = bytes.iter().filter(|&&c| c == b'\n').count()
-                    + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
-                lines.insert(name.to_owned(), count as u64);
-            }
-        }
+        let lines = changed_lines(&root.join("head"), &merge_base, head).await?;
         Ok(Self { dir, merge_base, dependencies, lines, guidance: review_skill(repo) })
     }
 

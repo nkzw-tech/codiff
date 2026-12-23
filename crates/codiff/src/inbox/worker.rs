@@ -6,6 +6,7 @@ mod service;
 mod threads;
 mod triage;
 pub(super) use github::{classify, read_gh as gh, split_id};
+pub(super) use triage::verify;
 
 use super::{
     job, now, patch_revision, save_settings, settings, show, snapshot, subscribe, upsert,
@@ -217,7 +218,10 @@ pub async fn run(db: &Connection, verb: &str, input: Value) -> Result<Value> {
         "connect" => return relay::connect(db, &input).await,
         "disconnect" => relay::disconnect(db).await?,
         "queue-reviews" => triage::enqueue(db, &input)?,
+        "review-in-thread" => triage::handoff::send(db, &input).await?,
+        "begin-review" => return triage::handoff::begin(db, &input),
         "drain-reviews" => triage::drain(db).await?,
+        "record-review" => return triage::record(db, &input).await,
         "triage" => triage::review(db, id()?).await?,
         "discuss" => {
             return triage::discuss(db, id()?, input["body"].as_str().context("Missing message")?)

@@ -180,6 +180,105 @@ pub async fn read<T>(
     }
 }
 
+/// A GitHub 404 on origin is ambiguous. Only load another diff after confirmation.
+pub async fn choose_remote(
+    config: &Config,
+    keymap: &keys::Keymap,
+    root: &Path,
+    missing: &codiff_core::repo::pull_request::MissingPullRequest,
+) -> Result<Option<Source>> {
+    use codiff_core::source::{PullRequestRef, github_fetch_remotes};
+    use crossterm::event::KeyCode;
+    let reference = &missing.0;
+    let find = async {
+        let mut remotes = github_fetch_remotes(root).await?;
+        let original = format!("{}/{}", reference.owner, reference.repo).to_lowercase();
+        if !remotes.iter().any(|(name, owner, repo)| {
+            name == "origin" && format!("{owner}/{repo}").eq_ignore_ascii_case(&original)
+        }) {
+            anyhow::bail!("{missing}");
+        }
+        remotes.sort_by_key(|(name, _, _)| name != "upstream");
+        let mut seen = std::collections::HashSet::from([original]);
+        let candidates = remotes.into_iter().filter_map(|(_, owner, repo)| {
+            if !owner.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                || !repo.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                || !seen.insert(format!("{owner}/{repo}").to_lowercase())
+            {
+                return None;
+            }
+            Some(PullRequestRef { owner, repo, number: reference.number })
+        });
+        let choices = futures_util::stream::iter(candidates)
+            .map(|candidate| async move {
+                codiff_core::repo::pull_request::exists(root, &candidate).await.then_some(candidate)
+            })
+            .buffered(4)
+            .filter_map(std::future::ready)
+            .collect::<Vec<_>>()
+            .await;
+        anyhow::ensure!(!choices.is_empty(), "{missing}");
+        Ok(choices)
+    };
+    let Some((mut screen, choices)) = read(config, keymap, find).await? else { return Ok(None) };
+    let mut selected = 0;
+    let mut keys = EventStream::new();
+    loop {
+        let candidate = &choices[selected];
+        execute!(stdout(), BeginSynchronizedUpdate)?;
+        let drawn = screen.terminal.draw(|frame| {
+            let [title, action, hint] = Layout::vertical([
+                Constraint::Length(2),
+                Constraint::Length(2),
+                Constraint::Length(1),
+            ])
+            .flex(Flex::Center)
+            .areas(frame.area());
+            frame.render_widget(
+                Line::from(text::printable(&missing.to_string())).bold().centered(),
+                title,
+            );
+            frame.render_widget(
+                Line::from(format!(
+                    "Open #{} on {}/{}  ↵",
+                    candidate.number, candidate.owner, candidate.repo
+                ))
+                .centered(),
+                action,
+            );
+            if choices.len() > 1 {
+                frame.render_widget(
+                    Line::from(format!("↑ ↓  {} of {}", selected + 1, choices.len()))
+                        .dim()
+                        .centered(),
+                    hint,
+                );
+            }
+        });
+        execute!(stdout(), EndSynchronizedUpdate)?;
+        drawn?;
+        let Some(event) = keys.next().await else { return Ok(None) };
+        if let Event::Key(key) = event?
+            && key.kind == KeyEventKind::Press
+        {
+            if keys::interrupts(key)
+                || keymap.action(key) == Some(keys::Action::Quit)
+                || key.code == KeyCode::Esc
+            {
+                return Ok(None);
+            }
+            match key.code {
+                KeyCode::Enter => return Ok(Some(Source::PullRequest(candidate.clone()))),
+                KeyCode::Down | KeyCode::Char('j') => selected = (selected + 1) % choices.len(),
+                KeyCode::Up | KeyCode::Char('k') => {
+                    selected = (selected + choices.len() - 1) % choices.len()
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// Shows the review until the user quits. `watcher` watches the working tree from when
 /// the review was read.
 pub async fn run(

@@ -117,6 +117,13 @@ export function Activity({ close, notify, show }: Actions) {
           const thread = subscriptions.find(
             (r) => r.repo.toLowerCase() === repo.toLowerCase(),
           )?.reviewThread;
+          const blocked = group.filter(
+            ({ item, job }) =>
+              job.waitingForThread &&
+              job.status === 'queued' &&
+              job.id.startsWith('review:') &&
+              job.headSha === item.headSha,
+          );
           return (
             <section className="ib-stack" key={repo}>
               <div className="ib-row ib-thread">
@@ -126,7 +133,26 @@ export function Activity({ close, notify, show }: Actions) {
                 )}
               </div>
               {group.some(({ job }) => job.waitingForThread) && (
-                <span className="ib-sub">Waiting for Codex to release the thread</span>
+                <div className="ib-row">
+                  <span className="ib-sub ib-sp">Waiting for Codex to release the thread</span>
+                  {thread && (!agent || agent === 'codex') && blocked.length > 0 && (
+                    <Button
+                      disabled={busy || paused}
+                      onClick={() =>
+                        void act({
+                          items: blocked.map(({ item: { headSha, id } }) => ({ headSha, id })),
+                          repo,
+                          threadId: thread.id,
+                          verb: 'review-in-thread',
+                        })
+                      }
+                      size="sm"
+                      title={`Send these reviews to ${thread.name} using its current permissions`}
+                    >
+                      Review in thread
+                    </Button>
+                  )}
+                </div>
               )}
               {group.map(({ item, job }) => (
                 <button
@@ -141,7 +167,11 @@ export function Activity({ close, notify, show }: Actions) {
                     <span className="ib-sp" />
                     {job.id.startsWith('discuss:') ? 'Discussion' : 'Review'} ·{' '}
                     <StatusLabel reserve="Running">
-                      {job.status === 'queued' ? 'Queued' : 'Running'}
+                      {job.status === 'queued'
+                        ? job.inThread
+                          ? 'Queued in thread'
+                          : 'Queued'
+                        : 'Running'}
                     </StatusLabel>
                   </span>
                   {job.error && <span className="ib-error">{job.error}</span>}

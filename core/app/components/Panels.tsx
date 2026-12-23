@@ -266,7 +266,60 @@ export function FirstRunPanel({
   );
 }
 
-export function RepositoryLoadErrorPanel({ error }: { error: RepositoryLoadError }) {
+function MissingPullRequest({
+  error,
+  onOpen,
+}: {
+  error: Extract<RepositoryLoadError, { kind: 'missing-pr' }>;
+  onOpen: (url: string) => Promise<void>;
+}) {
+  const [matches, setMatches] = useState<
+    Awaited<ReturnType<typeof window.codiff.findPullRequestAlternatives>>
+  >([]);
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void window.codiff
+      .findPullRequestAlternatives(error.url)
+      .then((results) => {
+        if (current) {
+          setMatches(results);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [error.url]);
+  return (
+    <>
+      <strong>{error.message}</strong>
+      {matches.map(({ repo, url }) => (
+        <Button
+          disabled={pending}
+          key={url}
+          onClick={() => {
+            setPending(true);
+            void onOpen(url).finally(() => setPending(false));
+          }}
+        >
+          Open #{error.number} on {repo}
+        </Button>
+      ))}
+    </>
+  );
+}
+
+export function RepositoryLoadErrorPanel({
+  error,
+  onOpen,
+}: {
+  error: RepositoryLoadError;
+  onOpen: (url: string) => Promise<void>;
+}) {
+  if (error.kind === 'missing-pr') {
+    return <MissingPullRequest error={error} key={error.url} onOpen={onOpen} />;
+  }
   if (error.kind === 'not-a-repository') {
     return (
       <>

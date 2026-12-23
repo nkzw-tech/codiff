@@ -11,22 +11,30 @@ import {
 import type { RepositoryState, SetPullRequestFileViewedRequest } from '../../core/types.ts';
 
 const require = createRequire(import.meta.url);
-const { readPullRequestState, readPullRequestViewedFiles, setPullRequestFileViewed } =
-  require('../git-state/pull-request.cjs') as {
-    readPullRequestState: (
-      path: string,
-      source: SetPullRequestFileViewedRequest['source'],
-      inbox?: { initial: { head: { sha: string } } },
-    ) => Promise<RepositoryState>;
-    readPullRequestViewedFiles: (
-      path: string,
-      reference: typeof pullRequest,
-    ) => Promise<{ headSha: string; paths: Set<string> }>;
-    setPullRequestFileViewed: (
-      path: string,
-      request: SetPullRequestFileViewedRequest,
-    ) => Promise<void>;
-  };
+const {
+  findPullRequestAlternatives,
+  readPullRequestState,
+  readPullRequestViewedFiles,
+  setPullRequestFileViewed,
+} = require('../git-state/pull-request.cjs') as {
+  findPullRequestAlternatives: (
+    root: string,
+    url: string,
+  ) => Promise<ReadonlyArray<{ repo: string; url: string }>>;
+  readPullRequestState: (
+    path: string,
+    source: SetPullRequestFileViewedRequest['source'],
+    inbox?: { initial: { head: { sha: string } } },
+  ) => Promise<RepositoryState>;
+  readPullRequestViewedFiles: (
+    path: string,
+    reference: typeof pullRequest,
+  ) => Promise<{ headSha: string; paths: Set<string> }>;
+  setPullRequestFileViewed: (
+    path: string,
+    request: SetPullRequestFileViewedRequest,
+  ) => Promise<void>;
+};
 const execFileAsync = promisify(execFile);
 const pullRequest = {
   number: 12,
@@ -311,4 +319,44 @@ test('requires a refresh before marking an older PR head as viewed', async () =>
     .split('\n')
     .map((line) => JSON.parse(line));
   expect(calls.some((call) => call.input)).toBe(false);
+});
+
+test('only missing metadata triggers PR recovery and only confirmed GitHub fetch remotes are offered', async () => {
+  await using dir = await createTemporaryDirectory('codiff-pr-remote-');
+  const root = dir.path;
+  const gh = join(root, 'gh');
+  const git = (...args: string[]) => execFileAsync('git', ['-C', root, ...args]);
+  await git('init');
+  for (const [name, url] of [
+    ['origin', 'git@github.com:nkzw-tech/codiff.git'],
+    ['upstream', 'https://github.com/parent/codiff.git'],
+    ['alias', 'git@github.com:Parent/Codiff.git'],
+    ['other', 'https://github.com/unrelated/codiff.git'],
+    ['gitlab', 'https://gitlab.com/team/codiff.git'],
+  ])
+    await git('remote', 'add', name, url);
+  await git('remote', 'set-url', '--push', 'upstream', 'git@github.com:pushonly/codiff.git');
+  await writeFile(
+    gh,
+    `#!/bin/sh
+echo "$*" >> calls
+case "$*" in
+  *repos/parent/codiff/pulls/12) echo '{"number":12}' ;;
+  *repos/unrelated/codiff/pulls/12) echo "gh: Forbidden (HTTP 403)" >&2; exit 1 ;;
+  *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+esac
+`,
+  );
+  await chmod(gh, 0o755);
+  await using _env = createTemporaryEnvironment({ CODIFF_GH_PATH: gh });
+  await expect(readPullRequestState(root, source)).rejects.toThrow(
+    'PR #12 not found on nkzw-tech/codiff',
+  );
+  expect(await findPullRequestAlternatives(root, source.url)).toEqual([
+    { repo: 'parent/codiff', url: 'https://github.com/parent/codiff/pull/12' },
+  ]);
+  const unrelated = { ...source, url: 'https://github.com/unrelated/codiff/pull/12' };
+  expect(await findPullRequestAlternatives(root, unrelated.url)).toEqual([]);
+  expect((await readFile(join(root, 'calls'), 'utf8')).trim().split('\n')).toHaveLength(3);
+  await expect(readPullRequestState(root, unrelated)).rejects.toThrow('Forbidden');
 });

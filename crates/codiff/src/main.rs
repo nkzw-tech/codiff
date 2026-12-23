@@ -113,14 +113,14 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
         (cli.setting_asks(&config) && !walkthrough)
             .then(|| "No walkthrough, since codiff found no installed review agent.".to_owned())
     });
-    let read = async {
+    let read = async |source: Option<Source>| {
         // An explicit walkthrough falls back to HEAD. A plain clean-tree launch lets the
         // reviewer choose a commit from history, including when Rex enables walkthroughs.
         let (state, source) = if cli.walkthrough && walkthrough {
-            read_walkthrough_state(&target.repo, target.source.as_ref(), options).await?
+            read_walkthrough_state(&target.repo, source.as_ref(), options).await?
         } else {
-            let state = read_state(&target.repo, target.source.as_ref(), options).await?;
-            (state, target.source)
+            let state = read_state(&target.repo, source.as_ref(), options).await?;
+            (state, source)
         };
         // A walkthrough file must fit the diff it opens with, which the review then checks
         // again after each refresh.
@@ -130,7 +130,7 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
         anyhow::Ok((state, source))
     };
     if cli.check && cli.walkthrough_file.is_some() {
-        read.await?;
+        read(target.source).await?;
         println!("Every hunk id resolves in this diff.");
         return Ok(());
     }
@@ -138,7 +138,22 @@ async fn run_review(cli: Cli, result_file: &mut Option<std::path::PathBuf>) -> R
         Some(path) => format!("invalid {}", path.display()),
         None => "invalid config".to_owned(),
     })?;
-    let Some((screen, (state, source))) = tui::read(&config, &keymap, read).await? else {
+    let loaded = match tui::read(&config, &keymap, read(target.source)).await {
+        Err(ref err)
+            if cli.remote.is_none()
+                && cli.walkthrough_file.is_none()
+                && cli.target.iter().any(|s| s.trim_start_matches('#').parse::<u32>().is_ok())
+                && let Some(missing) =
+                    err.downcast_ref::<codiff_core::repo::pull_request::MissingPullRequest>() =>
+        {
+            match tui::choose_remote(&config, &keymap, &target.repo, missing).await? {
+                Some(source) => tui::read(&config, &keymap, read(Some(source))).await?,
+                None => None,
+            }
+        }
+        result => result?,
+    };
+    let Some((screen, (state, source))) = loaded else {
         // An agent waiting to hear whether its walkthrough showed hears that it didn't,
         // rather than waiting until it gives up.
         if let Some(path) = result_file.take() {

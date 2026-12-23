@@ -128,6 +128,9 @@ test('keeps skill instructions identical outside agent integration details', asy
   const documents = await Promise.all(paths.map((path) => readFile(path, 'utf8')));
   const normalized = documents.map((document) => {
     expect(document).toContain('   **Agent integration:**');
+    expect(document).toContain('codiff inbox verify');
+    expect(document).toContain('codiff inbox record-review');
+    expect(document).toContain('do the review in this conversation');
     return document.replace(
       /   \*\*Agent integration:\*\*[\s\S]*?\n\n/,
       '   **Agent integration:** <agent-specific>\n\n',

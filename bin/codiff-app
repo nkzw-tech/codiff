@@ -231,6 +231,7 @@ show_help() {
   printf '  %-38s%s%s%s\n' "--tui, -t" "$gray" "Open the terminal for this review (--terminal also works)." "$reset"
   printf '  %-38s%s%s%s\n' "--agent <codex|claude|opencode|pi|agy>" "$gray" "Override the agent backend for this session." "$reset"
   printf '  %-38s%s%s%s\n' "--agy-session <id>" "$gray" "Attach Antigravity session metadata to a walkthrough." "$reset"
+  printf '  %-38s%s%s%s\n' "--remote <name>" "$gray" "Use a named Git remote for a numbered pull or merge request." "$reset"
   printf '  %-38s%s%s%s\n' "--branch <ref>" "$gray" "Review the current branch against a target branch." "$reset"
   printf '  %-38s%s%s%s\n' "--commit <ref>" "$gray" "Review a specific commit." "$reset"
   printf '  %-38s%s%s%s\n' "--codex-session <id>" "$gray" "Attach Codex session metadata to a walkthrough." "$reset"
@@ -254,6 +255,7 @@ show_help() {
   printf '  %-32s%s%s%s\n' "codiff a1b2c3d" "$gray" "Review a specific commit." "$reset"
   printf '  %-32s%s%s%s\n' "codiff '#75'" "$gray" "Review pull request #75." "$reset"
   printf '  %-32s%s%s%s\n' "codiff pr 75" "$gray" "Review pull request #75 (alternate syntax)." "$reset"
+  printf '  %-32s%s%s%s\n' "codiff pr 75 --remote upstream" "$gray" "Review #75 on the upstream remote." "$reset"
   printf '  %-32s%s%s%s\n' "codiff pr owner:feature" "$gray" "Review the open pull request for a branch." "$reset"
   printf '  %-32s%s%s%s\n' "codiff mr 75" "$gray" "Review GitLab merge request !75." "$reset"
   printf '  %-32s%s%s%s\n' "codiff -w" "$gray" "Walk through local changes, or HEAD when clean." "$reset"
@@ -337,6 +339,9 @@ branch_ref=""
 commit_ref=""
 pull_request_source=""
 pull_request_branch=""
+review_remote=""
+expect_remote=0
+remote_given=0
 pull_request_provider=""
 source_ref=""
 range_ref=""
@@ -482,6 +487,12 @@ for arg in "$@"; do
     continue
   fi
 
+  if [ "$expect_remote" -eq 1 ]; then
+    review_remote="$arg"
+    expect_remote=0
+    continue
+  fi
+
   if [ "$expect_pull_request_value" -eq 1 ]; then
     if printf '%s' "$arg" | grep -Eq '^#?[1-9][0-9]*$'; then
       pull_request_source="#$arg"
@@ -503,6 +514,14 @@ for arg in "$@"; do
   fi
 
   case "$arg" in
+    --remote)
+      remote_given=1
+      expect_remote=1
+      ;;
+    --remote=*)
+      remote_given=1
+      review_remote="${arg#--remote=}"
+      ;;
     --inbox|-i)
       inbox=1
       ;;
@@ -656,6 +675,17 @@ if [ -n "$walkthrough_file_path" ]; then
   esac
 fi
 
+if [ "$remote_given" -eq 1 ]; then
+  if [ "$expect_remote" -eq 1 ] || [ -z "$review_remote" ] || ! printf '%s' "$pull_request_source" | grep -Eq '^#?[1-9][0-9]*$'; then
+    printf '%s\n' 'codiff: Use --remote <name> with a numbered pull or merge request.' >&2
+    exit 1
+  fi
+  if ! git -C "$repository_path" remote get-url -- "$review_remote" >/dev/null 2>&1; then
+    printf 'codiff: Unknown Git remote "%s".\n' "$review_remote" >&2
+    exit 1
+  fi
+fi
+
 if [ -n "$pull_request_branch" ]; then
   if ! pull_request_source="$(
     cd "$repository_path" 2>/dev/null &&
@@ -672,6 +702,9 @@ if [ -n "$pull_request_branch" ]; then
 fi
 
 open_codiff() {
+  if [ -n "$review_remote" ]; then
+    set -- "--remote=$review_remote" "$@"
+  fi
   if [ "$inbox" -eq 1 ]; then
     set -- --inbox "$@"
   fi

@@ -101,9 +101,12 @@ Review a GitHub pull request or GitLab merge request using the current repositor
 
 ```bash
 codiff pr 75
+codiff pr 75 --remote upstream
 codiff pr owner:my-feature-branch
 codiff mr 23
 ```
+
+Numbered pull requests prefer `origin`. Use `--remote upstream` to target a fork’s parent directly. If GitHub can’t find a PR on `origin`, Codiff offers matching PRs from other GitHub remotes and waits for you to choose one.
 
 Branch lookup uses `gh` and selects an open GitHub pull request. Include `owner:` for pull
 requests from forks.

@@ -19,7 +19,7 @@ const {
   validateRepositoryPath,
 } = require('./common.cjs');
 const { readGitFiles } = require('./git-files.cjs');
-const { parseReviewUrl } = require('../review-source.cjs');
+const { parseReviewRemotes, parseReviewUrl } = require('../review-source.cjs');
 
 /**
  * @typedef {import('../../core/types.ts').ChangedFile} ChangedFile
@@ -36,7 +36,7 @@ const { parseReviewUrl } = require('../review-source.cjs');
  * @typedef {{number: number; owner: string; repo: string; url: string}} PullRequestReference
  * @typedef {{direction: 'fetch' | 'push'; name: string; owner: string; repo: string}} GitHubRemote
  * @typedef {{filename: string; patch?: string; previous_filename?: string; status: string}} GitHubPullRequestFile
- * @typedef {{base?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; body?: string | null; body_html?: string | null; changed_files?: number; head?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; merged?: boolean; node_id?: string; title?: string; user?: {avatar_url?: string; html_url?: string; login?: string}}} GitHubPullRequestMetadata
+ * @typedef {{number?:number; base?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; body?: string | null; body_html?: string | null; changed_files?: number; head?: {ref?: string; repo?: GitHubRepositoryMetadata | null; sha?: string}; merged?: boolean; node_id?: string; title?: string; user?: {avatar_url?: string; html_url?: string; login?: string}}} GitHubPullRequestMetadata
  * @typedef {{author?: {avatar_url?: string}; commit?: {author?: {date?: string; email?: string; name?: string}; message?: string}; parents?: ReadonlyArray<{sha?: string}>; sha?: string}} GitHubCommit
  * @typedef {{[key: string]: any}} GitHubReviewComment
  * @typedef {{comments?: {nodes?: ReadonlyArray<{databaseId?: number | null}>} | null; isResolved?: boolean}} GitHubReviewThread
@@ -968,7 +968,17 @@ const readPullRequestState = async (launchPath, source, inbox) => {
 
   // Once we know the initial tips, overlap local Git work with the paginated
   // GitHub reads for direct opens and refreshes too. A hover never fetches refs.
-  const initial = inbox?.initial ?? (await readPullRequestMetadata(repoRoot, pullRequest));
+  const initial =
+    inbox?.initial ??
+    (await readPullRequestMetadata(repoRoot, pullRequest).catch((error) => {
+      // A missing diff, file, comment or ref does not mean the PR is missing.
+      if (error instanceof Error && /\(HTTP 404\)/i.test(error.message)) {
+        throw new Error(
+          `PR #${pullRequest.number} not found on ${pullRequest.owner}/${pullRequest.repo}`,
+        );
+      }
+      throw error;
+    }));
   /** @param {GitHubPullRequestMetadata} revision */
   const contents = async (revision) => {
     const remote = await selectPullRequestRemote(repoRoot, pullRequest, revision.head?.sha);
@@ -1295,7 +1305,49 @@ const createPullRequestReviewPayload = (request) => {
   };
 };
 
+// Probe only distinct GitHub fetch targets. Never download another diff or
+// change the review source until the reviewer chooses one.
+/** @param {string} root @param {string} url */
+const findPullRequestAlternatives = async (root, url) => {
+  const target = parseGitHubPullRequestUrl(url);
+  const requested = `${target.owner}/${target.repo}`.toLowerCase();
+  const remotes = parseReviewRemotes(await gitOrEmpty(root, ['remote', '-v'])).filter(
+    (remote) => remote.provider === 'github' && remote.direction === 'fetch',
+  );
+  if (!remotes.some((r) => r.name === 'origin' && r.projectPath.toLowerCase() === requested))
+    return [];
+  const seen = new Set([requested]);
+  const candidates = remotes
+    .sort((a, b) => Number(b.name === 'upstream') - Number(a.name === 'upstream'))
+    .filter(({ projectPath }) => {
+      const key = projectPath.toLowerCase();
+      if (seen.has(key) || !/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(projectPath)) return false;
+      seen.add(key);
+      return true;
+    });
+  const matches = [];
+  for (let i = 0; i < candidates.length; i += 4) {
+    const batch = await Promise.all(
+      candidates.slice(i, i + 4).map(async ({ projectPath }) => {
+        const candidate = `https://github.com/${projectPath}/pull/${target.number}`;
+        try {
+          const metadata = await readPullRequestMetadata(
+            root,
+            parseGitHubPullRequestUrl(candidate),
+          );
+          return metadata.number === target.number ? { repo: projectPath, url: candidate } : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    matches.push(...batch.filter((item) => item !== null));
+  }
+  return matches;
+};
+
 module.exports = {
+  findPullRequestAlternatives,
   GH_NOT_FOUND_CODE,
   PENDING_REVIEW_COMMENT_ERROR,
   collectResolvedReviewCommentIds,

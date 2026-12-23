@@ -996,6 +996,7 @@ case "$*" in
     fi
     echo '{{}}' ;;
   */pulls/8) echo '{{"number":8,"state":"closed","title":"Closed PR"}}' ;;
+  *repos/fork/repo/pulls/7) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   */pulls/404) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   */reviews?per_page*)
     if [ -e "$d/pending" ]; then echo '[[{{"state":"PENDING"}}]]'; else echo '[[]]'; fi ;;
@@ -1158,6 +1159,48 @@ fn a_missing_github_remote_keeps_the_local_review_open() {
     session.wait_for("fn top() {}");
     session.send(b"q");
     assert!(session.wait_exit().success());
+}
+
+#[test]
+fn a_matching_origin_pr_never_queries_another_remote() {
+    let repo = review();
+    repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
+    repo.git(&["remote", "add", "upstream", "https://github.com/other/repo.git"]);
+    let gh = fake_gh();
+    let program = gh.path().join("gh");
+    let env = [("CODIFF_GH_PATH", program.to_str().unwrap())];
+    let mut session = Session::start_env(&repo, &["pr", "7"], None, &env);
+    session.wait_for("PR #7: Name the top");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+    let calls = std::fs::read_to_string(gh.path().join("calls")).unwrap();
+    assert!(calls.contains("repos/owner/repo/pulls/7"));
+    assert!(!calls.contains("repos/other/repo"));
+}
+
+#[test]
+fn a_missing_origin_pr_offers_a_confirmed_upstream_without_automatically_opening_it() {
+    let repo = review();
+    repo.git(&["remote", "add", "origin", "git@github.com:fork/repo.git"]);
+    repo.git(&["remote", "add", "upstream", "https://github.com/owner/repo.git"]);
+    repo.git(&["remote", "add", "mirror", "git@github.com:Owner/Repo.git"]);
+    let gh = fake_gh();
+    let program = gh.path().join("gh");
+    let env = [("CODIFF_GH_PATH", program.to_str().unwrap())];
+    let calls = || std::fs::read_to_string(gh.path().join("calls")).unwrap();
+    let mut session = Session::start_env(&repo, &["pr", "7"], None, &env);
+    session.wait_for("Open #7 on owner/repo");
+    assert_eq!(calls().lines().count(), 2);
+    session.send(b"\r");
+    session.wait_for("PR #7: Name the top");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+    std::fs::write(gh.path().join("calls"), "").unwrap();
+    let mut direct = Session::start_env(&repo, &["pr", "7", "--remote", "upstream"], None, &env);
+    direct.wait_for("PR #7: Name the top");
+    assert!(!calls().contains("fork/repo"));
+    direct.send(b"q");
+    assert!(direct.wait_exit().success());
 }
 
 #[test]

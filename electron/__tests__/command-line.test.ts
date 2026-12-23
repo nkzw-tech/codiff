@@ -428,6 +428,24 @@ test('resolves GitHub and GitLab review markers through repository remotes', asy
     'ssh://git@gitlab.example.com/group/subgroup/project.git',
   ]);
 
+  await git(githubRepo, ['remote', 'add', 'upstream', 'git@github.com:parent/codiff.git']);
+  expect(
+    getCommandLineLaunchOptions(['codiff', 'pr', '12', '--remote=upstream', githubRepo]).source,
+  ).toEqual({
+    provider: 'github',
+    type: 'pull-request',
+    url: 'https://github.com/parent/codiff/pull/12',
+  });
+  expect(() =>
+    getCommandLineLaunchOptions(['codiff', 'pr', '12', '--remote', 'unknown', githubRepo]),
+  ).toThrow('unknown');
+  expect(getCommandLineLaunchOptions(['codiff', 'pr', '12', githubRepo])).toHaveProperty(
+    'reviewByNumber',
+    true,
+  );
+  expect(
+    getCommandLineLaunchOptions(['codiff', 'pr', '12', '--remote', 'origin', githubRepo]),
+  ).not.toHaveProperty('reviewByNumber');
   expect(getCommandLineLaunchOptions(['codiff', 'pr', '12', githubRepo]).source).toEqual({
     provider: 'github',
     type: 'pull-request',
