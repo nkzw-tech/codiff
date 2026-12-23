@@ -349,7 +349,7 @@ fn program(agent: Agent) -> PathBuf {
     locate(agent).unwrap_or_else(|| PathBuf::from(agent.name()))
 }
 
-fn locate(agent: Agent) -> Option<PathBuf> {
+pub(crate) fn locate(agent: Agent) -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(path_variable(agent)).filter(|path| !path.is_empty()) {
         return Some(PathBuf::from(path));
     }

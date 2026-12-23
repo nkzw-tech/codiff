@@ -239,8 +239,7 @@ impl Workspace {
         let mut policy = filesystem(&dir, [files.as_path()]);
         policy.pop();
         policy.push_str(&format!(",{}=\"write\"}}", json!(scratch)));
-        let mut cmd =
-            Command::new(std::env::var_os("CODIFF_CODEX_PATH").unwrap_or_else(|| "codex".into()));
+        let mut cmd = Command::new(threads::executable());
         cmd.current_dir(&scratch)
             .args([
                 "sandbox",
