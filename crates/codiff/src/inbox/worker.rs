@@ -237,7 +237,13 @@ pub async fn run(db: &Connection, verb: &str, input: Value) -> Result<Value> {
         "daemon" => {
             let _guard = lock("daemon")?;
             report(db, "daemon", "Starting", None, "running", None)?;
-            tokio::try_join!(watch(db), review_loop(db), notifications::watch(db))?;
+            // Keep the three long-lived loops out of every Inbox command's future.
+            // Even a local TUI review can open Inbox on the Windows main thread.
+            tokio::try_join!(
+                Box::pin(watch(db)),
+                Box::pin(review_loop(db)),
+                Box::pin(notifications::watch(db)),
+            )?;
         }
         "connect" => return relay::connect(db, &input).await,
         "disconnect" => relay::disconnect(db).await?,
