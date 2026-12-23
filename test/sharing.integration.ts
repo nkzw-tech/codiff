@@ -302,9 +302,32 @@ const mockGitHub = async (request: {
     return Response.json({
       data: {
         r0: { databaseId: 123, nameWithOwner: 'owner/project' },
+        r1: { databaseId: 456, nameWithOwner: 'owner/public' },
         viewer: { databaseId: ada.id },
       },
     });
+  }
+  if (url.origin === 'https://api.github.com' && url.pathname.startsWith('/user/installations')) {
+    if (request.headers.get('authorization') !== 'Bearer access-token-ada') {
+      return new Response(null, { status: 401 });
+    }
+    if (url.pathname === '/user/installations') {
+      return Response.json({
+        installations: [
+          {
+            account: { login: 'owner' },
+            events: ['pull_request'],
+            id: 1,
+            repository_selection: 'selected',
+            suspended_at: null,
+          },
+        ],
+        total_count: 1,
+      });
+    }
+    if (url.pathname === '/user/installations/1/repositories') {
+      return Response.json({ repositories: [{ id: 123 }], total_count: 1 });
+    }
   }
   if (url.origin === 'https://api.github.com' && url.pathname === '/user') {
     return Response.json({
@@ -1358,7 +1381,11 @@ test('pairs an Inbox device through GitHub and delivers a signed repository wake
     });
   const bearer = { authorization: 'Bearer ' + token };
   const changes = (cursor = 0) =>
-    post('changes', JSON.stringify({ cursor, repos: ['owner/project', 'owner/denied'] }), bearer);
+    post(
+      'changes',
+      JSON.stringify({ cursor, repos: ['owner/project', 'owner/public', 'owner/denied'] }),
+      bearer,
+    );
   expect((await changes()).status).toBe(401);
   const cookie = await signInWithGitHub(ada, '/inbox/connect');
   expect((await post('connect', JSON.stringify({ device }), { cookie, origin })).status).toBe(200);
@@ -1379,7 +1406,8 @@ test('pairs an Inbox device through GitHub and delivers a signed repository wake
   expect(wake).toEqual({
     changed: ['owner/project'],
     cursor: expect.any(Number),
-    denied: ['owner/denied'],
+    denied: ['owner/public', 'owner/denied'],
+    webhooks: ['owner/project'],
   });
   expect((await post('webhook', body, delivery)).status).toBe(200);
   expect(await readJson(await changes(wake.cursor))).toEqual({ ...wake, changed: [] });
