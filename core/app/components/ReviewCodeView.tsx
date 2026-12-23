@@ -1749,6 +1749,11 @@ function ReviewCommentEditor({
             <strong>{displayName}</strong>
             <span className="review-comment-line-label">
               {getReviewCommentHeaderLineLabel(comment)}
+              {comment.feedback?.body === draft && (
+                <span title={comment.feedback.status}>
+                  <Check aria-label={comment.feedback.status} size={13} weight="bold" />
+                </span>
+              )}
             </span>
             {editingExistingComment ? (
               <span className="general-comment-edit-actions">

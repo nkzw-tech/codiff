@@ -109,6 +109,7 @@ export type ReviewComment = {
     error?: string;
     status: 'error' | 'loading' | 'ready';
   };
+  feedback?: { body: string; status: string };
   filePath: string;
   id: string;
   isOutdated?: boolean;

@@ -2263,19 +2263,34 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
               )}
             {!isSwitchingSource && window.codiff.sendFeedback && (
               <SendCommentsButton
-                disabled={!hasPendingReviewComments}
-                getMarkdown={() =>
-                  buildReviewCommentsMarkdown(
+                disabled={!pendingReviewComments.some((c) => c.feedback?.body !== c.body)}
+                send={async () => {
+                  const comments = getPendingPullRequestReviewComments(
+                    reviewCommentsRef.current,
+                    activeReviewCommentDraftRef.current,
+                  ).filter((c) => c.feedback?.body !== c.body);
+                  if (!comments.length) {
+                    return;
+                  }
+                  const versions = comments.map(({ body, id }) => ({ body, id }));
+                  const markdown = buildReviewCommentsMarkdown(
                     orderedFiles,
-                    getPendingPullRequestReviewComments(
-                      reviewCommentsRef.current,
-                      activeReviewCommentDraftRef.current,
-                    ),
+                    comments,
                     showWhitespace,
                     preferences.reviewCommentsPrefix,
-                  )
-                }
-                sendFeedback={window.codiff.sendFeedback}
+                  );
+                  const status = await window.codiff.sendFeedback!(markdown, versions);
+                  if (stateRef.current?.draftScope === state.draftScope) {
+                    const sent = new Map(versions.map(({ body, id }) => [id, { body, status }]));
+                    setReviewComments((current) =>
+                      current.map((c) => (sent.has(c.id) ? { ...c, feedback: sent.get(c.id) } : c)),
+                    );
+                    for (const path of new Set(comments.map((c) => c.filePath))) {
+                      bumpItemVersion(path);
+                    }
+                  }
+                  return status;
+                }}
               />
             )}
             <CopyCommentsButton
@@ -2459,7 +2474,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
         {!isSwitchingSource && (
           <EarlierReviewDrafts
             comments={hiddenDrafts}
-            description="These comments no longer match a line in the diff. Send includes them until you discard them."
+            description="These comments no longer match a line in the diff. Send includes only new or edited comments."
             onDiscard={deleteComment}
           />
         )}

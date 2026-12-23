@@ -108,7 +108,10 @@ export async function prepareWebReview({
     walkthrough: Boolean(walkthrough || walkthroughFilePath),
     ...(walkthroughFilePath ? { walkthroughFile: walkthroughFilePath } : {}),
   };
+  // Keep receipts for this panel across reloads, without changing shared desktop drafts.
+  const receipts = new Map();
   function connect({ resetWatcher, feedback, onProgress }) {
+    const lastEdits = new Map();
     let current;
     let generation = 0;
     let walkthroughs = 0;
@@ -217,7 +220,12 @@ export async function prepareWebReview({
         const reviewed = withReviewProgress(state);
         if (scope) {
           reviewed.draftScope = scope;
-          reviewed.savedDrafts = readDrafts(scope).filter((draft) => 'filePath' in draft);
+          reviewed.savedDrafts = readDrafts(scope)
+            .filter((draft) => 'filePath' in draft)
+            .map((draft) => {
+              const receipt = receipts.get(scope)?.get(draft.id);
+              return receipt ? { ...draft, feedback: receipt } : draft;
+            });
         }
         if (generation === id) {
           current = reviewed;
@@ -258,12 +266,30 @@ export async function prepareWebReview({
       saveReviewProgress(change) {
         if (change.root === root) saveReviewProgress(change);
       },
-      changeReviewDraft(scope, id, previousBody, draft) {
+      changeReviewDraft(scope, id, previousBody, draft, sequence) {
         requireValid(scope && scope === current?.draftScope);
-        if (!changeDraft(scope, id, previousBody, draft))
-          throw new Error('The review draft could not be saved to disk.');
+        // A lost HTTP response can leave an already committed edit at the front of the queue.
+        const key = JSON.stringify([scope, id]);
+        const last = lastEdits.get(key);
+        if (sequence != null && last?.sequence === sequence) {
+          if (last.saved) return;
+          // changeDraft retained the pending body in memory during a disk outage.
+          previousBody = draft?.body ?? null;
+        }
+        const saved = changeDraft(scope, id, previousBody, draft);
+        lastEdits.set(key, { sequence, saved });
+        if (!saved) throw new Error('The review draft could not be saved to disk.');
       },
-      sendFeedback: feedback,
+      async sendFeedback(markdown, comments = []) {
+        const scope = current?.draftScope;
+        const status = await feedback(markdown);
+        if (scope) {
+          const sent = receipts.get(scope) ?? new Map();
+          for (const { id, body } of comments) sent.set(id, { body, status });
+          receipts.set(scope, sent);
+        }
+        return status;
+      },
     };
   }
   return { connect, root };

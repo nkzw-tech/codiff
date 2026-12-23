@@ -3691,7 +3691,10 @@ diffs-container .review-comment-thread {
 }
 
 .review-comment-header .review-comment-line-label {
+  align-items: center;
+  display: inline-flex;
   flex: none;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4680,6 +4683,23 @@ diffs-container .review-comment-thread {
   display: flex;
   gap: 10px;
   justify-content: flex-end;
+}
+
+.panel-feedback-status {
+  background: var(--app-bg);
+  border: 1px solid var(--file-border);
+  border-radius: 14px;
+  box-shadow: 0 4px 16px #0001;
+  color: var(--text);
+  corner-shape: squircle;
+  font: 500 12px/1.4 var(--font-sans);
+  inset: 44px 12px auto auto;
+  max-width: calc(100vw - 24px);
+  padding: 8px 12px;
+  pointer-events: none;
+  position: fixed;
+  white-space: normal;
+  z-index: 1000;
 }
 
 .panel-disconnected {

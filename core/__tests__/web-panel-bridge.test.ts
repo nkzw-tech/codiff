@@ -17,7 +17,12 @@ const draft = (body: string): StoredReviewDraft => ({
   side: 'additions',
 });
 
-async function connect(respond: (method: string) => Response | Promise<Response>) {
+async function connect(
+  respond: (
+    method: string,
+    args: [string, string, string | null, StoredReviewDraft, number],
+  ) => Response | Promise<Response>,
+) {
   const calls: Array<string> = [];
   let events!: ReadableStreamDefaultController<Uint8Array>;
   const stream = new ReadableStream<Uint8Array>({
@@ -31,9 +36,9 @@ async function connect(respond: (method: string) => Response | Promise<Response>
     }
     const method = url.replace('/api/', '');
     if (method === 'bootstrap') {
-      return Response.json({ config: { settings: {} }, launchOptions: {} });
+      return Response.json({ config: { settings: { diffStyle: 'split' } }, launchOptions: {} });
     }
-    const response = await respond(method);
+    const response = await respond(method, JSON.parse(String(init.body)));
     calls.push(method === 'changeReviewDraft' ? JSON.parse(String(init.body))[3].body : method);
     return response;
   });
@@ -91,7 +96,8 @@ test('reports a failed draft once and warns before closing until it is saved', a
   );
   window.codiff.changeReviewDraft!('scope', 'comment', null, draft('a'));
   window.codiff.changeReviewDraft!('scope', 'comment', 'a', draft('ab'));
-  await window.codiff.getRepositoryState();
+  await expect(window.codiff.getRepositoryState()).rejects.toThrow('Not saved.');
+  expect(panel.calls).not.toContain('getRepositoryState');
   expect(panel.alert).toHaveBeenCalledExactlyOnceWith('Error: Not saved.');
   expect(panel.warnsBeforeUnload()).toBe(true);
 
@@ -100,4 +106,45 @@ test('reports a failed draft once and warns before closing until it is saved', a
   await window.codiff.getRepositoryState();
   expect(panel.calls).toContain('abc');
   expect(panel.warnsBeforeUnload()).toBe(false);
+});
+
+test('retries a dropped save before comparing the next edit to it', async () => {
+  let stored = 'Original';
+  let lost: number | undefined;
+  const panel = await connect((method, [, , previous, next, sequence]) => {
+    if (method === 'changeReviewDraft') {
+      if (lost == null) {
+        lost = sequence;
+        throw new Error('Connection interrupted');
+      }
+      if (next.body === 'First') {
+        expect(sequence).toBe(lost);
+      }
+      if (previous !== stored) {
+        return Response.json({ error: 'Draft conflict' }, { status: 400 });
+      }
+      stored = next.body;
+    }
+    return Response.json(null);
+  });
+  window.codiff.changeReviewDraft!('scope', 'comment', 'Original', draft('First'));
+  window.codiff.changeReviewDraft!('scope', 'comment', 'First', draft('Second'));
+  await window.codiff.getRepositoryState();
+  expect(stored).toBe('Second');
+  expect(panel.warnsBeforeUnload()).toBe(false);
+});
+
+test('narrow panels use unified without rewriting the desktop default or overriding an explicit choice', async () => {
+  const layout = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal('matchMedia', () => layout);
+  const panel = await connect(() => Response.json(null));
+  expect((await window.codiff.getConfig()).settings.diffStyle).toBe('unified');
+  layout.matches = false;
+  layout.dispatchEvent(new Event('change'));
+  expect((await window.codiff.getConfig()).settings.diffStyle).toBe('split');
+  expect(panel.calls).toEqual([]);
+  await window.codiff.setDiffStyle('split');
+  layout.matches = true;
+  layout.dispatchEvent(new Event('change'));
+  expect((await window.codiff.getConfig()).settings.diffStyle).toBe('split');
 });

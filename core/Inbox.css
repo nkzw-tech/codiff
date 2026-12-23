@@ -1138,7 +1138,7 @@ dialog.ib-sheet::backdrop {
   .ib-pr-head .ib-status-label {
     display: none;
   }
-  .review-top-bar:has(.review-source-title) .copy-comments-button:disabled {
+  .review-top-bar:has(.review-source-title) .copy-comments-button:disabled:not([aria-busy='true']) {
     display: none;
   }
 }

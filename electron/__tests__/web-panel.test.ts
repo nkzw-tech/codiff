@@ -211,7 +211,13 @@ console.log(JSON.stringify(prompt.includes('Explain this change') ? { reply: 'Mo
     expect((await post('/api/changeReviewDraft', ['other', draft.id, null, draft])).status).toBe(
       400,
     );
-    await call('changeReviewDraft', state.draftScope, draft.id, null, draft);
+    // A client can lose the acknowledgement and repeat the same request.
+    await call('changeReviewDraft', state.draftScope, draft.id, null, draft, 1);
+    await call('changeReviewDraft', state.draftScope, draft.id, null, draft, 1);
+    expect(
+      (await post('/api/changeReviewDraft', [state.draftScope, draft.id, 'stale', draft, 2]))
+        .status,
+    ).toBe(400);
     const id = `${section.id}:h1`;
     await call('saveReviewProgress', {
       fingerprint: file.reviewFingerprint,
@@ -237,7 +243,10 @@ console.log(JSON.stringify(prompt.includes('Explain this change') ? { reply: 'Mo
     ).toMatchObject({ reply: 'Mock answer', status: 'ready' });
     expect(lines).toEqual([url]);
     const markdown = '# Review\n\nExplain this change';
-    await call('sendFeedback', markdown);
+    await call('sendFeedback', markdown, [{ id: draft.id, body: draft.body }]);
+    expect((await call<RepositoryState>('getRepositoryState')).savedDrafts).toEqual([
+      { ...draft, feedback: { body: draft.body, status: 'Sent to terminal' } },
+    ]);
     await expect.poll(() => lines.length).toBe(2);
     expect(JSON.parse(lines[1])).toEqual({ markdown, type: 'feedback' });
     expect(await readFile(path, 'utf8')).toBe('only in the diff\n');
@@ -300,7 +309,7 @@ test('sends feedback to the conversation that started the panel', async () => {
   try {
     {
       await using panel = await startPanel(dir.path, ['--agent', 'codex'], agents);
-      expect(await (await panel.connect())('sendFeedback', markdown)).toBe('Codex');
+      expect(await (await panel.connect())('sendFeedback', markdown)).toBe('Queued for Codex');
     }
     expect(JSON.parse(await readFile(log, 'utf8'))).toEqual([
       'queue',
@@ -312,7 +321,9 @@ test('sends feedback to the conversation that started the panel', async () => {
     expect(received).toBe('');
     {
       await using panel = await startPanel(dir.path, ['--agent', 'claude'], agents);
-      expect(await (await panel.connect())('sendFeedback', markdown)).toBe('Claude');
+      expect(await (await panel.connect())('sendFeedback', markdown)).toBe(
+        'Forwarded to Claude. Delivery unconfirmed.',
+      );
     }
     await expect.poll(() => received.split('\n').length).toBe(3);
     expect(
@@ -328,6 +339,20 @@ test('sends feedback to the conversation that started the panel', async () => {
     inbox.close();
   }
 }, 15_000);
+
+test('a failed Codex resume leaves the message queued and surfaces the warning', async () => {
+  await using dir = await createTemporaryDirectory('codiff-web-');
+  await createReview(dir.path);
+  const codex = await writeCli(
+    join(dir.path, 'codex'),
+    "console.error('warning: failed to resume thread');",
+  );
+  await using panel = await startPanel(dir.path, ['--agent', 'codex'], {
+    CODEX_THREAD_ID: 'thread',
+    CODIFF_CODEX_PATH: codex,
+  });
+  expect(await (await panel.connect())('sendFeedback', 'Try again')).toContain('Open the thread');
+});
 
 test('keeps its address between runs and moves on when it is taken', async () => {
   await using dir = await createTemporaryDirectory('codiff-web-');

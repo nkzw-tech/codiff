@@ -40,26 +40,36 @@ async function sendFeedback(agent, markdown) {
       { message: { content: markdown, role: 'user' }, type: 'user' },
     ];
     const connection = connectSocket(socket);
-    // Without reading, a reply would leave a connection open after every Send.
+    // A socket write is a handoff, not confirmation that Claude started a turn.
+    connection.setTimeout(15_000, () =>
+      connection.destroy(new Error('Claude connection timed out.')),
+    );
     connection.resume();
     connection.end(messages.map((message) => `${JSON.stringify(message)}\n`).join(''));
-    await once(connection, 'finish');
-    return 'Claude';
+    try {
+      await once(connection, 'finish');
+    } finally {
+      connection.destroy();
+    }
+    return 'Forwarded to Claude. Delivery unconfirmed.';
   }
   if (thread) {
-    await promisify(execFile)(
+    const { stderr } = await promisify(execFile)(
       getCodexCommand(),
       ['queue', '--thread', thread, `--message=${markdown}`, '--resume'],
       { env: await getCommandEnvironment(), timeout: 15_000 },
     );
-    return 'Codex';
+    // queue exits successfully even when --resume warns. The message is already queued.
+    return /resum/i.test(stderr)
+      ? 'Queued for Codex. Open the thread to check whether it resumed.'
+      : 'Queued for Codex';
   }
   await new Promise((resolve, reject) => {
     process.stdout.write(`${JSON.stringify({ type: 'feedback', markdown })}\n`, (error) =>
       error ? reject(error) : resolve(),
     );
   });
-  return 'terminal';
+  return 'Sent to terminal';
 }
 
 function serveFile(url, response) {

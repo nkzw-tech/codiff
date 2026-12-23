@@ -492,6 +492,9 @@ export function EarlierReviewDrafts({
           <strong>
             {comment.filePath}
             {comment.lineNumber != null && `:${comment.lineNumber}`}
+            {comment.feedback?.body === comment.body && (
+              <Check aria-label={comment.feedback.status} size={14} />
+            )}
           </strong>
           <p>{comment.body}</p>
           <Button
@@ -512,44 +515,54 @@ export function EarlierReviewDrafts({
 
 export function SendCommentsButton({
   disabled,
-  getMarkdown,
-  sendFeedback,
+  send,
 }: {
   disabled: boolean;
-  getMarkdown: () => string;
-  sendFeedback: (markdown: string) => Promise<string>;
+  send: () => Promise<string | undefined>;
 }) {
   const [sending, setSending] = useState(false);
-  const [sent, markSent] = useCopiedState(4000);
-  const [target, setTarget] = useState('');
+  const [sent, markSent] = useCopiedState(5000);
+  const [status, setStatus] = useState('');
   const sendComments = async () => {
-    const text = getMarkdown();
-    if (!text || sending) {
+    // Blur can briefly clear the draft state before click. Read the live refs in send().
+    if (sending) {
       return;
     }
     setSending(true);
     try {
-      setTarget(await sendFeedback(text));
-      markSent();
+      const result = await send();
+      if (result) {
+        setStatus(result);
+        markSent();
+      }
     } catch (error) {
       window.alert(String(error));
     } finally {
       setSending(false);
     }
   };
-  const Icon = sent ? Check : PaperPlaneTilt;
+  const Icon = sent && disabled ? Check : PaperPlaneTilt;
   return (
-    <button
-      aria-disabled={disabled || sending}
-      aria-label={sent ? `Sent to ${target}` : 'Send review comments to your agent'}
-      className="copy-comments-button"
-      onClick={() => void sendComments()}
-      title="Send review comments to your agent"
-      type="button"
-    >
-      <Icon aria-hidden size={15} weight="bold" />
-      <span aria-live="polite">{sending ? 'Sending…' : sent ? `Sent to ${target}` : 'Send'}</span>
-    </button>
+    <>
+      <button
+        aria-busy={sending}
+        aria-disabled={disabled || sending}
+        aria-label="Send review comments to your agent"
+        className="copy-comments-button"
+        disabled={sending}
+        onClick={() => void sendComments()}
+        title="Send review comments to your agent"
+        type="button"
+      >
+        <Icon aria-hidden size={15} weight="bold" />
+        Send
+      </button>
+      {sent && (
+        <div className="panel-feedback-status" role="status">
+          {status}
+        </div>
+      )}
+    </>
   );
 }
 

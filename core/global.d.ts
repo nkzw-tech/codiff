@@ -146,7 +146,10 @@ declare global {
       saveRepositoryFile: (request: SaveRepositoryFileRequest) => Promise<SaveRepositoryFileResult>;
       saveReviewProgress?: (change: ReviewProgressChange) => Promise<void>;
       selectRepositoryFolder: (defaultPath?: string) => Promise<string | undefined>;
-      sendFeedback?: (markdown: string) => Promise<string>;
+      sendFeedback?: (
+        markdown: string,
+        comments: ReadonlyArray<{ body: string; id: string }>,
+      ) => Promise<string>;
       setDiffStyle: (value: CodiffPreferences['diffStyle']) => Promise<void>;
       setInboxVisible?: (visible: boolean) => void;
       setProductionFirst?: (value: boolean) => Promise<void>;

@@ -51,8 +51,23 @@ export async function connectWebPanel() {
   const startup = await invoke<{ config: CodiffConfig; launchOptions: CodiffLaunchOptions }>(
     'bootstrap',
   );
+  const layout = window.matchMedia?.('(max-width: 720px)');
+  const preferredStyle = startup.config.settings.diffStyle;
+  let explicitStyle = false;
   let config = startup.config;
+  const applyLayout = () => {
+    if (explicitStyle) {
+      return;
+    }
+    const diffStyle = layout?.matches ? 'unified' : preferredStyle;
+    if (config.settings.diffStyle !== diffStyle) {
+      config = { ...config, settings: { ...config.settings, diffStyle } };
+      changes.dispatchEvent(new CustomEvent('config', { detail: config }));
+    }
+  };
   const changes = new EventTarget();
+  applyLayout();
+  layout?.addEventListener('change', applyLayout);
   const reader = connection.body.pipeThrough(new TextDecoderStream()).getReader();
   async function listen() {
     let buffer = '';
@@ -83,36 +98,74 @@ export async function connectWebPanel() {
   const zoom = (delta: number) =>
     update({ codeFontSize: normalizeCodeFontSizePreference(config.settings.codeFontSize + delta) });
 
+  // The synchronous editor advances its expected body on every edit. Retry a failed
+  // write before its successor so the server never compares against a skipped body.
+  type Edit = Parameters<NonNullable<Window['codiff']['changeReviewDraft']>>;
   let writes = Promise.resolve();
   let pending = 0;
-  const unsavedDrafts = new Set<string>();
+  let sequence = 0;
+  const unsaved = new Map<string, Array<{ args: Edit; sequence: number }>>();
   window.addEventListener('beforeunload', (event) => {
-    if (pending || unsavedDrafts.size > 0) {
+    if (pending || unsaved.size) {
       event.preventDefault();
     }
   });
-  function save(method: string, args: Array<unknown>, draftId?: string) {
+
+  async function flush(key: string) {
+    const queue = unsaved.get(key);
+    if (!queue) {
+      return;
+    }
+    while (queue.length) {
+      const edit = queue[0];
+      await invoke('changeReviewDraft', ...edit.args, edit.sequence);
+      queue.shift();
+    }
+    unsaved.delete(key);
+  }
+
+  function save(write: () => Promise<void>) {
     pending++;
     writes = writes
-      .then(() => invoke<void>(method, ...args))
-      .then(() => {
-        if (draftId) {
-          unsavedDrafts.delete(draftId);
-        }
-      })
-      .catch((error) => {
-        if (draftId && unsavedDrafts.has(draftId)) {
-          return;
-        }
-        if (draftId) {
-          unsavedDrafts.add(draftId);
-        }
-        window.alert(String(error));
-      })
+      .then(write)
+      .catch((error) => window.alert(String(error)))
       .finally(() => {
         pending--;
       });
     return writes;
+  }
+
+  function changeReviewDraft(...args: Edit) {
+    const key = JSON.stringify(args.slice(0, 2));
+    const edit = { args, sequence: ++sequence };
+    void save(async () => {
+      const queue = unsaved.get(key);
+      if (queue) {
+        // Keep the first unacknowledged edit and coalesce later keystrokes.
+        const [scope, id, , draft] = args;
+        queue[1] = { ...edit, args: [scope, id, queue[0].args[3]?.body ?? null, draft] };
+      } else {
+        unsaved.set(key, [edit]);
+      }
+      try {
+        await flush(key);
+      } catch (error) {
+        if (!queue) {
+          throw error;
+        }
+      }
+    });
+  }
+
+  async function flushDrafts() {
+    const retry = writes.then(async () => {
+      for (const key of unsaved.keys()) {
+        await flush(key);
+      }
+    });
+    // Keep retries in the same queue, but let a failed refresh reject its caller.
+    writes = retry.catch(() => {});
+    await retry;
   }
 
   function subscribe<T>(name: string, callback: (event: T) => void) {
@@ -122,9 +175,7 @@ export async function connectWebPanel() {
   }
   const bridge = {
     askReviewAssistant: (request) => invoke('askReviewAssistant', request),
-    changeReviewDraft: (...args) => {
-      void save('changeReviewDraft', args, args[1]);
-    },
+    changeReviewDraft,
     decreaseCodeFontSize: () => zoom(-1),
     getAgentSkillStatus: async () => defaultAgentSkillStatus,
     getConfig: async () => config,
@@ -137,7 +188,7 @@ export async function connectWebPanel() {
     getNarrativeWalkthrough: (...args) => invoke('getNarrativeWalkthrough', ...args),
     getRepositoryHistory: (...args) => invoke('getRepositoryHistory', ...args),
     getRepositoryState: async (source) => {
-      await writes;
+      await flushDrafts();
       return invoke('getRepositoryState', source);
     },
     getReviewProjects: async () => [],
@@ -157,9 +208,12 @@ export async function connectWebPanel() {
     onWalkthroughProgress: (callback) => subscribe('progress', callback),
     onWindowFullScreenChanged: noEvents,
     resetCodeFontSize: () => update({ codeFontSize: CODE_FONT_SIZE_DEFAULT }),
-    saveReviewProgress: (change) => save('saveReviewProgress', [change]),
-    sendFeedback: (markdown) => invoke('sendFeedback', markdown),
-    setDiffStyle: (diffStyle) => update({ diffStyle }),
+    saveReviewProgress: (change) => save(() => invoke<void>('saveReviewProgress', change)),
+    sendFeedback: (markdown, comments) => invoke('sendFeedback', markdown, comments),
+    setDiffStyle: (diffStyle) => {
+      explicitStyle = true;
+      return update({ diffStyle });
+    },
     setProductionFirst: (productionFirst) => update({ productionFirst }),
     setShowOutdated: (showOutdated) => update({ showOutdated }),
     setWordWrap: (wordWrap) => update({ wordWrap }),

@@ -132,7 +132,11 @@ codiff -w a1b2c3d
 
 Run `codiff --web` in a repository and open the printed URL in a browser or an app's local browser panel. Keep the command running. Use `codiff --web HEAD`, a branch, or a range to choose a revision. Add `-w` to generate a walkthrough or `--walkthrough-file <file>` to load one you already have. After installing the updated skill, use `$codiff web` in Codex or `/codiff web` in Claude Code instead of opening a desktop window.
 
-The panel shows the local diff, history, walkthroughs and change notifications. It saves inline comments and viewed hunks in Codiff's local review database. **Copy** copies Markdown. **Send** adds the comments and their diff context to the Codex or Claude Code conversation that started the panel, and the agent starts working on them. Started from anywhere else, the command prints them as a JSON line with `type: "feedback"` and `markdown`. **Ask** and walkthrough generation use the configured agent CLI, which may send code to its model provider. The panel cannot edit source files, commit, post to GitHub or upload a shared walkthrough.
+The panel shows the local diff, history, walkthroughs and change notifications. It saves inline comments and viewed hunks in Codiff's local review database. Narrow panels default to a unified diff without changing your saved layout.
+
+**Copy** copies all comments as Markdown. **Send** forwards new and edited comments with their diff context to the conversation that started the panel. A checkmark records the handoff while the panel server is running, including across browser reloads. Codex queues the message and attempts to resume the thread. Claude Code does not confirm delivery. When started outside either agent, the command prints a JSON line with `type: "feedback"` and `markdown`.
+
+**Ask** and walkthrough generation use the configured agent CLI, which may send code to its model provider. The panel cannot edit source files, commit, post to GitHub or upload a shared walkthrough.
 
 The URL grants access to this review and its agent actions. Keep it private, including the fragment after `#`. The server only listens on `127.0.0.1`, on port 26343 when it is free, so Codex can remember that you allowed it. It stops after five minutes without an initial connection, 30 seconds after the last panel disconnects, or immediately on Ctrl+C.
 

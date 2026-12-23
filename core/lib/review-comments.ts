@@ -343,7 +343,7 @@ export const getReviewCommentsDigest = (comments: ReadonlyArray<ReviewComment>) 
           comment.codexReply?.body,
         )}:${getCommentTextDigest(comment.codexReply?.error)}:${
           comment.remoteSubmit?.status ?? ''
-        }:${comment.remoteSubmit?.error ?? ''}:${comment.threadId ?? ''}:${
+        }:${comment.feedback?.status ?? ''}:${comment.feedback?.body === comment.body}:${comment.remoteSubmit?.error ?? ''}:${comment.threadId ?? ''}:${
           comment.canResolveThread === true ? '1' : '0'
         }:${comment.isThreadResolved === true ? '1' : '0'}`,
     )
@@ -589,6 +589,8 @@ export const mergeSavedReviewDrafts = (
     const local = previous.get(draft.id);
     previous.delete(draft.id);
     return local?.body === draft.body &&
+      local.feedback?.body === draft.feedback?.body &&
+      local.feedback?.status === draft.feedback?.status &&
       local.reviewedHead === draft.reviewedHead &&
       local.reviewedBase === draft.reviewedBase
       ? local
