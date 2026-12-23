@@ -4975,7 +4975,10 @@ test('Inbox settings save and clear a repo thread immediately and roll back a bu
   let blocked = false;
   let snapshot: typeof inboxSnapshot = {
     ...inboxSnapshot,
-    subscriptions: [{ repo }, { repo: 'owner/other', reviewThread: otherThread }],
+    subscriptions: [
+      { repo, webhooks: true },
+      { repo: 'owner/other', reviewThread: otherThread },
+    ],
   };
   const previous = Promise.withResolvers<{ threads: Array<typeof threadOption> }>();
   const inbox = vi.fn(async (request: InboxRequest) => {
@@ -5007,6 +5010,10 @@ test('Inbox settings save and clear a repo thread immediately and roll back a bu
   const picker = '[aria-label="Review thread for owner/project"]';
   const open = async () => {
     await click('.ib-sidebar .ib-nav.ib-sub');
+    if (snapshot.subscriptions.length === 2) {
+      expect(query('.ib-subscription [title="Webhooks"]')).toBeTruthy();
+      expect(query('.ib-subscription [title="Polling every 3 minutes"]')).toBeTruthy();
+    }
     await click(picker);
   };
   await waitFor(() => expect(query('.ib-details')).toBeTruthy());

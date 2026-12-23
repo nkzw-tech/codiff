@@ -119,19 +119,18 @@ struct SyncSchedule {
 }
 
 impl SyncSchedule {
-    fn select(
-        &mut self,
-        repos: &[String],
-        relay: Option<&(Vec<String>, i64)>,
-        at: i64,
-    ) -> Vec<String> {
-        let interval = if relay.is_some() { 900 } else { 180 };
+    fn select(&mut self, repos: &[String], relay: Option<&relay::Batch>, at: i64) -> Vec<String> {
         self.refreshed.retain(|repo, _| repos.contains(repo));
         let mut selected = vec![];
         for repo in repos {
             if let Some(&(last, done)) = self.refreshed.get(repo) {
-                let changed = relay.is_some_and(|(changed, cursor)| {
-                    changed.contains(repo) && (done != Some(*cursor) || at - last >= 180)
+                let interval = if relay.is_some_and(|batch| batch.webhooks.contains(repo)) {
+                    900
+                } else {
+                    180
+                };
+                let changed = relay.is_some_and(|batch| {
+                    batch.changed.contains(repo) && (done != Some(batch.cursor) || at - last >= 180)
                 });
                 if !changed && at - last < interval {
                     continue;
@@ -155,6 +154,7 @@ async fn watch(db: &Connection) -> Result<()> {
             let repos = repositories(db)?;
             let configured = prefs["relayUrl"].is_string();
             if !configured {
+                db.execute("DELETE FROM webhook_repositories", [])?;
                 db.execute("DELETE FROM jobs WHERE id='relay'", [])?;
             }
             // Let a newly paired device confirm the link before it has subscriptions.
@@ -166,6 +166,7 @@ async fn watch(db: &Connection) -> Result<()> {
                         Some(batch)
                     }
                     Err(error) => {
+                        db.execute("DELETE FROM webhook_repositories", [])?;
                         if prefs["connected"] == true {
                             report(
                                 db,
@@ -183,7 +184,7 @@ async fn watch(db: &Connection) -> Result<()> {
                 None
             };
             let selected = schedule.select(&repos, relay.as_ref(), now());
-            let cursor = relay.as_ref().map(|(_, cursor)| *cursor);
+            let cursor = relay.as_ref().map(|batch| batch.cursor);
             if !selected.is_empty()
                 && let Err(error) = sync(db, &selected, |repo| {
                     schedule.refreshed.insert(repo.to_owned(), (now(), cursor));
@@ -194,8 +195,8 @@ async fn watch(db: &Connection) -> Result<()> {
                 sleep(Duration::from_secs(30)).await;
                 continue;
             }
-            if let Some((_, cursor)) = relay {
-                relay::acknowledge(db, cursor)?;
+            if let Some(batch) = relay {
+                relay::acknowledge(db, batch.cursor)?;
             }
             // Cursor equality only suppresses replay while retrying a failed
             // batch. A denied repository can be due again with the same cursor.
@@ -319,11 +320,21 @@ mod schedule_tests {
     fn newer_relay_delivery_always_wakes_a_previously_successful_repo() {
         let mut schedule = SyncSchedule::default();
         let repos = vec!["org/a".to_owned(), "org/b".to_owned()];
+        let mut batch = relay::Batch {
+            cursor: 100,
+            changed: repos.iter().cloned().collect(),
+            webhooks: repos[..1].iter().cloned().collect(),
+        };
         schedule.refreshed.insert(repos[0].clone(), (10, Some(100)));
-        assert_eq!(schedule.select(&repos, Some(&(repos.clone(), 100)), 40), repos[1..]);
-        assert_eq!(schedule.select(&repos, Some(&(repos.clone(), 101)), 70), repos);
+        assert_eq!(schedule.select(&repos, Some(&batch), 40), repos[1..]);
+        batch.cursor = 101;
+        assert_eq!(schedule.select(&repos, Some(&batch), 70), repos);
+        batch.changed.clear();
+        schedule.refreshed.insert(repos[1].clone(), (0, None));
         schedule.refreshed.insert(repos[0].clone(), (0, None));
-        assert!(schedule.select(&repos[..1], Some(&(vec![], 100)), 899).is_empty());
-        assert_eq!(schedule.select(&repos[..1], Some(&(vec![], 100)), 900), repos[..1]);
+        assert!(schedule.select(&repos, Some(&batch), 179).is_empty());
+        assert_eq!(schedule.select(&repos, Some(&batch), 180), repos[1..]);
+        assert!(schedule.select(&repos[..1], Some(&batch), 899).is_empty());
+        assert_eq!(schedule.select(&repos[..1], Some(&batch), 900), repos[..1]);
     }
 }

@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fmt::Write;
 use std::process::Stdio;
 use std::sync::LazyLock;
@@ -13,7 +14,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use uuid::Uuid;
 
-use super::super::{now, save_settings, settings, validate_repo};
+use super::super::{save_settings, settings, validate_repo};
 
 const DEFAULT_RELAY: &str = "https://codiff.dev";
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS inbox_relay (
@@ -29,7 +30,6 @@ struct Link {
     origin: String,
     token: String,
     cursor: i64,
-    retry_after: i64,
 }
 
 fn validate_origin(value: &str) -> Result<&str> {
@@ -53,18 +53,9 @@ fn validate_origin(value: &str) -> Result<&str> {
 fn load(db: &Connection) -> Result<Option<Link>> {
     db.execute_batch(TABLE)?;
     Ok(db
-        .query_row(
-            "SELECT origin,token,cursor,retry_after FROM inbox_relay WHERE id=1",
-            [],
-            |row| {
-                Ok(Link {
-                    origin: row.get(0)?,
-                    token: row.get(1)?,
-                    cursor: row.get(2)?,
-                    retry_after: row.get(3)?,
-                })
-            },
-        )
+        .query_row("SELECT origin,token,cursor FROM inbox_relay WHERE id=1", [], |row| {
+            Ok(Link { origin: row.get(0)?, token: row.get(1)?, cursor: row.get(2)? })
+        })
         .optional()?)
 }
 
@@ -157,6 +148,7 @@ pub async fn disconnect(db: &Connection) -> Result<()> {
     let tx = db.unchecked_transaction()?;
     let link = load(&tx)?;
     tx.execute("DELETE FROM inbox_relay", [])?;
+    tx.execute("DELETE FROM webhook_repositories", [])?;
     save_settings(&tx, &json!({"connected":false,"relayUrl":null}))?;
     tx.commit()?;
     if let Some(link) = link {
@@ -168,18 +160,31 @@ pub async fn disconnect(db: &Connection) -> Result<()> {
 #[derive(Deserialize)]
 struct Changes {
     changed: Vec<String>,
-    denied: Vec<String>,
+    // A relay predating per-repo confirmation can still wake the daemon.
+    #[serde(default)]
+    webhooks: Vec<String>,
     cursor: i64,
     through: Option<i64>,
 }
 
-fn mark(db: &Connection, link: &Link, offered: Option<i64>, retry_after: i64) -> Result<()> {
+fn mark(
+    db: &Connection,
+    link: &Link,
+    offered: Option<i64>,
+    webhooks: &HashSet<String>,
+) -> Result<()> {
     let tx = db.unchecked_transaction()?;
     let count = tx.execute(
-        "UPDATE inbox_relay SET offered=max(offered,?1),retry_after=?3 WHERE token=?2",
-        params![offered.unwrap_or_default(), link.token, retry_after],
+        "UPDATE inbox_relay SET offered=max(offered,?1) WHERE token=?2",
+        params![offered.unwrap_or_default(), link.token],
     )?;
     ensure!(count == 1, "Inbox device changed during sync");
+    let confirmed = serde_json::to_string(webhooks)?;
+    tx.execute(
+        "DELETE FROM webhook_repositories WHERE repo NOT IN (SELECT value FROM json_each(?1))",
+        [&confirmed],
+    )?;
+    tx.execute("INSERT OR IGNORE INTO webhook_repositories(repo) SELECT repo FROM subscriptions WHERE repo IN (SELECT value FROM json_each(?1))", [&confirmed])?;
     if settings(&tx)?["connected"] != offered.is_some() {
         save_settings(&tx, &json!({"connected":offered.is_some()}))?;
     }
@@ -187,15 +192,21 @@ fn mark(db: &Connection, link: &Link, offered: Option<i64>, retry_after: i64) ->
     Ok(())
 }
 
-pub async fn changes(db: &Connection, repos: &[String]) -> Result<(Vec<String>, i64)> {
+#[derive(Default)]
+pub struct Batch {
+    pub changed: HashSet<String>,
+    pub webhooks: HashSet<String>,
+    pub cursor: i64,
+}
+
+pub async fn changes(db: &Connection, repos: &[String]) -> Result<Batch> {
     let link = load(db)?.context("Inbox relay is not configured")?;
     for repo in repos {
         validate_repo(repo)?;
     }
-    let mut changed = Vec::new();
+    let mut changed = HashSet::new();
+    let mut webhooks = HashSet::new();
     let mut cursor = link.cursor;
-    let mut retry_after = link.retry_after;
-    let retry_denied = now() >= retry_after;
     // Confirm the device link before sending repository names. The same
     // empty request lets a user pair before subscribing to anything.
     let probe = repos.is_empty() || settings(db)?["connected"] != true;
@@ -207,7 +218,7 @@ pub async fn changes(db: &Connection, repos: &[String]) -> Result<(Vec<String>, 
         }
         let (status, body) = post(&link, "changes", &request).await?;
         if status == 401 {
-            mark(db, &link, None, 0)?;
+            mark(db, &link, None, &HashSet::new())?;
             bail!("Inbox device is not connected");
         }
         ensure!(status == 200, "Inbox relay returned HTTP {status}");
@@ -227,22 +238,12 @@ pub async fn changes(db: &Connection, repos: &[String]) -> Result<(Vec<String>, 
             "Invalid relay page boundary"
         );
         cursor = cursor.max(response.cursor);
-        // Reconcile denied repositories locally. An untrusted relay must never
-        // be able to add a new subscription or change the spelling of one.
-        // Keep the ordinary local poll interval for repos without installation access.
-        if retry_denied && !response.denied.is_empty() {
-            retry_after = now() + 180;
-        }
-        for repo in
-            response.changed.into_iter().chain(response.denied.into_iter().filter(|_| retry_denied))
-        {
-            if chunk.contains(&repo) && !changed.contains(&repo) {
-                changed.push(repo);
-            }
-        }
+        // Only accept exact local subscriptions from this page.
+        changed.extend(response.changed.into_iter().filter(|repo| chunk.contains(repo)));
+        webhooks.extend(response.webhooks.into_iter().filter(|repo| chunk.contains(repo)));
     }
-    mark(db, &link, Some(cursor), retry_after)?;
-    Ok((changed, cursor))
+    mark(db, &link, Some(cursor), &webhooks)?;
+    Ok(Batch { changed, webhooks, cursor })
 }
 
 pub fn acknowledge(db: &Connection, cursor: i64) -> Result<()> {
@@ -257,11 +258,7 @@ mod tests {
     use std::net::TcpListener;
 
     fn db() -> Result<Connection> {
-        let db = Connection::open_in_memory()?;
-        db.execute_batch(
-            "CREATE TABLE preferences(id INTEGER PRIMARY KEY,document TEXT NOT NULL)",
-        )?;
-        Ok(db)
+        crate::inbox::init(Connection::open_in_memory()?)
     }
 
     #[test]
@@ -337,6 +334,7 @@ mod tests {
                 let reply = json!({
                     "changed": ["org/private","other/repo"],
                     "denied": ["org/local"],
+                    "webhooks": ["org/private","other/repo"],
                     "cursor": 42,
                     "through":45,
                 })
@@ -346,18 +344,30 @@ mod tests {
                     reply.len()).unwrap();
             }
         });
-        let repos = vec!["org/private".into(), "org/local".into()];
+        let repos = vec!["org/private".to_owned(), "org/local".to_owned()];
+        for repo in &repos {
+            crate::inbox::subscribe(&db, repo, None)?;
+        }
         assert!(changes(&db, &repos).await.is_err());
         assert_eq!(settings(&db)?["connected"], false);
-        assert_eq!(changes(&db, &repos).await?, (repos.clone(), 42));
+        let batch = changes(&db, &repos).await?;
+        assert_eq!(batch.webhooks, HashSet::from([repos[0].clone()]));
+        assert_eq!(batch.changed, batch.webhooks);
+        assert_eq!(batch.cursor, 42);
+        let subscriptions = crate::inbox::snapshot(&db)?["subscriptions"].clone();
+        assert_eq!(
+            subscriptions,
+            json!([{"repo":"org/local"},{"repo":"org/private","webhooks":true}])
+        );
         assert_eq!(settings(&db)?["connected"], true);
         assert_eq!(load(&db)?.unwrap().cursor, 0);
         acknowledge(&db, 43)?;
         assert_eq!(load(&db)?.unwrap().cursor, 0);
         acknowledge(&db, 42)?;
-        assert_eq!(changes(&db, &repos).await?, (vec!["org/private".to_owned()], 42));
+        assert_eq!(changes(&db, &repos).await?.changed, batch.changed);
         let many = (0..101).map(|i| format!("org/repo{i}")).collect::<Vec<_>>();
-        assert_eq!(changes(&db, &many).await?, (vec![], 42));
+        assert!(changes(&db, &many).await?.changed.is_empty());
+        assert!(crate::inbox::snapshot(&db)?["subscriptions"][1]["webhooks"].is_null());
         disconnect(&db).await?;
         assert_eq!(settings(&db)?["connected"], false);
         assert!(load(&db)?.is_none());

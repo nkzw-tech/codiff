@@ -1,11 +1,12 @@
+import { ArrowsClockwiseIcon } from '@phosphor-icons/react/ArrowsClockwise';
 import { ArrowSquareOutIcon } from '@phosphor-icons/react/ArrowSquareOut';
 import { CaretLeftIcon } from '@phosphor-icons/react/CaretLeft';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { ChatTextIcon } from '@phosphor-icons/react/ChatText';
 import { CheckIcon } from '@phosphor-icons/react/Check';
-import { GithubLogoIcon } from '@phosphor-icons/react/GithubLogo';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/MagnifyingGlass';
 import { PlusIcon } from '@phosphor-icons/react/Plus';
+import { WebhooksLogoIcon } from '@phosphor-icons/react/WebhooksLogo';
 import { useEffect, useState } from 'react';
 import type { InboxRepository, ReviewThread, ReviewThreadOption } from '../../../inbox.ts';
 import { useInboxActions } from '../../data/inbox.ts';
@@ -34,6 +35,16 @@ export function ThreadLink({
   );
 }
 
+export function RepositorySync({ webhooks }: Pick<InboxRepository, 'webhooks'>) {
+  const Icon = webhooks ? WebhooksLogoIcon : ArrowsClockwiseIcon;
+  const title = webhooks ? 'Webhooks' : 'Polling every 3 minutes';
+  return (
+    <span aria-label={title} className={webhooks ? 'ib-ready' : 'ib-sub'} role="img" title={title}>
+      <Icon aria-hidden="true" size={16} />
+    </span>
+  );
+}
+
 export function ThreadCard({
   busy,
   choose,
@@ -53,7 +64,7 @@ export function ThreadCard({
     <div className="ib-job ib-subscription">
       {!compact && (
         <div className="ib-row">
-          <GithubLogoIcon />
+          <RepositorySync webhooks={repository.webhooks} />
           <strong className="ib-sp ib-ellipsis" title={repository.repo}>
             {repository.repo}
           </strong>

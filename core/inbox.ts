@@ -5,7 +5,12 @@ export type InboxStatus = 'ready' | 'feedback' | 'decision' | 'waiting' | 'merge
 
 export type ReviewThread = { id: string; name: string };
 export type ReviewThreadOption = ReviewThread & { cwd: string; updatedAt: number };
-export type InboxRepository = { path?: string; repo: string; reviewThread?: ReviewThread };
+export type InboxRepository = {
+  path?: string;
+  repo: string;
+  reviewThread?: ReviewThread;
+  webhooks?: boolean;
+};
 
 export type InboxFinding = { body: string; line?: number; path?: string; title: string };
 

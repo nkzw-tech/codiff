@@ -179,7 +179,7 @@ New threads use Codiff’s configured model and reasoning effort. When resuming 
 
 Use `codiff inbox show 'owner/project#42' --json` to inspect the evidence. The worker rechecks the revision before accepting the result. A failed re-review retires the earlier recommendation. In `automate` mode, a finding or decision starts a follow-up discussion. Suggested feedback stays local until you submit it.
 
-A [paired webhook relay](inbox-relay.md) is optional. The worker checks it every 15 seconds, reconciles every 15 minutes, and falls back to local polling every three minutes without a working relay. Configure repository access in both GitHub and Codiff.
+A [paired webhook relay](inbox-relay.md) is optional. The worker checks the relay every 15 seconds and reconciles webhook-covered repositories every 15 minutes. Other subscriptions poll GitHub every three minutes, including public repositories without an installation. In Settings → Inbox, hover the icon next to a subscribed repository to see its sync mode.
 
 ## Query from an agent
 

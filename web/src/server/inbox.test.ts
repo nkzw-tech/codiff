@@ -19,6 +19,13 @@ const payload = {
   repository: { full_name: 'owner/private', id: 22 },
 };
 
+const app = {
+  account: { login: 'owner' },
+  events: ['pull_request'],
+  id: 7,
+  repository_selection: 'all',
+  suspended_at: null,
+};
 const setup = () => {
   const db = new DatabaseSync(':memory:');
   db.exec(
@@ -60,7 +67,9 @@ const setup = () => {
       'x-hub-signature-256':
         'sha256=' + createHmac('sha256', secret).update(signedBody).digest('hex'),
     });
-  const fetchMock = vi.fn(async () => github());
+  const fetchMock = vi.fn(async (url: string) =>
+    url.endsWith('/graphql') ? github() : Response.json({ installations: [app], total_count: 1 }),
+  );
   vi.stubGlobal('fetch', fetchMock);
   return { auth, db, env, fetchMock, github, hook, post, send };
 };
@@ -136,7 +145,12 @@ test('coalesces updates, excludes expired and unauthorized signals and rejects o
   db.exec("INSERT INTO InboxDelivery VALUES (1,'expired',22)");
   await hook('check_run', { ...payload, repository: { id: 99 } });
   const poll = (cursor = 0) => post('changes', { cursor, repos });
-  expect(await (await poll()).json()).toEqual({ changed: [], cursor: 0, denied: [repos[1]] });
+  expect(await (await poll()).json()).toEqual({
+    changed: [],
+    cursor: 0,
+    denied: [repos[1]],
+    webhooks: [repos[0]],
+  });
   for (const event of [
     'pull_request_review',
     'pull_request_review_comment',
@@ -147,7 +161,12 @@ test('coalesces updates, excludes expired and unauthorized signals and rejects o
     expect((await hook(event)).ok).toBe(true);
   }
   const result = (await (await poll()).json()) as { cursor: number };
-  expect(result).toEqual({ changed: [repos[0]], cursor: expect.any(Number), denied: [repos[1]] });
+  expect(result).toEqual({
+    changed: [repos[0]],
+    cursor: expect.any(Number),
+    denied: [repos[1]],
+    webhooks: [repos[0]],
+  });
   expect(await (await poll(result.cursor)).json()).toEqual({ ...result, changed: [] });
   await hook();
   fetchMock.mockImplementationOnce(async () => github(11, false));
@@ -155,6 +174,7 @@ test('coalesces updates, excludes expired and unauthorized signals and rejects o
     changed: [],
     cursor: result.cursor,
     denied: repos,
+    webhooks: [],
   });
   expect(((await (await poll(result.cursor)).json()) as { cursor: number }).cursor).toBeGreaterThan(
     result.cursor,
@@ -206,9 +226,86 @@ test('uses the first page boundary for large subscription lists', async () => {
     changed: [],
     cursor: 0,
     denied: [],
+    webhooks: ['owner/private'],
   });
   expect(await (await post('changes', poll)).json()).toMatchObject({ changed: ['owner/private'] });
   db.exec('UPDATE user SET banned=1');
   expect((await post('changes', poll)).status).toBe(401);
+  db.close();
+});
+
+test('public visibility does not imply installation, and cached coverage never grants access', async () => {
+  const { db, fetchMock, post } = setup();
+  await post('connect', { device });
+  const cache = new Map<string, Response>();
+  vi.stubGlobal('caches', {
+    open: async () => ({
+      match: async (key: string) => cache.get(key)?.clone(),
+      put: async (key: string, response: Response) => cache.set(key, response),
+    }),
+  });
+  const repos = [
+    'Owner/selected',
+    'owner/other',
+    'external/public',
+    'suspended/project',
+    'old/app',
+    'whole/repo',
+  ];
+  const poll = async () => (await post('changes', { cursor: 0, repos })).json();
+  const pages: Array<string> = [];
+  let access = true;
+  fetchMock.mockImplementation(async (url) => {
+    if (url.endsWith('/graphql')) {
+      return Response.json({
+        data: {
+          viewer: { databaseId: 11 },
+          ...Object.fromEntries(
+            repos.map((nameWithOwner, i) => [
+              'r' + i,
+              access ? { databaseId: i + 22, nameWithOwner } : null,
+            ]),
+          ),
+        },
+      });
+    }
+    const { pathname, searchParams } = new URL(url);
+    const page = Number(searchParams.get('page'));
+    pages.push(pathname + '#' + page);
+    if (pathname === '/user/installations') {
+      return Response.json({
+        installations:
+          page === 1
+            ? [
+                { ...app, account: { login: 'suspended' }, suspended_at: '2026-01-01' },
+                { ...app, account: { login: 'old' }, events: ['issues'] },
+                { ...app, account: { login: 'whole' } },
+              ]
+            : [{ ...app, repository_selection: 'selected' }],
+        total_count: 101,
+      });
+    }
+    return Response.json({ repositories: [{ id: page === 1 ? 999 : 22 }], total_count: 101 });
+  });
+  const expected = { denied: repos.slice(1, 5), webhooks: [repos[0], repos[5]] };
+  expect(await poll()).toMatchObject(expected);
+  expect(await poll()).toMatchObject(expected);
+  expect(pages).toEqual([
+    '/user/installations#1',
+    '/user/installations#2',
+    '/user/installations/7/repositories#1',
+    '/user/installations/7/repositories#2',
+  ]);
+  expect([...cache.values()][0].headers.get('cache-control')).toContain('max-age=180');
+  access = false;
+  expect(await poll()).toMatchObject({ denied: repos, webhooks: [] });
+  access = true;
+  cache.clear();
+  fetchMock
+    .mockImplementationOnce(async () => github())
+    .mockImplementationOnce(async () => new Response(null, { status: 403 }));
+  expect(
+    await (await post('changes', { cursor: 0, repos: ['owner/private'] })).json(),
+  ).toMatchObject({ denied: ['owner/private'], webhooks: [] });
   db.close();
 });

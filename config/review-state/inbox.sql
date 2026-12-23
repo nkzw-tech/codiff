@@ -9,6 +9,11 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   path TEXT
 ) WITHOUT ROWID;
 
+-- Only subscriptions confirmed by the paired relay use the longer sync interval.
+CREATE TABLE IF NOT EXISTS webhook_repositories (
+  repo TEXT COLLATE NOCASE PRIMARY KEY REFERENCES subscriptions(repo) ON DELETE CASCADE
+) WITHOUT ROWID;
+
 -- A repository owns the conversation. PR history keeps the thread that
 -- produced each verdict, even when the user connects a different thread.
 CREATE TABLE IF NOT EXISTS review_threads (

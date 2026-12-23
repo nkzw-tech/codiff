@@ -1,5 +1,6 @@
 import { readRequestText, type SharingEnv } from '@nkzw/codiff-service/api';
 import { z } from 'zod';
+import { webhookCoverage } from './inbox-coverage.ts';
 
 type InboxEnv = Pick<SharingEnv, 'DB' | 'PUBLIC_ORIGIN'> & { INBOX_WEBHOOK_SECRET?: string };
 type InboxAuth = {
@@ -171,16 +172,13 @@ const authorizedRepos = async (repos: Array<string>, account: GitHubAccount, aut
     return null;
   }
   const allowed = new Map<number, string>();
-  const denied: Array<string> = [];
   for (const [index, repo] of repos.entries()) {
     const match = githubRepo.safeParse(data['r' + index]);
     if (match.success && match.data.nameWithOwner.toLowerCase() === repo.toLowerCase()) {
       allowed.set(match.data.databaseId, repo);
-    } else {
-      denied.push(repo);
     }
   }
-  return { allowed, denied };
+  return { allowed, token };
 };
 const readBody = async (request: Request) => {
   const body = await readRequestText(request, 32 * 1024);
@@ -261,7 +259,9 @@ const handle = async (request: Request, env: InboxEnv, auth: InboxAuth) => {
   if (!grant) {
     return fail(401);
   }
-  const { allowed, denied } = grant;
+  const { allowed, token } = grant;
+  const covered = await webhookCoverage(url.origin, account.accountId, token, allowed);
+  const webhooks = new Set([...allowed].filter(([id]) => covered.has(id)).map(([, repo]) => repo));
   // Recheck the link and account in the same read as the wake signals.
   // A device can disconnect while GitHub is authorizing its repositories.
   // The first full page also gives the client a common upper bound for later
@@ -298,9 +298,11 @@ const handle = async (request: Request, env: InboxEnv, auth: InboxAuth) => {
       repository === null ? [] : [allowed.get(repository)],
     ),
     cursor: next,
-    denied,
+    // Older clients also poll repositories the relay lists as denied.
+    denied: repos.filter((repo) => !webhooks.has(repo)),
     through:
       repos.length === 100 ? (input.data.through ?? Math.max(next, results[0].through)) : undefined,
+    webhooks: [...webhooks],
   });
 };
 export const handleInboxRequest = async (request: Request, env: InboxEnv, auth: InboxAuth) => {

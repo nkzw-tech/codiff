@@ -152,6 +152,7 @@ const repository = dataView<Repository>('Repository')({
   path: true,
   repo: true,
   reviewThread: true,
+  webhooks: true,
 });
 const inbox = dataView<Inbox>('Inbox')({
   error: true,
@@ -204,7 +205,7 @@ export const inboxSchema = clientSchema({
     },
     PullRequest: { defaults, view: pullRequest },
     Repository: {
-      defaults: (id) => ({ id, path: undefined, reviewThread: undefined }),
+      defaults: (id) => ({ id, path: undefined, reviewThread: undefined, webhooks: false }),
       view: repository,
     },
     Revision: { defaults, view: revision },
@@ -486,11 +487,12 @@ function stageSnapshot(store: Store, snapshot: InboxSnapshot) {
       }),
     ),
     loaded: true,
-    subscriptions: snapshot.subscriptions.map(({ path, repo, reviewThread }) => ({
+    subscriptions: snapshot.subscriptions.map(({ path, repo, reviewThread, webhooks }) => ({
       id: prKey(repo),
       path,
       repo,
       reviewThread,
+      webhooks: !!webhooks,
     })),
     ...(!before?.settings || !sameSettings(before.settings, settings) ? { settings } : {}),
   });

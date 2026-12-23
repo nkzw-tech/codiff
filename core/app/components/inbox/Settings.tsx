@@ -33,7 +33,7 @@ import {
 import { message, type Actions } from './model.ts';
 import { NotificationScope, NotificationSettings, Teach } from './NotificationSettings.tsx';
 import { Sheet, useOperation } from './Parts.tsx';
-import { ThreadCard, ThreadPicker } from './ReviewThreads.tsx';
+import { RepositorySync, ThreadCard, ThreadPicker } from './ReviewThreads.tsx';
 const categories = [
   ['settings', 'General', GearIcon],
   appearanceCategory,
@@ -181,6 +181,9 @@ function RepositoryPicker({
                 <span className="ib-ellipsis" title={r.repo}>
                   {r.repo.split('/')[1]}
                 </span>
+                {r.webhooks !== undefined && checked.has(r.repo.toLowerCase()) && (
+                  <RepositorySync webhooks={r.webhooks} />
+                )}
               </label>
             ))}
           </div>

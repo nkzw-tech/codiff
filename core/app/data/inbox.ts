@@ -67,7 +67,7 @@ const JobsView = view<Inbox>()({
 });
 const SettingsView = view<Inbox>()({ settings: true });
 const SubscriptionsView = view<Inbox>()({
-  subscriptions: { path: true, repo: true, reviewThread: true },
+  subscriptions: { path: true, repo: true, reviewThread: true, webhooks: true },
 });
 const RepositoriesView = view<Inbox>()({ listed: true, repositories: { repo: true } });
 const MergedView = view<Inbox>()({ merged: true });

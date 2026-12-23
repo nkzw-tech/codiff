@@ -1226,6 +1226,13 @@ dialog.ib-sheet::backdrop {
 .ib-thread-options button:hover:not(:disabled) {
   background: var(--hover-wash);
 }
+:is(.ib-subscription, .ib-choice) span[role='img'] {
+  display: inline-flex;
+  flex: none;
+}
+.ib-choice span[role='img'] {
+  margin-left: auto;
+}
 .ib-subscription > div {
   padding-block: 3px 10px;
   border-bottom: var(--ib-edge);

@@ -352,11 +352,15 @@ pub(super) fn filtered_snapshot(db: &Connection, filter: &Value) -> Result<Value
     let tx = db.unchecked_transaction()?;
     let subscriptions = tx
         .prepare(
-            "SELECT s.repo,s.path,t.thread_id,t.name FROM subscriptions s
+            "SELECT s.repo,s.path,t.thread_id,t.name,w.repo IS NOT NULL FROM subscriptions s
+                  LEFT JOIN webhook_repositories w ON s.repo=w.repo
                   LEFT JOIN review_threads t ON s.repo=t.repo ORDER BY s.repo",
         )?
         .query_map([], |row| {
             let mut entry = json!({"repo":row.get::<_,String>(0)?});
+            if row.get::<_, bool>(4)? {
+                entry["webhooks"] = json!(true);
+            }
             if let Some(path) = row.get::<_, Option<String>>(1)? {
                 entry["path"] = json!(path);
             }
