@@ -2421,6 +2421,152 @@ fn comments_paste_into_the_agent_rex_finds() {
 }
 
 #[test]
+fn returning_to_the_terminal_retries_a_failed_draft_deletion() {
+    let repo = review();
+    let mut session = Session::start(&repo, &[], None);
+    session.wait_for("fn top() {}");
+    session.send(b"jcRemove me\r");
+    session.wait_for_draft("Remove me");
+    let db = fail_draft_deletes(&session);
+    session.send(b"jd");
+    session.wait_for("Could not save drafts");
+    db.execute_batch("DROP TRIGGER fail_delete").unwrap();
+    session.send(b"\x1b[I");
+    session.wait_until("the draft deletion saved on focus", |_| {
+        db.query_row("SELECT NOT EXISTS (SELECT 1 FROM drafts)", [], |r| r.get(0)).unwrap()
+    });
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
+fn a_conflicting_deletion_keeps_the_other_edit_out_of_local_comments() {
+    let repo = review();
+    let mut session = Session::start(&repo, &[], None);
+    session.wait_for("fn top() {}");
+    session.send(b"jcOriginal\r");
+    session.wait_for_draft("Original");
+    let db = rusqlite::Connection::open(session.codiff_home.join("review-state.sqlite")).unwrap();
+    db.execute("UPDATE drafts SET document=json_set(document, '$.body', 'Other edit')", [])
+        .unwrap();
+    session.send(b"jd");
+    session.wait_for("Draft changed in another review");
+    session.send(b"\x1b[IgnjcNew comment\r");
+    let screen = session.wait_for_draft("New comment");
+    assert!(!screen.contains("Other edit"), "{screen}");
+    session.send(b"m");
+    assert!(session.wait_exit().success());
+    let output = String::from_utf8_lossy(&session.output_after_exit()).into_owned();
+    let (_, comments) = output.rsplit_once("# Address these Review Comments").unwrap();
+    assert!(comments.contains("New comment") && !comments.contains("Other edit"), "{comments}");
+    let mut bodies =
+        db.prepare("SELECT json_extract(document, '$.body') FROM drafts ORDER BY rowid").unwrap();
+    let bodies = bodies
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(bodies, ["Other edit", "New comment"]);
+}
+
+#[test]
+fn a_pending_deletion_does_not_hide_another_windows_edit() {
+    let repo = review();
+    let mut session = Session::start(&repo, &[], None);
+    let db = pending_deletion(&mut session);
+    db.execute(
+        "UPDATE drafts SET document=json_set(document, '$.body', 'Corrected text')
+         WHERE json_extract(document, '$.body')='Old text'",
+        [],
+    )
+    .unwrap();
+    session.send(b"\x1b[I");
+    // Deletion still fails, but the other draft must update immediately.
+    session.wait_for_draft("Corrected text");
+    db.execute_batch("DROP TRIGGER fail_delete").unwrap();
+    session.send(b"m");
+    assert!(session.wait_exit().success());
+    let output = String::from_utf8_lossy(&session.output_after_exit()).into_owned();
+    let (_, sent) = output.rsplit_once("# Address these Review Comments").unwrap();
+    assert!(
+        sent.contains("Corrected text")
+            && !sent.contains("Old text")
+            && !sent.contains("Remove me"),
+        "{sent}"
+    );
+}
+
+#[test]
+fn retrying_a_deletion_does_not_resend_a_draft_deleted_in_another_window() {
+    let repo = review();
+    let mut session = Session::start(&repo, &[], None);
+    let db = pending_deletion(&mut session);
+    db.execute_batch(
+        "DROP TRIGGER fail_delete;
+         DELETE FROM drafts WHERE json_extract(document, '$.body')='Old text';",
+    )
+    .unwrap();
+    session.send(b"\x1b[I");
+    session.wait_until("both deletions saved", |_| {
+        db.query_row("SELECT NOT EXISTS (SELECT 1 FROM drafts)", [], |r| r.get(0)).unwrap()
+    });
+    session.send(b"gnjcFresh comment\rm");
+    assert!(session.wait_exit().success());
+    let output = String::from_utf8_lossy(&session.output_after_exit()).into_owned();
+    let (_, sent) = output.rsplit_once("# Address these Review Comments").unwrap();
+    assert!(
+        sent.contains("Fresh comment") && !sent.contains("Old text") && !sent.contains("Remove me"),
+        "{sent}"
+    );
+}
+
+fn pending_deletion(session: &mut Session) -> rusqlite::Connection {
+    session.wait_for("fn top() {}");
+    session.send(b"jcOld text\r");
+    session.wait_for_draft("Old text");
+    session.send(b"jjjcRemove me\r");
+    session.wait_for_draft("Remove me");
+    let db = fail_draft_deletes(session);
+    session.send(b"jd");
+    session.wait_for("Could not save drafts");
+    db
+}
+
+fn fail_draft_deletes(session: &Session) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(session.codiff_home.join("review-state.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER fail_delete BEFORE DELETE ON drafts BEGIN SELECT RAISE(ABORT, 'busy'); END;",
+    )
+    .unwrap();
+    db
+}
+
+#[test]
+fn refreshing_does_not_resend_a_draft_whose_deletion_could_not_be_saved() {
+    let repo = review();
+    let (rex, program) = fake_program("rex", r#"echo '[{"block":"block:agent","agent":"Pi"}]'"#);
+    let env = [("CODIFF_REX_PATH", program.as_str()), ("REX_BLOCK", "block:own")];
+    let mut session = Session::start_env(&repo, &["--from-block", "block:from"], None, &env);
+    session.wait_for("fn top() {}");
+    session.send(b"jjjcFirst comment\rm");
+    session.wait_for("Pasted 1 comment into Pi");
+    let db = fail_draft_deletes(&session);
+    session.send(b"jd");
+    session.wait_for("Could not save drafts");
+    repo.write("src/app.rs", replace_line(&lines(200), 3, "fn fixed() {}"));
+    session.send(b"r");
+    session.wait_for("fn fixed() {}");
+    db.execute_batch("DROP TRIGGER fail_delete").unwrap();
+    session.send(b"gnjcSecond comment\rm");
+    session.wait_for("into Pi");
+    let sent = read_json(&rex.path().join("input"));
+    let text = sent["text"].as_str().unwrap();
+    assert!(text.contains("Second comment") && !text.contains("First comment"), "{text}");
+    session.send(b"q");
+    assert!(session.wait_exit().success());
+}
+
+#[test]
 fn comments_on_their_way_go_once() {
     let (mut session, rex) =
         send_comments_in_rex(r#"[{"block":"block:agent","agent":"Claude Code"}]"#, "1");
