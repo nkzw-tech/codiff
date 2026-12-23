@@ -288,6 +288,40 @@ fn open_explains_invalid_folders_and_remembers_the_checkout_across_prs() {
 }
 
 #[test]
+fn checkout_accepts_github_organization_ssh_certificates() {
+    let f = Fixture::new();
+    f.add_remote("origin", "org-12345@github.com:Org/Project.git");
+    let saved = f.run(&["set-checkout", "org/project", "--path", "upstream"]);
+    let expected = f.home.path().join("upstream").canonicalize().unwrap();
+    assert_eq!(f.run(&["open", ID])["path"], json!(expected));
+    assert_eq!(saved["subscriptions"][0]["path"], json!(expected));
+}
+
+#[test]
+fn checkout_rejects_git_metadata_and_bare_repos_without_replacing_the_saved_path() {
+    let f = Fixture::new();
+    let url = "git@github.com:org/project.git";
+    f.add_remote("origin", url);
+    let saved = f.run(&["set-checkout", "org/project", "--path", "upstream"]);
+    for args in [
+        &["init", "--bare", "-q", "bare.git"][..],
+        &["-C", "bare.git", "remote", "add", "origin", url],
+    ] {
+        assert!(
+            Command::new("git").current_dir(f.home.path()).args(args).status().unwrap().success()
+        );
+    }
+    for path in ["upstream/.git", "bare.git"] {
+        for (action, target) in [("set-checkout", "org/project"), ("open", ID)] {
+            let out = f.call(&[action, target, "--path", path]);
+            assert!(!out.status.success(), "{action} accepted {path}");
+            assert!(String::from_utf8_lossy(&out.stderr).contains("working tree"));
+            assert_eq!(f.run(&["list"])["subscriptions"], saved["subscriptions"]);
+        }
+    }
+}
+
+#[test]
 fn set_checkout_updates_only_a_matching_subscription_without_needing_a_pr() {
     let f = Fixture::new();
     f.add_remote("origin", "git@github.com:org/empty.git");

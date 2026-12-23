@@ -60,13 +60,17 @@ async fn verify_checkout(dir: &Path, repo: &str) -> Result<()> {
     let Ok(remotes) = output(cmd, 8).await else {
         bail!("Git could not read this folder as a repository. Choose a checkout of {repo}.");
     };
-    let matches = remotes.lines().filter_map(|line| line.split_whitespace().nth(1)).any(|url| {
-        let url = url.trim_end_matches('/').trim_end_matches(".git");
-        ["https://github.com/", "git@github.com:", "ssh://git@github.com/"].iter().any(|prefix| {
-            url.strip_prefix(prefix).is_some_and(|name| name.eq_ignore_ascii_case(repo))
-        })
-    });
+    let matches = remotes
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .filter_map(codiff_core::source::github_repository)
+        .any(|(owner, name)| format!("{owner}/{name}").eq_ignore_ascii_case(repo));
     ensure!(matches, "This checkout has no Git remote for {repo}. Choose another folder.");
+
+    // A bare repository or .git directory can list remotes but cannot open a diff.
+    let mut root = Command::new("git");
+    root.arg("-C").arg(dir).args(["rev-parse", "--show-toplevel"]);
+    ensure!(output(root, 8).await.is_ok(), "Choose a working tree for {repo}.");
     Ok(())
 }
 
