@@ -125,6 +125,11 @@ export const flagDefinitions = [
     type: 'string',
   },
   {
+    description: 'Serve a private local review and print its URL.',
+    name: 'web',
+    type: 'boolean',
+  },
+  {
     description: 'Print the narrative walkthrough authoring guide and schema, then exit.',
     name: 'walkthrough-guide',
     type: 'boolean',
@@ -461,6 +466,12 @@ export const parseArguments = (args) => {
       isCommitRef(repositoryPath, rangeCandidate.head)
         ? rangeCandidate
         : null;
+    if (!range && values.web === true) {
+      const { base, head, symmetric } = rangeCandidate;
+      throw new Error(
+        `Could not resolve range ${base}${symmetric ? '...' : '..'}${head}: both ends must be commits.`,
+      );
+    }
   }
   if (!range && !commitRef && !branchRef && sourceCandidate) {
     const source = resolveSourceCandidate(repositoryPath, sourceCandidate);
@@ -506,6 +517,7 @@ export const parseArguments = (args) => {
     requestedPath: resolve(requestedPath ?? process.cwd()),
     ...(values.share === true ? { share: true } : {}),
     version: values.version === true,
+    ...(values.web === true ? { web: true } : {}),
     walkthrough: values.walkthrough === true || values.share === true,
     ...(values['walkthrough-guide'] === true ? { walkthroughGuide: true } : {}),
     ...(walkthroughContextPath ? { walkthroughContextPath: resolve(walkthroughContextPath) } : {}),

@@ -3,6 +3,7 @@ import { CaretUpIcon as CaretUp } from '@phosphor-icons/react/CaretUp';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { CheckIcon as Check } from '@phosphor-icons/react/Check';
 import { CheckCircleIcon as CheckCircle } from '@phosphor-icons/react/CheckCircle';
+import { PaperPlaneTiltIcon as PaperPlaneTilt } from '@phosphor-icons/react/PaperPlaneTilt';
 import { PowerIcon as Power } from '@phosphor-icons/react/Power';
 import { SealQuestionIcon as SealQuestion } from '@phosphor-icons/react/SealQuestion';
 import { WarningOctagonIcon as WarningOctagon } from '@phosphor-icons/react/WarningOctagon';
@@ -472,9 +473,11 @@ export function DiffSearchPanel({
 
 export function EarlierReviewDrafts({
   comments,
+  description = 'Copy any feedback you want to keep, then discard these drafts to submit your review.',
   onDiscard,
 }: {
   comments: ReadonlyArray<ReviewComment>;
+  description?: string;
   onDiscard: (id: string) => void;
 }) {
   if (!comments.length) {
@@ -483,7 +486,7 @@ export function EarlierReviewDrafts({
   return (
     <details className="earlier-review-drafts">
       <summary>Drafts from an earlier revision ({comments.length})</summary>
-      <p>Copy any feedback you want to keep, then discard these drafts to submit your review.</p>
+      <p>{description}</p>
       {comments.map((comment) => (
         <div key={comment.id}>
           <strong>
@@ -504,6 +507,49 @@ export function EarlierReviewDrafts({
         </div>
       ))}
     </details>
+  );
+}
+
+export function SendCommentsButton({
+  disabled,
+  getMarkdown,
+  sendFeedback,
+}: {
+  disabled: boolean;
+  getMarkdown: () => string;
+  sendFeedback: (markdown: string) => Promise<string>;
+}) {
+  const [sending, setSending] = useState(false);
+  const [sent, markSent] = useCopiedState(4000);
+  const [target, setTarget] = useState('');
+  const sendComments = async () => {
+    const text = getMarkdown();
+    if (!text || sending) {
+      return;
+    }
+    setSending(true);
+    try {
+      setTarget(await sendFeedback(text));
+      markSent();
+    } catch (error) {
+      window.alert(String(error));
+    } finally {
+      setSending(false);
+    }
+  };
+  const Icon = sent ? Check : PaperPlaneTilt;
+  return (
+    <button
+      aria-disabled={disabled || sending}
+      aria-label={sent ? `Sent to ${target}` : 'Send review comments to your agent'}
+      className="copy-comments-button"
+      onClick={() => void sendComments()}
+      title="Send review comments to your agent"
+      type="button"
+    >
+      <Icon aria-hidden size={15} weight="bold" />
+      <span aria-live="polite">{sending ? 'Sending…' : sent ? `Sent to ${target}` : 'Send'}</span>
+    </button>
   );
 }
 

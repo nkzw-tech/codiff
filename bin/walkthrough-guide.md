@@ -10,6 +10,8 @@ Codiff with `--walkthrough-file`. The terminal also accepts `--check` to verify 
 against the selected target without opening a review. The bundled skill launcher opens a review pane when configured in Rex. Otherwise, it opens the app
 when its input or output is redirected. In an interactive terminal it uses the configured interface.
 
+For a local browser panel, use `codiff --web --walkthrough-file <file> [target] [repository]` instead of sharing. Keep the process running and open its private loopback URL. Comments the user sends arrive in the Codex or Claude Code conversation that started it. Elsewhere they are printed as `feedback` JSON lines. The panel accepts local Git targets and does not offer commits.
+
 Default to the **staged** diff (`git diff --staged`). If the user named a target, use that:
 a commit, branch, pull request, ref range, or repository path. If nothing is staged, fall back
 to the working tree (`git diff`) and say so. Anchor every `hunkId` against whichever diff you

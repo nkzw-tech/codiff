@@ -3032,6 +3032,7 @@ export function ReviewCodeView({
         const canRenderMarkdown = markdownPreview != null;
         const canEditMarkdown =
           canRenderMarkdown &&
+          !window.codiff?.webPanel &&
           !isReadOnly &&
           isEditableWorkingTreeSection(source.type, file, section);
         const isMarkdownPreview =
@@ -4264,6 +4265,7 @@ export function ReviewCodeView({
       clearCommentLineHighlight();
       if (
         (markdownPreviewSections.get(section.id) ?? renderMarkdownAs === 'preview') &&
+        !window.codiff?.webPanel &&
         isEditableWorkingTreeSection(source.type, file, section)
       ) {
         if (refreshingMarkdownSectionsRef.current.has(section.id)) {

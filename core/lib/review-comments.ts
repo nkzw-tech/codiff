@@ -455,6 +455,19 @@ export function getReviewDraftLineText(
   return row && getReviewPatchText(row.patchLines, row.patchLineIndex);
 }
 
+export const isDraftHiddenFromDiff = (state: RepositoryState, draft: ReviewComment) => {
+  const file = state.files.find((file) => file.path === draft.filePath);
+  const section = file?.sections.find((section) => section.id === draft.sectionId);
+  if (!file || !section) {
+    return true;
+  }
+  return (
+    (section.loadState ?? 'ready') === 'ready' &&
+    isLineReviewComment(draft) &&
+    !findReviewPatchRows(file, section, draft, true)
+  );
+};
+
 const getReviewCommentPatchContext = (
   file: ChangedFile,
   section: DiffSection,

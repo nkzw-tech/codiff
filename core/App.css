@@ -4140,17 +4140,17 @@ diffs-container .review-comment-thread {
   padding: 8px;
 }
 
-.copy-comments-button:hover:not(:disabled) {
+.copy-comments-button:hover:not(:disabled, [aria-disabled='true']) {
   background: rgb(127 127 127 / 0.14);
   color: var(--sidebar-text);
 }
 
-.copy-comments-button:active:not(:disabled) {
+.copy-comments-button:active:not(:disabled, [aria-disabled='true']) {
   background: rgb(127 127 127 / 0.2);
   color: var(--sidebar-text);
 }
 
-.copy-comments-button:disabled {
+.copy-comments-button:is(:disabled, [aria-disabled='true']) {
   color: var(--muted);
   cursor: default;
   opacity: 0.5;
@@ -4682,7 +4682,25 @@ diffs-container .review-comment-thread {
   justify-content: flex-end;
 }
 
+.panel-disconnected {
+  background: var(--text);
+  color: var(--app-bg);
+  inset: auto 0 0;
+  padding: 8px;
+  position: fixed;
+  text-align: center;
+  z-index: 1000;
+}
+
 @media (max-width: 720px) {
+  [data-web-panel] .review-top-bar {
+    gap: 4px;
+  }
+
+  [data-web-panel] .review-top-bar:has(.review-source-title) > .review-mode-control {
+    display: inline-flex;
+  }
+
   .review-top-bar-repository-slot,
   .review-top-bar-center,
   .review-top-bar-context {

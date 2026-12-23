@@ -231,6 +231,41 @@ const run = async () => {
   } = parsedArguments;
   let { pullRequestUrl } = parsedArguments;
 
+  if (parsedArguments.web) {
+    if (
+      parsedArguments.inbox ||
+      share ||
+      forcePublic ||
+      pullRequestUrl ||
+      pullRequestBranch ||
+      pullRequestNumber != null
+    ) {
+      throw new Error('--web only supports local Git reviews and cannot be combined with sharing.');
+    }
+    if (
+      walkthroughContextPath ||
+      agySessionId ||
+      claudeSessionId ||
+      codexSessionId ||
+      opencodeSessionId ||
+      piSessionId
+    ) {
+      throw new Error('--web does not attach agent sessions or context files.');
+    }
+    const { startWebPanel } = await import('../electron/web-panel.mjs');
+    const panel = await startWebPanel({
+      agentBackend,
+      repositoryPath: requestedPath,
+      source: getReviewSource({ branchRef, commitRef, range }),
+      walkthrough,
+      walkthroughFilePath,
+    });
+    process.once('SIGINT', panel.close);
+    process.once('SIGTERM', panel.close);
+    process.stdout.write(`${panel.url}\n`);
+    return;
+  }
+
   if (!pullRequestUrl && (pullRequestBranch || pullRequestNumber != null)) {
     try {
       pullRequestUrl = resolvePullRequestTargetUrl({

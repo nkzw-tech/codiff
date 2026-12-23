@@ -146,8 +146,10 @@ declare global {
       saveRepositoryFile: (request: SaveRepositoryFileRequest) => Promise<SaveRepositoryFileResult>;
       saveReviewProgress?: (change: ReviewProgressChange) => Promise<void>;
       selectRepositoryFolder: (defaultPath?: string) => Promise<string | undefined>;
+      sendFeedback?: (markdown: string) => Promise<string>;
       setDiffStyle: (value: CodiffPreferences['diffStyle']) => Promise<void>;
       setInboxVisible?: (visible: boolean) => void;
+      setProductionFirst?: (value: boolean) => Promise<void>;
       setPullRequestFileViewed: (request: SetPullRequestFileViewedRequest) => Promise<void>;
       setShowOutdated: (value: boolean) => Promise<void>;
       setWordWrap: (value: boolean) => Promise<void>;
@@ -160,6 +162,7 @@ declare global {
       updateWalkthroughCommitMessage: (
         request: WalkthroughCommitMessageRequest,
       ) => Promise<WalkthroughCommitMessageResult>;
+      webPanel?: boolean;
     };
   }
 }

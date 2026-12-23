@@ -9,6 +9,16 @@ import { trackKeyboardLayout } from './config/keyboard-layout.ts';
 import type {} from './global.d.ts';
 import { getCodeHighlighterOptions, preloadCodeView } from './lib/code-view-options.ts';
 
+if (!window.codiff && location.protocol === 'http:') {
+  try {
+    const { connectWebPanel } = await import('./web-panel.ts');
+    await connectWebPanel();
+  } catch (error) {
+    document.getElementById('root')!.textContent = `Could not connect to Codiff. ${String(error)}`;
+    throw error;
+  }
+}
+
 const [initialLaunchOptions, initialConfig] = await Promise.all([
   window.codiff.getLaunchOptions(),
   window.codiff.getConfig().catch(createDefaultConfig),
