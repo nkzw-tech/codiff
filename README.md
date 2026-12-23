@@ -159,6 +159,9 @@ codiff --share
 codiff --share HEAD
 ```
 
+To attach a read-only copy to a pull request instead, choose `File > Export to HTML...`. The file
+contains the changed code and published comments, so share it only with people who may read them.
+
 Show all available options:
 
 ```bash
@@ -180,10 +183,6 @@ codiff --completions zsh > ~/.zsh/completions/_codiff
 ```
 
 Launching Codiff in multiple repositories opens a separate native window for each repository.
-
-### Exporting to HTML
-
-Choose `File > Export to HTML...` to save the current review as a single HTML file that opens in any modern browser without Codiff. The file contains the changed code and published comments, so share it only with people who may read them.
 
 ## Inbox
 
