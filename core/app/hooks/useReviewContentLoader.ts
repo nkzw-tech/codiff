@@ -16,7 +16,8 @@ import type {
 
 export type ReviewContentLoader = {
   loadImageContent: (request: DiffImageContentRequest) => Promise<DiffImageContentResult>;
-  loadSectionContent: (request: DiffSectionContentRequest) => Promise<DiffSection>;
+  /** Omitted when every section already carries the content it will ever have. */
+  loadSectionContent?: (request: DiffSectionContentRequest) => Promise<DiffSection>;
 };
 
 const getInitialState = (snapshot: SharedWalkthroughSnapshot) => ({
@@ -43,7 +44,7 @@ export function useReviewContentLoader({
 
   const requestSection = useCallback(
     (file: ChangedFile, section: DiffSection) => {
-      if (!contentLoader) {
+      if (!contentLoader?.loadSectionContent) {
         throw new Error(`Cannot load diff contents for '${file.path}'.`);
       }
 
@@ -117,7 +118,7 @@ export function useReviewContentLoader({
     files: state.files,
     loadingSectionIds: state.loadingSectionIds,
     onLoadImageContent: contentLoader?.loadImageContent,
-    onLoadSection: contentLoader ? loadSection : undefined,
-    onLoadSectionContents: contentLoader ? loadSectionContents : undefined,
+    onLoadSection: contentLoader?.loadSectionContent ? loadSection : undefined,
+    onLoadSectionContents: contentLoader?.loadSectionContent ? loadSectionContents : undefined,
   };
 }

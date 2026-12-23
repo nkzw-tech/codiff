@@ -401,6 +401,18 @@ export type SharedWalkthroughSnapshot = {
 
 export type WalkthroughShareManifestV1 = SharedWalkthroughSnapshot;
 
+/** Everything a standalone HTML export needs to render without Codiff or a network. */
+export type HtmlExportPayload = {
+  /** Image previews keyed by `<section kind>:<path>`. */
+  images: Readonly<Record<string, DiffImageContentResult>>;
+  snapshot: SharedWalkthroughSnapshot;
+};
+
+export type HtmlExportResult =
+  | { path: string; size: number; status: 'saved' }
+  | { status: 'canceled' }
+  | { reason: string; status: 'failed' };
+
 export type ShareResult =
   | {
       status: 'uploaded';

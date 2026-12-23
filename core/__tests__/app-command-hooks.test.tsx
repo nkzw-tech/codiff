@@ -80,6 +80,7 @@ test('app commands register the complete command set and delegate dynamic action
       onCommands={(nextCommands) => (commands = nextCommands)}
       options={{
         changeSidebarMode,
+        exportHtml: vi.fn(),
         focusFileFilter,
         getReviewCommandTarget,
         onOpenDiffSearch,
@@ -109,6 +110,7 @@ test('app commands register the complete command set and delegate dynamic action
     'sidebar-pull-requests',
     'sidebar-walkthrough',
     'copy-comments',
+    'export-html',
     'copy-comments-and-close',
     'toggle-viewed',
     'open-file',

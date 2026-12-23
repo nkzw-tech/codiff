@@ -13,6 +13,7 @@ import type {
 
 type UseAppCommandsOptions = {
   changeSidebarMode: (mode: SidebarMode) => void;
+  exportHtml: () => void;
   focusFileFilter: () => void;
   getReviewCommandTarget: () => ReviewCommandTarget | null;
   onOpenDiffSearch: () => void;
@@ -30,6 +31,7 @@ type UseAppCommandsOptions = {
 
 export function useAppCommands({
   changeSidebarMode,
+  exportHtml,
   focusFileFilter,
   getReviewCommandTarget,
   onOpenDiffSearch,
@@ -123,6 +125,11 @@ export function useAppCommands({
         },
         id: 'copy-comments',
         title: 'Copy Review Comments',
+      }),
+      registry.register({
+        execute: exportHtml,
+        id: 'export-html',
+        title: 'Export to HTML',
       }),
       registry.register({
         execute: () => {
@@ -240,6 +247,7 @@ export function useAppCommands({
         ? registry.commands.filter(
             ({ id }) =>
               !id.startsWith('open-') &&
+              id !== 'export-html' &&
               id !== 'sidebar-pull-requests' &&
               id !== 'copy-comments-and-close',
           )
@@ -253,6 +261,7 @@ export function useAppCommands({
     };
   }, [
     changeSidebarMode,
+    exportHtml,
     focusFileFilter,
     getReviewCommandTarget,
     onOpenDiffSearch,

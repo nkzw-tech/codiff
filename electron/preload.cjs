@@ -183,6 +183,11 @@ const codiff = {
     ipcRenderer.on('codiff:copyPendingCommentsRequest', listener);
     return () => ipcRenderer.removeListener('codiff:copyPendingCommentsRequest', listener);
   },
+  onExportHtmlRequest: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('codiff:exportHtmlRequest', listener);
+    return () => ipcRenderer.removeListener('codiff:exportHtmlRequest', listener);
+  },
   onFindInDiffs: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('codiff:findInDiffs', listener);
@@ -240,6 +245,7 @@ const codiff = {
     ipcRenderer.on('codiff:updateStatusChanged', listener);
     return () => ipcRenderer.removeListener('codiff:updateStatusChanged', listener);
   },
+  exportHtml: (snapshot) => ipcRenderer.invoke('codiff:exportHtml', snapshot),
   findDefinitions: (request) => ipcRenderer.invoke('codiff:findDefinitions', request),
   openConfigFile: () => ipcRenderer.invoke('codiff:openConfigFile'),
   openReleasePage: () => ipcRenderer.invoke('codiff:openReleasePage'),

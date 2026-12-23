@@ -21,6 +21,7 @@ import type {
   CommitMetadata,
   NarrativeWalkthrough,
   RepositoryState,
+  SharedWalkthroughSnapshot,
   ReviewSource,
   WalkthroughProgressEvent,
 } from '../types.ts';
@@ -167,6 +168,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
     currentVersion: '1.9.2',
     phase: 'idle' as const,
   })),
+  exportHtml: vi.fn(async () => ({ status: 'canceled' as const })),
   findDefinitions: vi.fn(async (request) => ({
     candidates: [],
     identifier: request.identifier,
@@ -269,6 +271,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
   markWindowReady: vi.fn(),
   onConfigChanged: vi.fn(() => () => {}),
   onCopyPendingCommentsRequest: vi.fn(() => () => {}),
+  onExportHtmlRequest: vi.fn(() => () => {}),
   onFindInDiffs: vi.fn(() => () => {}),
   onKeyboardLayoutChanged: vi.fn(() => () => {}),
   onMarkdownDocumentChanged: vi.fn(() => () => {}),
@@ -446,6 +449,26 @@ test('typing during diff search keeps the current reads and loads each section o
   );
   expect(load).toHaveBeenCalledTimes(files.length);
   expect(new Set(load.mock.calls.map(([request]) => request.path)).size).toBe(files.length);
+});
+
+test('the export button sends the current review without its drafts', async () => {
+  const exportHtml = vi.fn(async (_snapshot: SharedWalkthroughSnapshot) => ({
+    status: 'canceled' as const,
+  }));
+  window.codiff = createCodiffMock({ exportHtml });
+  await using view = await renderReact(<App />);
+  await waitFor(() =>
+    expect(view.container.querySelector('[aria-label="Export to HTML"]')).not.toBeNull(),
+  );
+  await act(async () => {
+    view.container.querySelector<HTMLButtonElement>('[aria-label="Export to HTML"]')!.click();
+  });
+
+  expect(exportHtml).toHaveBeenCalledOnce();
+  const [snapshot] = exportHtml.mock.calls[0];
+  expect(snapshot.files).toEqual(repositoryState.files);
+  expect(snapshot.walkthrough.chapters).toEqual([]);
+  expect(snapshot).not.toHaveProperty('savedDrafts');
 });
 
 test('displays a diff while setup status and history are still pending', async () => {

@@ -1,4 +1,5 @@
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from '@phosphor-icons/react/ClockCounterClockwise';
+import { ExportIcon } from '@phosphor-icons/react/Export';
 import { GitPullRequestIcon as GitPullRequest } from '@phosphor-icons/react/GitPullRequest';
 import { PathIcon as Path } from '@phosphor-icons/react/Path';
 import { TreeStructureIcon as TreeStructure } from '@phosphor-icons/react/TreeStructure';
@@ -64,6 +65,7 @@ import {
   normalizeCodeFontSizePreference,
   useDocumentAppearance,
 } from './app/hooks/useDocumentAppearance.ts';
+import { useHtmlExport } from './app/hooks/useHtmlExport.ts';
 import { useInitialWindowReveal } from './app/hooks/useInitialWindowReveal.ts';
 import { usePullRequestViewedSync } from './app/hooks/usePullRequestViewedSync.ts';
 import { useResizableSidebar } from './app/hooks/useResizableSidebar.ts';
@@ -1787,8 +1789,10 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     [changeSidebarMode, expandSidebar, webPanel],
   );
 
+  const exportHtml = useHtmlExport({ narrativeWalkthroughRef, preferencesRef, stateRef });
   const commandBarCommands = useAppCommands({
     changeSidebarMode: changeReviewMode,
+    exportHtml,
     focusFileFilter,
     getReviewCommandTarget,
     onOpenDiffSearch: openDiffSearch,
@@ -2300,6 +2304,20 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
               showWhitespace={showWhitespace}
             />
             {workspace.toolbar}
+            {!webPanel && (
+              <div className="ib ib-row ib-toolbar">
+                <Button
+                  aria-label="Export to HTML"
+                  disabled={isSwitchingSource}
+                  onClick={exportHtml}
+                  size="icon"
+                  title="Export to HTML"
+                  variant="ghost"
+                >
+                  <ExportIcon aria-hidden size={17} />
+                </Button>
+              </div>
+            )}
           </>
         }
         mode={sidebarMode}

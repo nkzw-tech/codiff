@@ -1358,3 +1358,18 @@ test('web review shares the command bar, diff search and file shortcuts without 
   });
   expect(container.querySelector('.shortcuts-help')).toBeNull();
 });
+
+test('a plain diff snapshot offers no walkthrough mode', async () => {
+  await using view = await renderReact(
+    <ReviewSurface
+      hasWalkthrough={false}
+      initialMode="tree"
+      snapshot={sharedWalkthroughSnapshot}
+    />,
+  );
+
+  const labels = [...view.container.querySelectorAll('[role="tab"]')].map(
+    ({ textContent }) => textContent,
+  );
+  expect(labels).toEqual(['Tree']);
+});

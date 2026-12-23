@@ -15,6 +15,7 @@ import type {
   DiffSection,
   DiffSectionContentRequest,
   GitIdentity,
+  HtmlExportResult,
   NarrativeWalkthroughRequestOptions,
   NarrativeWalkthroughResult,
   OpenReviewSourceKind,
@@ -71,6 +72,7 @@ declare global {
       ) => Promise<WalkthroughCommitResult>;
       decreaseCodeFontSize: () => Promise<void>;
       dismissUpdate: () => Promise<CodiffUpdateStatus>;
+      exportHtml: (snapshot: SharedWalkthroughSnapshot) => Promise<HtmlExportResult>;
       findDefinitions: (request: DefinitionSearchRequest) => Promise<DefinitionSearchResult>;
       findPullRequestAlternatives: (
         url: string,
@@ -108,6 +110,7 @@ declare global {
       markWindowReady: () => void;
       onConfigChanged: (callback: (config: CodiffConfig) => void) => () => void;
       onCopyPendingCommentsRequest: (callback: () => string | Promise<string>) => () => void;
+      onExportHtmlRequest: (callback: () => void) => () => void;
       onFindInDiffs: (callback: () => void) => () => void;
       onInboxChanged?: (callback: () => void) => () => void;
       onInboxOpen?: (callback: (id?: string) => void) => () => void;

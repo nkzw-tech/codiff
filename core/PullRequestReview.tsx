@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { defaultReviewPreferences } from './defaults.ts';
+import { createPlaceholderWalkthrough } from './lib/review-snapshot.ts';
 import { ReviewSurface, type ReviewSurfaceProps } from './SharedWalkthroughApp.tsx';
 import type { NarrativeWalkthrough, RepositoryState, SharedWalkthroughSnapshot } from './types.ts';
 
@@ -36,22 +37,8 @@ export function PullRequestReview({
   ...interactive
 }: PullRequestReviewProps) {
   const placeholderWalkthrough = useMemo<NarrativeWalkthrough>(
-    () => ({
-      agent: 'codex',
-      chapters: [],
-      focus: '',
-      generatedAt: new Date(state.generatedAt).toISOString(),
-      kind: 'narrative',
-      repo: {
-        branch: state.branch,
-        root: state.root,
-      },
-      source: state.source,
-      support: [],
-      title,
-      version: 4,
-    }),
-    [state.branch, state.generatedAt, state.root, state.source, title],
+    () => createPlaceholderWalkthrough(state, title),
+    [state, title],
   );
   const resolvedPreferences = useMemo(
     () => ({

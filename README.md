@@ -181,6 +181,12 @@ codiff --completions zsh > ~/.zsh/completions/_codiff
 
 Launching Codiff in multiple repositories opens a separate native window for each repository.
 
+### Exporting to HTML
+
+Click the export icon next to Settings, choose `File > Export to HTML...`, or run Export to HTML in the command bar, to save the current review as one self-contained HTML file. It opens in any modern browser without Codiff, an account or a network connection, and includes the walkthrough when one is loaded. GitHub accepts HTML files up to 25 MB as pull request attachments; the viewer takes about 6.5 MB of that.
+
+The file contains the full contents of the changed files and any published comments, so share it only with people who may read the code. Unpublished drafts, agent conversation context and absolute local paths are left out.
+
 ## Inbox
 
 Sign in with `gh auth login` if needed. Run `codiff -i` and choose the GitHub repositories you want to follow. Your subscriptions stay on this machine and leave your GitHub watch settings unchanged. On macOS, enable background updates to keep Inbox current while Codiff is closed.
@@ -220,6 +226,7 @@ The command bar includes actions for common review workflows:
 - Browse Pull and Merge Requests
 - Copy Review Comments
 - Copy Review Comments and Close
+- Export to HTML
 - Toggle Viewed for the currently selected file
 - Toggle Diff Layout, with the target layout action shown as the hint
 - Open the currently selected file in your editor

@@ -5,6 +5,7 @@ import {
   createReviewCommandTarget,
   type ReviewCommandTarget,
 } from '../../lib/review-command-target.ts';
+import { createReviewSnapshot } from '../../lib/review-snapshot.ts';
 import { getSourceKey } from '../../lib/source.ts';
 import type {
   ChangedFile,
@@ -12,7 +13,6 @@ import type {
   NarrativeWalkthrough,
   NarrativeWalkthroughRequestOptions,
   RepositoryState,
-  SharedWalkthroughSnapshot,
   WalkthroughCommitMessageRequest,
   WalkthroughCommitRequest,
   WalkthroughProgressEvent,
@@ -293,31 +293,7 @@ export function useAppWalkthrough({ preferencesRef, state, stateRef }: UseAppWal
       return;
     }
 
-    const snapshot: SharedWalkthroughSnapshot = {
-      branch: currentState.branch,
-      codeQualityFindings: currentState.codeQualityFindings,
-      codiffVersion: 'dev',
-      exportedAt: new Date().toISOString(),
-      files: currentState.files,
-      kind: 'codiff-walkthrough-share',
-      preferences: {
-        codeFontFamily: preferencesRef.current.codeFontFamily,
-        codeFontSize: preferencesRef.current.codeFontSize,
-        diffStyle: preferencesRef.current.diffStyle,
-        showWhitespace: preferencesRef.current.showWhitespace,
-        theme: preferencesRef.current.theme,
-        wordWrap: preferencesRef.current.wordWrap,
-      },
-      repository: {
-        root: currentState.root,
-        source: currentState.source,
-        title:
-          currentState.source.type === 'commit' ? currentState.commitMetadata?.subject : undefined,
-      },
-      reviewComments: currentState.reviewComments,
-      version: 1,
-      walkthrough: currentWalkthrough,
-    };
+    const snapshot = createReviewSnapshot(currentState, currentWalkthrough, preferencesRef.current);
 
     setWalkthroughSharing(true);
     void window.codiff

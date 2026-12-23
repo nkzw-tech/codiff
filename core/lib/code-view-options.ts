@@ -9,6 +9,7 @@ import type { CodeTheme } from '../config/types.ts';
 import dunkelTheme from '../themes/dunkel.json' with { type: 'json' };
 import lichtTheme from '../themes/licht.json' with { type: 'json' };
 import type { DiffSection } from '../types.ts';
+import { createCodeViewWorker } from './code-view-worker.ts';
 
 registerCustomTheme('Licht', async () => lichtTheme as never, 'zed');
 registerCustomTheme('Dunkel', async () => dunkelTheme as never, 'zed');
@@ -105,10 +106,7 @@ export const getCodeViewWorkerPoolOptions = () => ({
     maxWorkerThreads,
     Math.max(1, navigator.hardwareConcurrency || maxWorkerThreads),
   ),
-  workerFactory: () =>
-    new Worker(new URL('@pierre/diffs/worker/worker.js', import.meta.url), {
-      type: 'module',
-    }),
+  workerFactory: createCodeViewWorker,
 });
 
 export const preloadCodeView = (highlighterOptions: CodeHighlighterOptions) => {

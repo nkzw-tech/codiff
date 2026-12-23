@@ -1,6 +1,7 @@
 // @ts-check
 
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
+const { writeFile } = require('node:fs/promises');
 const { basename, dirname, join, relative, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const {
@@ -134,6 +135,7 @@ const {
   writeSharedWalkthrough,
 } = require('./review-state.cjs');
 const { readStoredWalkthrough, writeStoredWalkthrough } = require('./walkthrough-store.cjs');
+const { getHtmlExportName, renderHtmlExport } = require('./html-export.cjs');
 const { uploadSharedSnapshot } = require('./shared-walkthrough-upload.cjs');
 const { resolveWalkthroughShareTarget } = require('./walkthrough-sharing.cjs');
 const { createCloudflareAccessClient } = require('./cloudflare-access.cjs');
@@ -897,6 +899,15 @@ const buildApplicationMenu = () => {
             accelerator: 'CommandOrControl+O',
             click: (_menuItem, browserWindow) => openRepositoryFolder(browserWindow),
             label: 'Open Folder...',
+          },
+          { type: 'separator' },
+          {
+            click: (_menuItem, browserWindow) => {
+              if (browserWindow instanceof BrowserWindow) {
+                browserWindow.webContents.send('codiff:exportHtmlRequest');
+              }
+            },
+            label: 'Export to HTML...',
           },
           { type: 'separator' },
           process.platform === 'darwin' ? { role: 'close' } : { role: 'quit' },
@@ -2314,6 +2325,35 @@ ipcMain.handle('codiff:getNarrativeWalkthrough', async (event, source, options) 
 
 ipcMain.handle('codiff:shareWalkthrough', async (event, snapshot) => {
   return shareSnapshot(getWalkthroughShareContext(event.sender.id), snapshot);
+});
+
+ipcMain.handle('codiff:exportHtml', async (event, snapshot) => {
+  try {
+    const repositoryPath = windowRepositories.get(event.sender.id) || getLaunchPath();
+    const browserWindow = BrowserWindow.fromWebContents(event.sender);
+    const options = {
+      defaultPath: join(app.getPath('downloads'), getHtmlExportName(snapshot)),
+      filters: [{ extensions: ['html'], name: 'HTML' }],
+    };
+    const { canceled, filePath } = browserWindow
+      ? await dialog.showSaveDialog(browserWindow, options)
+      : await dialog.showSaveDialog(options);
+    if (canceled || !filePath) {
+      return { status: 'canceled' };
+    }
+
+    const html = await renderHtmlExport({
+      codiffVersion: app.getVersion(),
+      readImage: (request) => readDiffImageContent(repositoryPath, request),
+      readSection: (request) => readDiffSectionContent(repositoryPath, request),
+      snapshot,
+    });
+    await writeFile(filePath, html);
+    shell.showItemInFolder(filePath);
+    return { path: filePath, size: Buffer.byteLength(html), status: 'saved' };
+  } catch (error) {
+    return { reason: error instanceof Error ? error.message : String(error), status: 'failed' };
+  }
 });
 
 ipcMain.handle('codiff:getFeatureFlags', async (event) => {

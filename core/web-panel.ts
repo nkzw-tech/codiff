@@ -199,6 +199,7 @@ export async function connectWebPanel() {
     markWindowReady: () => {},
     onConfigChanged: (callback) => subscribe('config', callback),
     onCopyPendingCommentsRequest: noEvents,
+    onExportHtmlRequest: noEvents,
     onFindInDiffs: noEvents,
     onKeyboardLayoutChanged: noEvents,
     onOpenReviewSource: noEvents,

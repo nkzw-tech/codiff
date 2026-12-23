@@ -229,6 +229,8 @@ export type ReviewSurfaceProps = {
   deletingShare?: boolean;
   externalUrl?: string;
   gitIdentity?: GitIdentity | null;
+  /** Set to false for a plain diff that has no walkthrough and no way to generate one. */
+  hasWalkthrough?: boolean;
   history?: ReviewHistory;
   initialMode?: ReviewMode;
   interactive?: {
@@ -334,6 +336,7 @@ export function ReviewSurface({
   deletingShare,
   externalUrl,
   gitIdentity = null,
+  hasWalkthrough = true,
   history,
   initialMode,
   interactive,
@@ -1103,11 +1106,15 @@ export function ReviewSurface({
     startWalkthroughGeneration();
   };
   const reviewModes = [
-    {
-      icon: <Path aria-hidden size={14} weight="bold" />,
-      label: 'Walkthrough',
-      value: 'walkthrough',
-    },
+    ...(hasWalkthrough
+      ? [
+          {
+            icon: <Path aria-hidden size={14} weight="bold" />,
+            label: 'Walkthrough',
+            value: 'walkthrough' as const,
+          },
+        ]
+      : []),
     {
       icon: <TreeStructure aria-hidden size={14} weight="bold" />,
       label: 'Tree',

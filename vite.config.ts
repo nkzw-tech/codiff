@@ -3,8 +3,23 @@ import { resolve } from 'node:path';
 import nkzw from '@nkzw/oxlint-config/vite-plus/with-sorting';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite-plus';
+import { exportViewer } from './core/export/vite.ts';
 
 const testWorkers = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 6)));
+
+const resolveOptions = {
+  alias: [
+    { find: /^react$/, replacement: resolve(__dirname, 'node_modules/react') },
+    { find: /^react\/(.*)$/, replacement: `${resolve(__dirname, 'node_modules/react')}/$1` },
+    { find: /^react-dom$/, replacement: resolve(__dirname, 'node_modules/react-dom') },
+    {
+      find: /^react-dom\/(.*)$/,
+      replacement: `${resolve(__dirname, 'node_modules/react-dom')}/$1`,
+    },
+  ],
+  conditions: ['@nkzw/codiff-source', 'module', 'browser', 'development|production'],
+  dedupe: ['react', 'react-dom'],
+};
 
 export default defineConfig({
   base: './',
@@ -82,20 +97,8 @@ export default defineConfig({
       '.svg': 'dataurl',
     },
   },
-  plugins: [react({ compiler: true })],
-  resolve: {
-    alias: [
-      { find: /^react$/, replacement: resolve(__dirname, 'node_modules/react') },
-      { find: /^react\/(.*)$/, replacement: `${resolve(__dirname, 'node_modules/react')}/$1` },
-      { find: /^react-dom$/, replacement: resolve(__dirname, 'node_modules/react-dom') },
-      {
-        find: /^react-dom\/(.*)$/,
-        replacement: `${resolve(__dirname, 'node_modules/react-dom')}/$1`,
-      },
-    ],
-    conditions: ['@nkzw/codiff-source', 'module', 'browser', 'development|production'],
-    dedupe: ['react', 'react-dom'],
-  },
+  plugins: [react({ compiler: true }), exportViewer(resolveOptions)],
+  resolve: resolveOptions,
   run: {
     tasks: {
       'test:all': {
