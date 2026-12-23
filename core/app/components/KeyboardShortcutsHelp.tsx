@@ -125,7 +125,7 @@ export function ShortcutList({
                 <span className="shortcuts-help-keys">
                   {[keymap[shortcut.action] ?? ''].flat().map((combo) => (
                     <kbd className="shortcuts-help-key" key={combo}>
-                      {formatShortcut(combo).replaceAll('+', '')}
+                      {formatShortcut(combo, '')}
                     </kbd>
                   ))}
                 </span>
@@ -136,11 +136,11 @@ export function ShortcutList({
                 <span className="shortcuts-help-label">Next unviewed file</span>
                 <span className="shortcuts-help-keys">
                   <kbd className="shortcuts-help-key">
-                    {getShortcutLabel(keymap, 'toggleViewed').replaceAll('+', '')}
+                    {getShortcutLabel(keymap, 'toggleViewed', '')}
                   </kbd>{' '}
                   then{' '}
                   <kbd className="shortcuts-help-key">
-                    {formatShortcut([keymap.nextHunk].flat().at(-1) ?? '').replaceAll('+', '')}
+                    {formatShortcut([keymap.nextHunk].flat().at(-1) ?? '', '')}
                   </kbd>
                 </span>
               </li>

@@ -127,6 +127,13 @@ const resolveComboKey = (spelled: string, shiftKey: boolean): ResolvedComboKey =
   return { code: null, key: spelled, requiresCode: false };
 };
 
+// The combo and alias separators need names when they are the actual key.
+const literalKeys = new Map([
+  ['comma', ','],
+  ['plus', '+'],
+  ['space', ' '],
+]);
+
 const parseKeyCombo = (combo: KeyCombo): ParsedKeyCombo => {
   const parts = combo.split('+').map((part) => part.trim().toLowerCase());
   const mac = isMac();
@@ -136,7 +143,12 @@ const parseKeyCombo = (combo: KeyCombo): ParsedKeyCombo => {
       (part) =>
         part !== 'mod' && part !== 'ctrl' && part !== 'alt' && part !== 'shift' && part !== 'meta',
     ) ?? '';
-  const { code, key, requiresCode } = resolveComboKey(rawKey === 'space' ? ' ' : rawKey, shiftKey);
+  // Literal names describe the typed character even if Shift changes the main
+  // keyboard's keycap (for example Shift with numpad + on a German layout).
+  const literal = literalKeys.get(rawKey);
+  const { code, key, requiresCode } = literal
+    ? { code: physicalCode(literal, shiftKey), key: literal, requiresCode: false }
+    : resolveComboKey(rawKey, shiftKey);
 
   return {
     altKey: parts.includes('alt'),
@@ -227,11 +239,15 @@ export const matchesShortcut = (
   (canFallBackToPhysicalKey(event, keymap) &&
     matchesBinding(event, keymap[action], matchesPhysicalKey));
 
-export const getShortcutLabel = (keymap: CodiffKeymap, action: keyof CodiffKeymap): string => {
+export const getShortcutLabel = (
+  keymap: CodiffKeymap,
+  action: keyof CodiffKeymap,
+  separator = '+',
+): string => {
   // Show the primary combo when an action has alias bindings.
-  return formatShortcut(getBindingCombos(keymap[action])[0] ?? '');
+  return formatShortcut(getBindingCombos(keymap[action])[0] ?? '', separator);
 };
-export const formatShortcut = (combo: string) => {
+export const formatShortcut = (combo: string, separator = '+') => {
   const mac = isMac();
 
   return combo
@@ -274,9 +290,9 @@ export const formatShortcut = (combo: string) => {
       if (lower === 'space') {
         return 'Space';
       }
-      return part.trim().toUpperCase();
+      return literalKeys.get(lower) ?? part.trim().toUpperCase();
     })
-    .join('+');
+    .join(separator);
 };
 
 const modifierOnlyKeys = new Set([
@@ -357,8 +373,9 @@ export const recordKeyCombo = (event: ShortcutEvent): KeyCombo | null => {
   }
 
   if (key === '+') {
-    // `+` is the combo delimiter; name it by the `=` key (`Shift+=`).
-    key = '=';
+    key = 'Plus';
+  } else if (key === ',') {
+    key = 'Comma';
   } else if (key.length === 1 && /^[A-Z]$/.test(key)) {
     key = key.toLowerCase();
   }

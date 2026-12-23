@@ -20,7 +20,7 @@ export function SidebarSearch({
     <div className="sidebar-search-row">
       <div className="sidebar-search-field">
         <input {...props} className="sidebar-search" spellCheck={false} type="search" />
-        <kbd>{getShortcutLabel(keymap, 'fileFilter').replaceAll('+', '')}</kbd>
+        <kbd>{getShortcutLabel(keymap, 'fileFilter', '')}</kbd>
       </div>
       {onSort && (
         <>

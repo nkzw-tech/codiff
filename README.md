@@ -315,7 +315,12 @@ Set `settings.codeFontFamily` manually to an installed CSS font family name, for
 `"JetBrains Mono"` or `"SF Mono"`. Leave it empty to use Codiff's bundled mono stack.
 Use `Mod` for <kbd>Cmd</kbd> on macOS and <kbd>Ctrl</kbd> on other platforms. Shortcut strings can
 combine `Mod`, `Ctrl`, `Alt`, `Shift`, or `Meta` with a key, for example `Mod+k` or
-`Alt+Enter`.
+`Alt+Enter`. Use `Plus`, `Comma`, and `Space` for those keys. Next hunk and Previous hunk
+accept multiple shortcuts separated by commas.
+
+In Settings → Shortcuts, click the keys to record a shortcut, then click the checkmark to apply it.
+Escape cancels recording and Tab moves through the controls. Use the pencil to type a shortcut,
+bind `Escape` or `Tab`, or enter multiple shortcuts.
 
 ## Walkthroughs
 

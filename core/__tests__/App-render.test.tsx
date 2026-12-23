@@ -5444,6 +5444,60 @@ test('Settings writes individual preferences immediately and flushes typing on c
   expect(inbox).toHaveBeenCalledWith({ settings: { editorCommand: 'zed' }, verb: 'preferences' });
 });
 
+test('Settings keeps unfinished hunk aliases editable and records a literal comma', async () => {
+  const config = createDefaultConfig();
+  const inbox = vi.fn(async (request: InboxRequest) => {
+    if (request.verb === 'preferences') {
+      return { ...config, keymap: { ...config.keymap, ...request.keymap } };
+    }
+    return inboxSnapshot;
+  });
+  window.codiff = createCodiffMock({
+    getConfig: async () => config,
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const click = async (selector: string) =>
+    act(async () => app.container.querySelector<HTMLButtonElement>(selector)!.click());
+  await waitFor(() =>
+    expect(app.container.querySelector('.ib-workspace .ib-activity')).toBeTruthy(),
+  );
+  await click('.ib-workspace [aria-label="Settings"]');
+  const shortcuts = [
+    ...app.container.querySelectorAll<HTMLButtonElement>('.ib-settings nav button'),
+  ].find((button) => button.textContent === 'Shortcuts')!;
+  await act(async () => shortcuts.click());
+  await click('[aria-label="Type shortcut for Next hunk"]');
+  const editor = app.container.querySelector<HTMLInputElement>('.ib-shortcut-field input')!;
+  await setInputValue(editor, 'j, ');
+  expect(editor.value).toBe('j, ');
+  await setInputValue(editor, editor.value + 'n');
+  await click('[aria-label="Confirm shortcut"]');
+  expect(inbox).toHaveBeenCalledWith({
+    keymap: { nextHunk: ['j', 'n'] },
+    settings: {},
+    verb: 'preferences',
+  });
+  await click('[aria-label="Record shortcut for Next hunk"]');
+  await act(async () => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        code: 'Comma',
+        key: ',',
+      }),
+    );
+  });
+  await click('[aria-label="Confirm shortcut"]');
+  expect(inbox).toHaveBeenCalledWith({
+    keymap: { nextHunk: 'Comma' },
+    settings: {},
+    verb: 'preferences',
+  });
+});
+
 test('failed settings writes revert the switch and show a dismissible notice outside the form', async () => {
   const config = createDefaultConfig();
   window.codiff = createCodiffMock({

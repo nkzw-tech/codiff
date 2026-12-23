@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { act, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { act } from 'react';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { ShortcutRecorder } from '../app/components/ShortcutRecorder.tsx';
+import { renderReact, setInputValue } from './helpers/react.tsx';
 
 const reactEnvironment = globalThis as typeof globalThis & {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -14,168 +14,114 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Harness({
-  initial = 'Mod+k',
-  onChange = () => {},
-  onCommit,
-}: {
-  initial?: string;
-  onChange?: (value: string) => void;
-  onCommit: (value: string) => void;
-}) {
-  const [value, setValue] = useState(initial);
-  const [recording, setRecording] = useState(false);
-  return (
-    <ShortcutRecorder
-      label="Command bar"
-      onChange={(next) => {
-        setValue(next);
-        onChange(next);
-      }}
-      onCommit={(next) => {
-        setValue(next);
-        onCommit(next);
-      }}
-      onRecordingChange={setRecording}
-      recording={recording}
-      value={value}
-    />
+async function renderRecorder() {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  const onCommit = vi.fn();
+  const view = await renderReact(
+    <ShortcutRecorder label="Command bar" onCommit={onCommit} value={['Mod+k', 'Alt+Plus']} />,
   );
+  const button = (label: string) =>
+    view.container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+  const click = (label: string) => act(async () => button(label).click());
+  const preview = () => view.container.querySelector('.ib-shortcut-preview');
+  return { ...view, button, click, onCommit, preview };
 }
 
-const renderHarness = async (element: React.ReactNode) => {
-  const container = document.createElement('div');
-  document.body.append(container);
-  let root: Root | null = null;
-
+const key = async (key: string, options: KeyboardEventInit = {}, type = 'keydown') => {
+  const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, key, ...options });
   await act(async () => {
-    root = createRoot(container);
-    root.render(element);
+    document.activeElement!.dispatchEvent(event);
   });
-
-  return {
-    container,
-    async [Symbol.asyncDispose]() {
-      await act(async () => root?.unmount());
-      container.remove();
-    },
-  };
+  return event;
 };
 
-test('shows the play button only when focused, then records, clears, and confirms', async () => {
-  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
-  const onCommit = vi.fn();
-  await using view = await renderHarness(<Harness initial="Mod+k" onCommit={onCommit} />);
+test.each(['a', 'Meta'])(
+  'keeps the captured chord visible when %s is released first',
+  async (first) => {
+    await using view = await renderRecorder();
+    const label = 'Record shortcut for Command bar';
+    expect(view.button(label).textContent).toBe('⌘Kor⌥+');
+    await view.click(label);
+    expect(view.preview()?.textContent).toBe('Press keys…');
+    await key('Meta', { metaKey: true });
+    expect(view.preview()?.textContent).toBe('⌘');
+    const press = await key('a', { code: 'KeyA', metaKey: true });
+    expect(press.defaultPrevented).toBe(true);
+    expect(view.preview()?.textContent).toBe('⌘A');
+    const cap = view.preview()?.lastElementChild?.lastElementChild;
+    await key(first, { metaKey: first === 'a' }, 'keyup');
+    expect(view.preview()?.textContent).toBe('⌘A');
+    await key(first === 'a' ? 'Meta' : 'a', {}, 'keyup');
+    expect(view.preview()?.textContent).toBe('⌘A');
+    expect(view.preview()?.lastElementChild?.lastElementChild).toBe(cap);
+    expect(view.onCommit).not.toHaveBeenCalled();
+    await view.click('Confirm shortcut');
+    expect(view.onCommit).toHaveBeenCalledExactlyOnceWith('Mod+a');
+    expect(document.activeElement).toBe(view.button(label));
+  },
+);
 
-  const input = view.container.querySelector<HTMLInputElement>('input')!;
-  expect(input.value).toBe('Mod+k');
-  expect(view.container.querySelector('[aria-label="Record shortcut for Command bar"]')).toBeNull();
-
-  // Focus reveals the play icon button.
-  await act(async () => {
-    input.focus();
-  });
-  const play = view.container.querySelector<HTMLButtonElement>(
-    '[aria-label="Record shortcut for Command bar"]',
-  );
-  expect(play).not.toBeNull();
-
-  // Clicking play enters recording mode.
-  await act(async () => {
-    play!.click();
-  });
-  expect(view.container.querySelector('.ib-rec-badge')?.textContent).toBe('REC');
-  expect(view.container.querySelector('.ib-shortcut-preview')?.textContent).toBe('Mod+k');
-
-  // Holding modifiers previews them live before a final key is pressed.
-  await act(async () => {
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        bubbles: true,
-        cancelable: true,
-        code: 'ShiftLeft',
-        key: 'Shift',
-        metaKey: true,
-        shiftKey: true,
-      }),
-    );
-  });
-  expect(view.container.querySelector('.ib-shortcut-preview')?.textContent).toBe('Mod+Shift+…');
-
-  // Pressing a combo records it without saving yet.
-  await act(async () => {
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        bubbles: true,
-        cancelable: true,
-        code: 'KeyP',
-        key: 'p',
-        metaKey: true,
-        shiftKey: true,
-      }),
-    );
-  });
-  expect(view.container.querySelector('.ib-shortcut-preview')?.textContent).toBe('Mod+Shift+p');
-  expect(onCommit).not.toHaveBeenCalled();
-
-  // Clicking stop confirms and commits the recorded keybinding.
-  await act(async () => {
-    view.container.querySelector<HTMLButtonElement>('[aria-label="Confirm shortcut"]')!.click();
-  });
-  expect(onCommit).toHaveBeenCalledWith('Mod+Shift+p');
-  expect(view.container.querySelector<HTMLInputElement>('input')?.value).toBe('Mod+Shift+p');
+test('a modifier preview is transient and a new chord replaces the previous one', async () => {
+  await using view = await renderRecorder();
+  await view.click('Record shortcut for Command bar');
+  await key('Shift', { shiftKey: true });
+  await key('Shift', {}, 'keyup');
+  expect(view.preview()?.textContent).toBe('Press keys…');
+  await key('k');
+  await key('Control', { ctrlKey: true });
+  await key('Shift', { ctrlKey: true, shiftKey: true });
+  await key('Shift', { ctrlKey: true }, 'keyup');
+  expect(view.preview()?.textContent).toBe('⌃');
+  await key('Control', {}, 'keyup');
+  expect(view.preview()?.textContent).toBe('K');
+  await key('p', { metaKey: true, shiftKey: true });
+  await key('Shift', { metaKey: true }, 'keyup');
+  expect(view.preview()?.textContent).toBe('⌘⇧P');
+  await view.click('Confirm shortcut');
+  expect(view.onCommit).toHaveBeenCalledExactlyOnceWith('Mod+Shift+p');
 });
 
-test('supports clearing with the backspace button and cancelling without saving', async () => {
-  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
-  const onCommit = vi.fn();
-  await using view = await renderHarness(<Harness initial="Mod+Alt+Enter" onCommit={onCommit} />);
+test('Escape cancels without dismissing Settings, and clearing requires confirmation', async () => {
+  await using view = await renderRecorder();
+  await view.click('Record shortcut for Command bar');
+  await key('x');
+  expect((await key('Escape')).defaultPrevented).toBe(true);
+  expect(view.preview()).toBeNull();
+  expect(view.onCommit).not.toHaveBeenCalled();
+  await view.click('Record shortcut for Command bar');
+  await view.click('Clear shortcut');
+  expect(view.preview()?.textContent).toBe('Unassigned');
+  await view.click('Confirm shortcut');
+  expect(view.onCommit).toHaveBeenCalledExactlyOnceWith('');
+});
 
-  // Enter recording, record Escape (must preventDefault), then cancel.
-  await act(async () => {
-    view.container.querySelector<HTMLInputElement>('input')!.focus();
-  });
-  await act(async () => {
-    view.container
-      .querySelector<HTMLButtonElement>('[aria-label="Record shortcut for Command bar"]')!
-      .click();
-  });
+test('manual editing preserves the raw shortcut list until confirmation', async () => {
+  await using view = await renderRecorder();
+  await view.click('Type shortcut for Command bar');
+  const input = view.container.querySelector('input')!;
+  expect(input.value).toBe('Mod+k, Alt+Plus');
+  await setInputValue(input, 'Tab');
+  await view.click('Cancel recording');
+  expect(view.onCommit).not.toHaveBeenCalled();
+  await view.click('Type shortcut for Command bar');
+  await setInputValue(view.container.querySelector('input')!, 'Escape');
+  await key('Enter');
+  expect(view.onCommit).toHaveBeenCalledExactlyOnceWith('Escape');
+});
 
-  const escapeEvent = new KeyboardEvent('keydown', {
-    bubbles: true,
-    cancelable: true,
-    code: 'Escape',
-    key: 'Escape',
-  });
-  await act(async () => {
-    window.dispatchEvent(escapeEvent);
-  });
-  expect(escapeEvent.defaultPrevented).toBe(true);
-  expect(view.container.querySelector('.ib-shortcut-preview')?.textContent).toBe('Escape');
-
-  await act(async () => {
-    view.container.querySelector<HTMLButtonElement>('[aria-label="Cancel recording"]')!.click();
-  });
-  expect(onCommit).not.toHaveBeenCalled();
-  expect(view.container.querySelector<HTMLInputElement>('input')?.value).toBe('Mod+Alt+Enter');
-
-  // Enter recording again, clear via Backspace button, then confirm empty binding.
-  await act(async () => {
-    view.container.querySelector<HTMLInputElement>('input')!.focus();
-  });
-  await act(async () => {
-    view.container
-      .querySelector<HTMLButtonElement>('[aria-label="Record shortcut for Command bar"]')!
-      .click();
-  });
-  await act(async () => {
-    view.container.querySelector<HTMLButtonElement>('[aria-label="Clear shortcut"]')!.click();
-  });
-  expect(view.container.querySelector('.ib-shortcut-preview')?.textContent).toBe('Press keys…');
-
-  await act(async () => {
-    view.container.querySelector<HTMLButtonElement>('[aria-label="Confirm shortcut"]')!.click();
-  });
-  expect(onCommit).toHaveBeenCalledWith('');
-  expect(view.container.querySelector<HTMLInputElement>('input')?.value).toBe('');
+test('Tab reaches controls and leaving the field releases the keyboard', async () => {
+  await using view = await renderRecorder();
+  const other = document.createElement('input');
+  view.container.append(other);
+  await view.click('Record shortcut for Command bar');
+  expect(document.activeElement).toBe(view.preview());
+  await key('k');
+  expect((await key('Tab')).defaultPrevented).toBe(false);
+  await act(async () => view.button('Confirm shortcut').focus());
+  expect((await key('Enter')).defaultPrevented).toBe(false);
+  await act(async () => other.focus());
+  expect((await key('x')).defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(other);
+  expect(view.preview()).toBeNull();
+  expect(view.onCommit).not.toHaveBeenCalled();
 });

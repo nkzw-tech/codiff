@@ -362,12 +362,11 @@ export function Settings({
   const current = useInboxSettings();
   const subscriptions = useInboxSubscriptions();
   const [teaching, educate] = useState<string | undefined>(teach);
-  const [recordingShortcut, setRecordingShortcut] = useState<keyof CodiffKeymap | null>(null);
   const [section, pick] = useState<Section>(initial);
   const { clearFailure, draft, failure, finishTyping, persist, save, type } =
     usePreferenceEdits(notify);
   const settings = { ...config.settings, ...draft?.settings };
-  const keymap = { ...config.keymap, ...draft?.keymap };
+  const keymap = config.keymap;
   // Keep only unsaved selections. Concurrent subscription changes made by
   // the CLI or another window remain visible while the dialog is open.
   const [edits, editSubscriptions] = useState(new Map<string, InboxRepository | null>());
@@ -800,44 +799,28 @@ export function Settings({
     shortcuts: (
       <>
         {(Object.keys(keymap) as Array<keyof CodiffKeymap>).map((key) => {
+          const name = key.replace(/^prev/, 'previous');
           const label =
-            key[0].toUpperCase() +
-            key.slice(1).replaceAll(/[A-Z]/g, (ch) => ' ' + ch.toLowerCase());
-          const parseBinding = (raw: string) =>
-            key === 'prevHunk' || key === 'nextHunk'
-              ? raw.includes(',')
-                ? raw
-                    .split(/,\s*/)
-                    .map((combo) => combo.trim())
-                    .filter(Boolean)
-                : raw.trim()
-              : raw;
+            name[0].toUpperCase() +
+            name.slice(1).replaceAll(/[A-Z]/g, (ch) => ' ' + ch.toLowerCase());
           return (
             <ShortcutRecorder
               key={key}
               label={label}
-              onChange={(raw) =>
-                type({
-                  keymap: {
-                    [key]: parseBinding(raw),
-                  },
-                  settings: {},
-                })
-              }
               onCommit={(raw) => {
-                finishTyping();
+                const combos =
+                  key === 'prevHunk' || key === 'nextHunk'
+                    ? raw
+                        .split(',')
+                        .map((combo) => combo.trim())
+                        .filter(Boolean)
+                    : [raw.trim()];
                 void save({
-                  keymap: {
-                    [key]: parseBinding(raw),
-                  },
+                  keymap: { [key]: combos.length > 1 ? combos : (combos[0] ?? '') },
                   settings: {},
                 });
               }}
-              onRecordingChange={(active) =>
-                setRecordingShortcut(active ? key : (current) => (current === key ? null : current))
-              }
-              recording={recordingShortcut === key}
-              value={[keymap[key]].flat().join(', ')}
+              value={keymap[key]}
             />
           );
         })}
@@ -925,7 +908,6 @@ export function Settings({
       onSelect={(id) => {
         back();
         educate(undefined);
-        setRecordingShortcut(null);
         pick(id);
       }}
       pageKey={picking?.repo}
