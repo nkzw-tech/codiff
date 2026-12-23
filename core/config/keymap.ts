@@ -1,4 +1,9 @@
-import { codeForCharacter, hasKeyboardLayout, shiftedCharacterForCode } from './keyboard-layout.ts';
+import {
+  characterForCode,
+  codeForCharacter,
+  hasKeyboardLayout,
+  shiftedCharacterForCode,
+} from './keyboard-layout.ts';
 import type { CodiffKeymap, KeyCombo, KeyComboBinding } from './types.ts';
 
 type ParsedKeyCombo = {
@@ -126,13 +131,12 @@ const parseKeyCombo = (combo: KeyCombo): ParsedKeyCombo => {
   const parts = combo.split('+').map((part) => part.trim().toLowerCase());
   const mac = isMac();
   const shiftKey = parts.includes('shift');
-  const { code, key, requiresCode } = resolveComboKey(
+  const rawKey =
     parts.find(
       (part) =>
         part !== 'mod' && part !== 'ctrl' && part !== 'alt' && part !== 'shift' && part !== 'meta',
-    ) ?? '',
-    shiftKey,
-  );
+    ) ?? '';
+  const { code, key, requiresCode } = resolveComboKey(rawKey === 'space' ? ' ' : rawKey, shiftKey);
 
   return {
     altKey: parts.includes('alt'),
@@ -267,7 +271,98 @@ export const formatShortcut = (combo: string) => {
       if (lower === 'arrowright') {
         return '→';
       }
+      if (lower === 'space') {
+        return 'Space';
+      }
       return part.trim().toUpperCase();
     })
     .join('+');
+};
+
+const modifierOnlyKeys = new Set([
+  'Alt',
+  'AltGraph',
+  'CapsLock',
+  'Control',
+  'Dead',
+  'Meta',
+  'OS',
+  'Process',
+  'Shift',
+  'Unidentified',
+]);
+
+const usCodeToUnshiftedChar: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(unshiftedPunctuationCodes).map(([char, code]) => [code, char]),
+);
+
+const usCodeToShiftedChar: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(shiftedPunctuationCodes).map(([char, code]) => [code, char]),
+);
+
+const usCharacterForCode = (code: string, shiftKey: boolean): string | null => {
+  if (/^Key[A-Z]$/.test(code)) {
+    return code.slice(3).toLowerCase();
+  }
+  if (/^Digit[0-9]$/.test(code)) {
+    return shiftKey ? (usCodeToShiftedChar[code] ?? code.slice(5)) : code.slice(5);
+  }
+  return (shiftKey ? usCodeToShiftedChar : usCodeToUnshiftedChar)[code] ?? null;
+};
+
+const getModifierTokens = (event: ShortcutEvent): Array<string> => {
+  const mac = isMac();
+  const modifiers: Array<string> = [];
+  if (mac ? event.metaKey : event.ctrlKey) {
+    modifiers.push('Mod');
+  }
+  if (mac && event.ctrlKey) {
+    modifiers.push('Ctrl');
+  }
+  if (event.altKey) {
+    modifiers.push('Alt');
+  }
+  if (event.shiftKey) {
+    modifiers.push('Shift');
+  }
+  if (!mac && event.metaKey) {
+    modifiers.push('Meta');
+  }
+  return modifiers;
+};
+
+export const formatActiveModifiers = (event: ShortcutEvent): string =>
+  getModifierTokens(event).join('+');
+
+// Convert a live KeyboardEvent into Codiff's canonical KeyCombo spelling, or
+// null when only modifier / dead keys were pressed.
+export const recordKeyCombo = (event: ShortcutEvent): KeyCombo | null => {
+  if (!event.key || modifierOnlyKeys.has(event.key)) {
+    return null;
+  }
+
+  let key = event.key;
+  if (key === ' ') {
+    key = 'Space';
+  } else if (event.altKey && isMac() && isDeadOrCharacterKey(key) && event.code) {
+    // macOS Option composes characters away (e.g. Option+Z -> "Ω"); recover the
+    // keycap character from the active layout or US fallback so Alt combos
+    // round-trip through `matchesShortcut`.
+    const recovered =
+      (hasKeyboardLayout() ? characterForCode(event.code, event.shiftKey) : null) ??
+      usCharacterForCode(event.code, event.shiftKey);
+    if (recovered) {
+      key = recovered;
+    }
+  }
+
+  if (key === '+') {
+    // `+` is the combo delimiter; name it by the `=` key (`Shift+=`).
+    key = '=';
+  } else if (key.length === 1 && /^[A-Z]$/.test(key)) {
+    key = key.toLowerCase();
+  }
+
+  const modifiers = getModifierTokens(event);
+  return modifiers.length > 0 ? `${modifiers.join('+')}+${key}` : key;
 };

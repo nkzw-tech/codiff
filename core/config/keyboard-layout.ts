@@ -54,7 +54,9 @@ const writingSystemCodes = [
 let unshifted: ReadonlyMap<string, string> | null = null;
 let shifted: ReadonlyMap<string, string> | null = null;
 // Keyed by position, so a spelling like `Shift+/` can find the character that
-// press really types.
+// press really types, and recording an Alt chord on macOS can recover the
+// underlying keycap character that Option composed away.
+let unshiftedByCode: ReadonlyMap<string, string> | null = null;
 let shiftedByCode: ReadonlyMap<string, string> | null = null;
 let unsubscribe: (() => void) | null = null;
 let sawPushedLayout = false;
@@ -64,6 +66,9 @@ let generation = 0;
 
 export const codeForCharacter = (character: string, shiftKey: boolean): string | null =>
   (shiftKey ? shifted : unshifted)?.get(character) ?? null;
+
+export const characterForCode = (code: string, shiftKey: boolean): string | null =>
+  (shiftKey ? shiftedByCode : unshiftedByCode)?.get(code) ?? null;
 
 export const shiftedCharacterForCode = (code: string): string | null =>
   shiftedByCode?.get(code) ?? null;
@@ -116,6 +121,7 @@ export const applyKeyboardLayout = (layout: NativeKeyboardLayout): void => {
   const withLetters = withLatinLetters(layout);
   const nextUnshifted = new Map<string, string>();
   const nextShifted = new Map<string, string>();
+  const nextUnshiftedByCode = new Map<string, string>();
   const nextShiftedByCode = new Map<string, string>();
 
   for (const code of writingSystemCodes) {
@@ -123,8 +129,11 @@ export const applyKeyboardLayout = (layout: NativeKeyboardLayout): void => {
     if (isKeyMapping(mapping)) {
       const value = usableCharacter(mapping.value, mapping.valueIsDeadKey);
       const withShift = usableCharacter(mapping.withShift, mapping.withShiftIsDeadKey);
-      if (value !== null && !nextUnshifted.has(value)) {
-        nextUnshifted.set(value, code);
+      if (value !== null) {
+        if (!nextUnshifted.has(value)) {
+          nextUnshifted.set(value, code);
+        }
+        nextUnshiftedByCode.set(code, value);
       }
       if (withShift !== null) {
         if (!nextShifted.has(withShift)) {
@@ -137,12 +146,14 @@ export const applyKeyboardLayout = (layout: NativeKeyboardLayout): void => {
 
   unshifted = nextUnshifted;
   shifted = nextShifted;
+  unshiftedByCode = nextUnshiftedByCode;
   shiftedByCode = nextShiftedByCode;
 };
 
 export const resetKeyboardLayout = (): void => {
   unshifted = null;
   shifted = null;
+  unshiftedByCode = null;
   shiftedByCode = null;
   sawPushedLayout = false;
   generation++;

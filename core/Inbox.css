@@ -1425,6 +1425,119 @@ dialog.ib-sheet::backdrop {
 .ib-setting input[type='number'] {
   max-width: 92px;
 }
+.ib-shortcut-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 54%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 5px 0 11px;
+  background: var(--ib-wash);
+  border: var(--ib-edge);
+  border-radius: 16px;
+  corner-shape: squircle;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.ib-shortcut-field:focus-within {
+  outline: 2px solid var(--tree-selection-focus);
+  outline-offset: 1px;
+}
+.ib-shortcut-field.recording {
+  padding-inline: 6px 5px;
+  border-color: color-mix(in srgb, var(--danger) 48%, var(--sidebar-border));
+  outline: 2px solid color-mix(in srgb, var(--danger) 24%, transparent);
+  outline-offset: 0;
+}
+.ib .ib-shortcut-field input:not([type='checkbox']) {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  outline: none;
+}
+.ib-rec-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 8px;
+  corner-shape: squircle;
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+  font: 700 10px/1.2 var(--font-mono);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+.ib-rec-badge i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: ib-rec-pulse 1.2s ease-in-out infinite;
+}
+@keyframes ib-rec-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ib-rec-badge i {
+    animation: none;
+  }
+}
+.ib-shortcut-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  color: var(--text);
+  font-size: 12.5px;
+}
+.ib-shortcut-preview.empty {
+  color: var(--muted);
+}
+.ib-shortcut-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.ib .ib-shortcut-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  corner-shape: squircle;
+  color: var(--muted);
+  text-align: center;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+.ib .ib-shortcut-action:hover {
+  background: var(--hover-wash);
+  color: var(--text);
+}
+.ib .ib-shortcut-action.stop {
+  color: var(--danger);
+}
+.ib .ib-shortcut-action.stop:hover {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
 .ib-switch .ib-knob {
   flex: none;
   box-sizing: border-box;
