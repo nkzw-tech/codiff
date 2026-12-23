@@ -21,6 +21,7 @@ const remote = new Set([
   'subscribe',
   'review-threads',
   'set-review-thread',
+  'set-checkout',
   'open',
   'start',
   'stop',

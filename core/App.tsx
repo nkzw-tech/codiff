@@ -1919,6 +1919,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     config: codiffConfig,
     fullscreen: isWindowFullScreen,
     launch: !!launchOptions.inbox,
+    launchPath: state?.launchPath,
     onLocate: (item, finding) => {
       // Opening from Inbox can finish before React renders the new review.
       const review = stateRef.current;

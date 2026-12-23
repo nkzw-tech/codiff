@@ -17,6 +17,8 @@ codiff -i
 
 The path is optional. To find a checkout for a cached pull request, use `codiff inbox open 'owner/project#42'`. Add `--path /path/to/project` to locate it or `--clone` to allow a clone. Opening returns the path, PR number and URL.
 
+In the desktop Inbox, right-click a repository under **Repositories** to see its saved path. Select **Change folder…** or **Choose folder…** to pick a checkout. Codiff checks that the folder has a Git remote for the repository before it saves the new path. You can also run `codiff inbox set-checkout owner/project --path /path/to/project`.
+
 `codiff inbox unsubscribe owner/project` removes the subscription and its cached items. Subscriptions and removal are local to Codiff. GitHub watch settings stay unchanged.
 
 ## Review threads

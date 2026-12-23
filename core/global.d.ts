@@ -145,6 +145,7 @@ declare global {
       ) => Promise<SaveMarkdownDocumentResult>;
       saveRepositoryFile: (request: SaveRepositoryFileRequest) => Promise<SaveRepositoryFileResult>;
       saveReviewProgress?: (change: ReviewProgressChange) => Promise<void>;
+      selectRepositoryFolder: (defaultPath?: string) => Promise<string | undefined>;
       setDiffStyle: (value: CodiffPreferences['diffStyle']) => Promise<void>;
       setInboxVisible?: (visible: boolean) => void;
       setPullRequestFileViewed: (request: SetPullRequestFileViewedRequest) => Promise<void>;

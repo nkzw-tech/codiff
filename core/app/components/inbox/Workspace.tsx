@@ -1,6 +1,7 @@
 import { CaretDownIcon } from '@phosphor-icons/react/CaretDown';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
+import { FolderOpenIcon } from '@phosphor-icons/react/FolderOpen';
 import { GearIcon } from '@phosphor-icons/react/Gear';
 import { PauseIcon } from '@phosphor-icons/react/Pause';
 import { PulseIcon } from '@phosphor-icons/react/Pulse';
@@ -13,6 +14,7 @@ import type { ReviewSource } from '../../../types.ts';
 import {
   useInboxActions,
   useInboxStatus,
+  useInboxSubscriptions,
   useInboxSummary,
   useInboxRow,
   useMergedPullRequests,
@@ -24,7 +26,7 @@ import { Button } from '../Button.tsx';
 import { ChangeBanner } from '../Panels.tsx';
 import { ReviewSourceLink, ReviewTopBar } from '../ReviewTopBar.tsx';
 import { ReviewActions, WorkspaceControls } from '../ReviewWorkspace.tsx';
-import { Activity, Details, Discussion, ItemMenu } from './Activity.tsx';
+import { Activity, Details, Discussion, ItemMenu, RepositoryMenu } from './Activity.tsx';
 import { MergePanel, ReviewComposer, type ReviewContext } from './Decisions.tsx';
 import { InboxList } from './InboxList.tsx';
 import {
@@ -37,7 +39,7 @@ import {
   type NoticeOptions,
   type Target,
 } from './model.ts';
-import { RightPanelProvider, Sheet } from './Parts.tsx';
+import { RightPanelProvider, Sheet, useOperation } from './Parts.tsx';
 import { Settings } from './Settings.tsx';
 import { useDiscussion } from './useDiscussion.ts';
 
@@ -46,6 +48,7 @@ type WorkspaceOptions = {
   config: CodiffConfig;
   fullscreen: boolean;
   launch: boolean;
+  launchPath?: string;
   onLocate: (item: InboxItem, finding: InboxFinding) => boolean;
   onOpen: (url: string) => Promise<void>;
   onRefresh: () => Promise<ReviewSource | undefined> | undefined;
@@ -63,22 +66,29 @@ function Clone({
   reason,
 }: { finding?: InboxFinding; item: InboxItem; loading: boolean; reason: string } & Actions) {
   const [path, edit] = useState('');
+  const { busy: pending, clearError, error, run } = useOperation();
+  const busy = loading || pending;
+  const checkout = path.trim();
+  const submit = () =>
+    run(() => open(item, { clone: !checkout, finding, path: checkout || undefined }));
+  const chooseFolder = () =>
+    run(async () => {
+      const folder = await window.codiff.selectRepositoryFolder();
+      if (folder) {
+        edit(folder);
+      }
+    });
   return (
     <Sheet
-      busy={loading}
+      busy={busy}
       close={close}
       footer={
         <>
-          <Button disabled={loading} onClick={close} variant="ghost">
+          <Button disabled={busy} onClick={close} variant="ghost">
             Cancel
           </Button>
-          <Button
-            disabled={loading}
-            onClick={() =>
-              void open(item, { clone: !path.trim(), finding, path: path.trim() || undefined })
-            }
-          >
-            {path.trim() ? 'Open' : 'Clone repository'}
+          <Button disabled={busy} onClick={submit}>
+            {checkout ? 'Open' : 'Clone repository'}
           </Button>
         </>
       }
@@ -86,13 +96,24 @@ function Clone({
     >
       <div className="ib-pad">
         <p>{reason}</p>
-        <input
-          aria-label="Local checkout"
-          disabled={loading}
-          onChange={(e) => edit(e.target.value)}
-          placeholder="Path to an existing checkout"
-          value={path}
-        />
+        <div className="ib-row">
+          <input
+            aria-label="Local checkout"
+            className="ib-sp"
+            disabled={busy}
+            onChange={(e) => {
+              clearError();
+              edit(e.target.value);
+            }}
+            placeholder="Path to an existing checkout"
+            value={path}
+          />
+          <Button disabled={busy} onClick={chooseFolder}>
+            <FolderOpenIcon aria-hidden size={16} />
+            Choose folder…
+          </Button>
+        </div>
+        {error}
       </div>
     </Sheet>
   );
@@ -190,6 +211,8 @@ function Surfaces({
         return <Settings {...props} config={config} initial={screen.page} />;
       case 'activity':
         return <Activity {...props} />;
+      case 'repository':
+        return <RepositoryMenu {...props} anchor={screen.anchor} repository={screen.repository} />;
       case 'filters':
         return null;
     }
@@ -260,6 +283,7 @@ export function useInboxWorkspace({
   config,
   fullscreen,
   launch,
+  launchPath,
   onLocate,
   onOpen,
   onRefresh,
@@ -271,6 +295,7 @@ export function useInboxWorkspace({
   const [mode, setMode] = useState<'inbox' | 'review'>();
   const visible = supported && (mode ? mode === 'inbox' : launch);
   const { invoke, refresh } = useInboxActions();
+  const subscriptions = useInboxSubscriptions();
   const { error, loaded } = useInboxStatus();
   const { count, enabled, paused, queued, running } = useInboxSummary();
   const [screen, navigate] = useState<Screen | null>(null);
@@ -345,25 +370,40 @@ export function useInboxWorkspace({
     }
     setLoading(item.id);
     try {
-      const same = pr?.id.toLowerCase() === item.id.toLowerCase() && pr.headSha === item.headSha;
+      const checkout = subscriptions.find(
+        (entry) => entry.repo.toLowerCase() === item.repo.toLowerCase(),
+      )?.path;
+      const same =
+        pr?.id.toLowerCase() === item.id.toLowerCase() &&
+        pr.headSha === item.headSha &&
+        (!checkout || checkout === launchPath);
+      let url;
       if (!same) {
-        let result;
         try {
-          result = await invoke({ clone, id: item.id, path, verb: 'open' });
+          const result = await invoke({ clone, id: item.id, path, verb: 'open' });
+          url = result.url;
         } catch (error_) {
-          explain(message(error_));
+          const reason = message(error_).replace(/^codiff: /, '');
+          if (path || clone) {
+            throw new Error(reason, { cause: error_ });
+          }
+          explain(reason);
           show({ finding, item, page: 'clone' });
           return;
         }
-        await onOpen(result.url);
       }
-      switchMode('review');
-      if (finding?.path) {
-        locate(item, finding);
+      try {
+        if (url) {
+          await onOpen(url);
+        }
+        switchMode('review');
+        if (finding?.path) {
+          locate(item, finding);
+        }
+      } catch (error_) {
+        close();
+        notify(message(error_));
       }
-    } catch (error_) {
-      close();
-      notify(message(error_));
     } finally {
       setLoading(undefined);
     }
