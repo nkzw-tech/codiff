@@ -12,6 +12,8 @@ Arguments:
 Options:
   -i, --inbox
           Open the Inbox. Use 'codiff inbox --help' for noninteractive commands
+      --remote <NAME>
+          Use a named Git remote for a numbered pull request
   -t, --tui
           Open the terminal for this review [alias: --terminal]
   -a, --app
