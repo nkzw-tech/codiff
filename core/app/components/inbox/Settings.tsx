@@ -30,6 +30,7 @@ import {
   diffsCategory,
   shortcutsCategory,
 } from '../SettingsLayout.tsx';
+import { ShortcutRecorder } from '../ShortcutRecorder.tsx';
 import { message, type Actions } from './model.ts';
 import { NotificationScope, NotificationSettings, Teach } from './NotificationSettings.tsx';
 import { Sheet, useOperation } from './Parts.tsx';
@@ -361,6 +362,7 @@ export function Settings({
   const current = useInboxSettings();
   const subscriptions = useInboxSubscriptions();
   const [teaching, educate] = useState<string | undefined>(teach);
+  const [recordingShortcut, setRecordingShortcut] = useState<keyof CodiffKeymap | null>(null);
   const [section, pick] = useState<Section>(initial);
   const { clearFailure, draft, failure, finishTyping, persist, save, type } =
     usePreferenceEdits(notify);
@@ -797,26 +799,48 @@ export function Settings({
     ),
     shortcuts: (
       <>
-        {(Object.keys(keymap) as Array<keyof CodiffKeymap>).map((key) => (
-          <label className="ib-row ib-setting" key={key}>
-            {key[0].toUpperCase() +
-              key.slice(1).replaceAll(/[A-Z]/g, (ch) => ' ' + ch.toLowerCase())}
-            <input
-              onChange={(e) =>
+        {(Object.keys(keymap) as Array<keyof CodiffKeymap>).map((key) => {
+          const label =
+            key[0].toUpperCase() +
+            key.slice(1).replaceAll(/[A-Z]/g, (ch) => ' ' + ch.toLowerCase());
+          const parseBinding = (raw: string) =>
+            key === 'prevHunk' || key === 'nextHunk'
+              ? raw.includes(',')
+                ? raw
+                    .split(/,\s*/)
+                    .map((combo) => combo.trim())
+                    .filter(Boolean)
+                : raw.trim()
+              : raw;
+          return (
+            <ShortcutRecorder
+              key={key}
+              label={label}
+              onChange={(raw) =>
                 type({
                   keymap: {
-                    [key]:
-                      key === 'prevHunk' || key === 'nextHunk'
-                        ? e.target.value.split(/,\s*/)
-                        : e.target.value,
+                    [key]: parseBinding(raw),
                   },
                   settings: {},
                 })
               }
+              onCommit={(raw) => {
+                finishTyping();
+                void save({
+                  keymap: {
+                    [key]: parseBinding(raw),
+                  },
+                  settings: {},
+                });
+              }}
+              onRecordingChange={(active) =>
+                setRecordingShortcut(active ? key : (current) => (current === key ? null : current))
+              }
+              recording={recordingShortcut === key}
               value={[keymap[key]].flat().join(', ')}
             />
-          </label>
-        ))}
+          );
+        })}
       </>
     ),
   };
@@ -901,6 +925,7 @@ export function Settings({
       onSelect={(id) => {
         back();
         educate(undefined);
+        setRecordingShortcut(null);
         pick(id);
       }}
       pageKey={picking?.repo}

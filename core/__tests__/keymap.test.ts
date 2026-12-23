@@ -5,7 +5,7 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { applyKeyboardLayout, resetKeyboardLayout } from '../config/keyboard-layout.ts';
 import type { NativeKeyboardLayout } from '../config/keyboard-layout.ts';
-import { matchesShortcut } from '../config/keymap.ts';
+import { formatActiveModifiers, matchesShortcut, recordKeyCombo } from '../config/keymap.ts';
 import type { CodiffKeymap } from '../config/types.ts';
 
 afterEach(() => {
@@ -1188,3 +1188,33 @@ function keydown({
 }) {
   return new KeyboardEvent('keydown', { altKey, code, ctrlKey, key, metaKey, shiftKey });
 }
+
+test('recordKeyCombo records platform Mod chords and named keys', () => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  expect(recordKeyCombo(keydown({ code: 'KeyK', key: 'k', metaKey: true }))).toBe('Mod+k');
+  expect(
+    recordKeyCombo(keydown({ altKey: true, code: 'Enter', key: 'Enter', metaKey: true })),
+  ).toBe('Mod+Alt+Enter');
+  expect(recordKeyCombo(keydown({ code: 'Escape', key: 'Escape' }))).toBe('Escape');
+  expect(recordKeyCombo(keydown({ code: 'Space', key: ' ', metaKey: true }))).toBe('Mod+Space');
+  expect(recordKeyCombo(keydown({ code: 'Equal', key: '+', metaKey: true, shiftKey: true }))).toBe(
+    'Mod+Shift+=',
+  );
+  expect(recordKeyCombo(keydown({ code: 'MetaLeft', key: 'Meta', metaKey: true }))).toBeNull();
+  expect(
+    formatActiveModifiers(
+      keydown({ code: 'ShiftLeft', key: 'Shift', metaKey: true, shiftKey: true }),
+    ),
+  ).toBe('Mod+Shift');
+
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+  expect(recordKeyCombo(keydown({ code: 'KeyK', ctrlKey: true, key: 'k' }))).toBe('Mod+k');
+});
+
+test('recordKeyCombo recovers macOS Option-composed characters from the keyboard layout', () => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  expect(recordKeyCombo(keydown({ altKey: true, code: 'KeyZ', key: 'Ω' }))).toBe('Alt+z');
+
+  applyKeyboardLayout(germanLayout);
+  expect(recordKeyCombo(keydown({ altKey: true, code: 'KeyY', key: 'Ω' }))).toBe('Alt+z');
+});
