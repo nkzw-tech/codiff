@@ -2426,6 +2426,69 @@ fn a_conflicting_deletion_keeps_the_other_edit_out_of_local_comments() {
     assert_eq!(bodies, ["Other edit", "New comment"]);
 }
 
+#[test]
+fn a_pending_deletion_does_not_hide_another_windows_edit() {
+    let repo = review();
+    let mut session = Session::start(&repo, &[], None);
+    let db = pending_deletion(&mut session);
+    db.execute(
+        "UPDATE drafts SET document=json_set(document, '$.body', 'Corrected text')
+         WHERE json_extract(document, '$.body')='Old text'",
+        [],
+    )
+    .unwrap();
+    session.send(b"\x1b[I");
+    // Deletion still fails, but the other draft must update immediately.
+    session.wait_for_draft("Corrected text");
+    db.execute_batch("DROP TRIGGER fail_delete").unwrap();
+    session.send(b"m");
+    assert!(session.wait_exit().success());
+    let output = String::from_utf8_lossy(&session.output_after_exit()).into_owned();
+    let (_, sent) = output.rsplit_once("# Address these Review Comments").unwrap();
+    assert!(
+        sent.contains("Corrected text")
+            && !sent.contains("Old text")
+            && !sent.contains("Remove me"),
+        "{sent}"
+    );
+}
+
+#[test]
+fn retrying_a_deletion_does_not_resend_a_draft_deleted_in_another_window() {
+    let repo = review();
+    let mut session = Session::start(&repo, &[], None);
+    let db = pending_deletion(&mut session);
+    db.execute_batch(
+        "DROP TRIGGER fail_delete;
+         DELETE FROM drafts WHERE json_extract(document, '$.body')='Old text';",
+    )
+    .unwrap();
+    session.send(b"\x1b[I");
+    session.wait_until("both deletions saved", |_| {
+        db.query_row("SELECT NOT EXISTS (SELECT 1 FROM drafts)", [], |r| r.get(0)).unwrap()
+    });
+    session.send(b"gnjcFresh comment\rm");
+    assert!(session.wait_exit().success());
+    let output = String::from_utf8_lossy(&session.output_after_exit()).into_owned();
+    let (_, sent) = output.rsplit_once("# Address these Review Comments").unwrap();
+    assert!(
+        sent.contains("Fresh comment") && !sent.contains("Old text") && !sent.contains("Remove me"),
+        "{sent}"
+    );
+}
+
+fn pending_deletion(session: &mut Session) -> rusqlite::Connection {
+    session.wait_for("fn top() {}");
+    session.send(b"jcOld text\r");
+    session.wait_for_draft("Old text");
+    session.send(b"jjjcRemove me\r");
+    session.wait_for_draft("Remove me");
+    let db = fail_draft_deletes(session);
+    session.send(b"jd");
+    session.wait_for("Could not save drafts");
+    db
+}
+
 fn fail_draft_deletes(session: &Session) -> rusqlite::Connection {
     let db = rusqlite::Connection::open(session.codiff_home.join("review-state.sqlite")).unwrap();
     db.execute_batch(

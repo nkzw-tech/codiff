@@ -248,9 +248,16 @@ impl Store {
     }
 
     pub fn restore(&mut self, app: &mut App) -> Result<()> {
-        // Keep a failed local deletion pending until the review loop can retry it.
+        // A failed delete rolls back the whole transaction. Keep just its unsaved
+        // changes for retry so other windows' edits and deletions still arrive.
+        let mut pending = BTreeSet::new();
         if app.state.pull_request.is_none() && self.has_pending_deletion(app) {
-            return Ok(());
+            let current = snapshot(app);
+            for id in self.saved.keys().chain(current.keys()) {
+                if self.saved.get(id) != current.get(id) {
+                    pending.insert(id.clone());
+                }
+            }
         }
         let mut docs = Vec::new();
         if self.path.exists() {
@@ -266,7 +273,11 @@ impl Store {
         app.summaries.clear();
         for record in docs {
             let doc = match record {
-                Record::Inline(doc) if self.dismissed.contains(&doc.id) => continue,
+                Record::Inline(doc)
+                    if self.dismissed.contains(&doc.id) || pending.contains(&doc.id) =>
+                {
+                    continue;
+                }
                 Record::Inline(doc) => doc,
                 Record::Summary(summary) => {
                     app.summaries.insert(summary.id.clone(), summary);
@@ -283,7 +294,18 @@ impl Store {
             );
             app.drafts.drafts.push(draft);
         }
-        self.saved = snapshot(app);
+        let mut saved = snapshot(app);
+        if !pending.is_empty() {
+            // Retry against the original bodies, even if a pending draft
+            // also changed on disk.
+            saved.extend(
+                std::mem::take(&mut self.saved).into_iter().filter(|(id, _)| pending.contains(id)),
+            );
+            app.drafts
+                .drafts
+                .extend(old.into_iter().filter(|draft| pending.contains(&draft.shared_id)));
+        }
+        self.saved = saved;
         app.rebuild_keeping_lines();
         Ok(())
     }
