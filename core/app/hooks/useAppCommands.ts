@@ -235,7 +235,16 @@ export function useAppCommands({
         title: 'Refresh Changes',
       }),
     ];
-    setCommands(registry.commands);
+    setCommands(
+      window.codiff?.webPanel
+        ? registry.commands.filter(
+            ({ id }) =>
+              !id.startsWith('open-') &&
+              id !== 'sidebar-pull-requests' &&
+              id !== 'copy-comments-and-close',
+          )
+        : registry.commands,
+    );
 
     return () => {
       for (const unregister of unregisterFns) {

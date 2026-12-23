@@ -3691,7 +3691,10 @@ diffs-container .review-comment-thread {
 }
 
 .review-comment-header .review-comment-line-label {
+  align-items: center;
+  display: inline-flex;
   flex: none;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4140,17 +4143,17 @@ diffs-container .review-comment-thread {
   padding: 8px;
 }
 
-.copy-comments-button:hover:not(:disabled) {
+.copy-comments-button:hover:not(:disabled, [aria-disabled='true']) {
   background: rgb(127 127 127 / 0.14);
   color: var(--sidebar-text);
 }
 
-.copy-comments-button:active:not(:disabled) {
+.copy-comments-button:active:not(:disabled, [aria-disabled='true']) {
   background: rgb(127 127 127 / 0.2);
   color: var(--sidebar-text);
 }
 
-.copy-comments-button:disabled {
+.copy-comments-button:is(:disabled, [aria-disabled='true']) {
   color: var(--muted);
   cursor: default;
   opacity: 0.5;
@@ -4682,7 +4685,42 @@ diffs-container .review-comment-thread {
   justify-content: flex-end;
 }
 
+.panel-feedback-status {
+  background: var(--app-bg);
+  border: 1px solid var(--file-border);
+  border-radius: 14px;
+  box-shadow: 0 4px 16px #0001;
+  color: var(--text);
+  corner-shape: squircle;
+  font: 500 12px/1.4 var(--font-sans);
+  inset: 44px 12px auto auto;
+  max-width: calc(100vw - 24px);
+  padding: 8px 12px;
+  pointer-events: none;
+  position: fixed;
+  white-space: normal;
+  z-index: 1000;
+}
+
+.panel-disconnected {
+  background: var(--text);
+  color: var(--app-bg);
+  inset: auto 0 0;
+  padding: 8px;
+  position: fixed;
+  text-align: center;
+  z-index: 1000;
+}
+
 @media (max-width: 720px) {
+  [data-web-panel] .review-top-bar {
+    gap: 4px;
+  }
+
+  [data-web-panel] .review-top-bar:has(.review-source-title) > .review-mode-control {
+    display: inline-flex;
+  }
+
   .review-top-bar-repository-slot,
   .review-top-bar-center,
   .review-top-bar-context {

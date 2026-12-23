@@ -3,6 +3,7 @@ import { CaretUpIcon as CaretUp } from '@phosphor-icons/react/CaretUp';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { CheckIcon as Check } from '@phosphor-icons/react/Check';
 import { CheckCircleIcon as CheckCircle } from '@phosphor-icons/react/CheckCircle';
+import { PaperPlaneTiltIcon as PaperPlaneTilt } from '@phosphor-icons/react/PaperPlaneTilt';
 import { PowerIcon as Power } from '@phosphor-icons/react/Power';
 import { SealQuestionIcon as SealQuestion } from '@phosphor-icons/react/SealQuestion';
 import { WarningOctagonIcon as WarningOctagon } from '@phosphor-icons/react/WarningOctagon';
@@ -472,9 +473,11 @@ export function DiffSearchPanel({
 
 export function EarlierReviewDrafts({
   comments,
+  description = 'Copy any feedback you want to keep, then discard these drafts to submit your review.',
   onDiscard,
 }: {
   comments: ReadonlyArray<ReviewComment>;
+  description?: string;
   onDiscard: (id: string) => void;
 }) {
   if (!comments.length) {
@@ -483,12 +486,15 @@ export function EarlierReviewDrafts({
   return (
     <details className="earlier-review-drafts">
       <summary>Drafts from an earlier revision ({comments.length})</summary>
-      <p>Copy any feedback you want to keep, then discard these drafts to submit your review.</p>
+      <p>{description}</p>
       {comments.map((comment) => (
         <div key={comment.id}>
           <strong>
             {comment.filePath}
             {comment.lineNumber != null && `:${comment.lineNumber}`}
+            {comment.feedback?.body === comment.body && (
+              <Check aria-label={comment.feedback.status} size={14} />
+            )}
           </strong>
           <p>{comment.body}</p>
           <Button
@@ -504,6 +510,59 @@ export function EarlierReviewDrafts({
         </div>
       ))}
     </details>
+  );
+}
+
+export function SendCommentsButton({
+  disabled,
+  send,
+}: {
+  disabled: boolean;
+  send: () => Promise<string | undefined>;
+}) {
+  const [sending, setSending] = useState(false);
+  const [sent, markSent] = useCopiedState(5000);
+  const [status, setStatus] = useState('');
+  const sendComments = async () => {
+    // Blur can briefly clear the draft state before click. Read the live refs in send().
+    if (sending) {
+      return;
+    }
+    setSending(true);
+    try {
+      const result = await send();
+      if (result) {
+        setStatus(result);
+        markSent();
+      }
+    } catch (error) {
+      window.alert(String(error));
+    } finally {
+      setSending(false);
+    }
+  };
+  const Icon = sent && disabled ? Check : PaperPlaneTilt;
+  return (
+    <>
+      <button
+        aria-busy={sending}
+        aria-disabled={disabled || sending}
+        aria-label="Send review comments to your agent"
+        className="copy-comments-button"
+        disabled={sending}
+        onClick={() => void sendComments()}
+        title="Send review comments to your agent"
+        type="button"
+      >
+        <Icon aria-hidden size={15} weight="bold" />
+        Send
+      </button>
+      {sent && (
+        <div className="panel-feedback-status" role="status">
+          {status}
+        </div>
+      )}
+    </>
   );
 }
 

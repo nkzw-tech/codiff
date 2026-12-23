@@ -245,6 +245,7 @@ show_help() {
   printf '  %-38s%s%s%s\n' "--walkthrough, -w" "$gray" "Start an LLM walkthrough; use HEAD when there are no local changes." "$reset"
   printf '  %-38s%s%s%s\n' "--walkthrough-context <file>" "$gray" "Seed a walkthrough with Codex conversation context JSON." "$reset"
   printf '  %-38s%s%s%s\n' "--walkthrough-file <file>" "$gray" "Open a pre-authored narrative walkthrough JSON file." "$reset"
+  printf '  %-38s%s%s%s\n' "--web" "$gray" "Serve a private local review and print its URL." "$reset"
   printf '  %-38s%s%s%s\n' "--walkthrough-guide" "$gray" "Print the narrative walkthrough authoring guide and schema, then exit." "$reset"
   printf '\n'
   printf '%s\n' "${blue_bold}Examples:${reset}"
@@ -320,7 +321,7 @@ fi
 # helper hands the whole command line over to the bundled runtime.
 for arg in "$@"; do
   case "$arg" in
-    --share|--public|--completions|--completions=*)
+    --web|--share|--public|--completions|--completions=*)
       resolve_runtime "$arg"
       CODIFF_DESKTOP_CLI=1 ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$script_dir/codiff.js" "$@"
       ;;

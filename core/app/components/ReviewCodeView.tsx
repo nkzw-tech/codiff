@@ -1749,6 +1749,11 @@ function ReviewCommentEditor({
             <strong>{displayName}</strong>
             <span className="review-comment-line-label">
               {getReviewCommentHeaderLineLabel(comment)}
+              {comment.feedback?.body === draft && (
+                <span title={comment.feedback.status}>
+                  <Check aria-label={comment.feedback.status} size={13} weight="bold" />
+                </span>
+              )}
             </span>
             {editingExistingComment ? (
               <span className="general-comment-edit-actions">
@@ -3032,6 +3037,7 @@ export function ReviewCodeView({
         const canRenderMarkdown = markdownPreview != null;
         const canEditMarkdown =
           canRenderMarkdown &&
+          !window.codiff?.webPanel &&
           !isReadOnly &&
           isEditableWorkingTreeSection(source.type, file, section);
         const isMarkdownPreview =
@@ -4264,6 +4270,7 @@ export function ReviewCodeView({
       clearCommentLineHighlight();
       if (
         (markdownPreviewSections.get(section.id) ?? renderMarkdownAs === 'preview') &&
+        !window.codiff?.webPanel &&
         isEditableWorkingTreeSection(source.type, file, section)
       ) {
         if (refreshingMarkdownSectionsRef.current.has(section.id)) {

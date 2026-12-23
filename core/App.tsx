@@ -23,6 +23,7 @@ import {
   RepositoryChangeBanner,
   RepositoryLoadErrorPanel,
   ReviewSourceLoading,
+  SendCommentsButton,
   UpdatePill,
   WalkthroughOutdatedBanner,
 } from './app/components/Panels.tsx';
@@ -111,6 +112,7 @@ import {
   getPendingPullRequestReviewComments,
   getRefreshedReviewComments,
   isDraftFromEarlierRevision,
+  isDraftHiddenFromDiff,
   getReviewCommentsFromState,
   getVisibleReviewComments,
 } from './lib/review-comments.ts';
@@ -188,6 +190,7 @@ export default function App(initial: DesktopInitial = {}) {
 }
 
 function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
+  const webPanel = window.codiff.webPanel;
   const {
     agentSkillStatus,
     codiffConfig,
@@ -239,7 +242,9 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
   const [openReviewSourceKind, setOpenReviewSourceKind] = useState<OpenReviewSourceKind | null>(
     null,
   );
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    Boolean(webPanel && window.innerWidth <= 720),
+  );
   const reviewProjects = useReviewProjects(state?.root);
   const [terminalHelperInstalling, setTerminalHelperInstalling] = useState(false);
   const historyRequestRef = useRef(0);
@@ -782,6 +787,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
       // Publish the diff before history or walkthrough generation finishes.
       const nextViewed = readViewedForState(orderedState);
       const restoreCommitView =
+        !webPanel &&
         getReloadMainMode(reloadSelection, orderedState) === 'commit' &&
         orderedState.source.type === 'working-tree' &&
         orderedState.files.length > 0;
@@ -878,6 +884,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     setWalkthroughFileError,
     setWalkthroughLoading,
     startWalkthroughLoading,
+    webPanel,
   ]);
 
   useEffect(
@@ -1231,6 +1238,15 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     () => getVisibleReviewComments(reviewComments, showOutdated),
     [reviewComments, showOutdated],
   );
+  const hiddenDrafts = useMemo(
+    () =>
+      webPanel && state
+        ? getPendingPullRequestReviewComments(reviewComments).filter((comment) =>
+            isDraftHiddenFromDiff(state, comment),
+          )
+        : emptyReviewComments,
+    [reviewComments, state, webPanel],
+  );
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((current) => !current);
   }, []);
@@ -1329,7 +1345,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     },
     onFocusFileFilter: focusFileFilter,
     onOpenDiffSearch: openDiffSearch,
-    onOpenSelectedFile: openSelectedFile,
+    onOpenSelectedFile: webPanel ? undefined : openSelectedFile,
     onToggleSidebar: toggleSidebar,
     onToggleViewed: () => {
       if (pendingSource) {
@@ -1354,6 +1370,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     onToggleWordWrap: toggleWordWrap,
     shouldDeferHunkNavigation,
     sidebarCollapsed,
+    web: webPanel,
   });
 
   useEffect(() => window.codiff.onFindInDiffs(openDiffSearch), [openDiffSearch]);
@@ -1762,12 +1779,12 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
 
   const changeReviewMode = useCallback(
     (mode: typeof sidebarMode) => {
-      if (mode === 'pull-requests') {
+      if (mode === 'pull-requests' || (webPanel && mode === 'history')) {
         expandSidebar();
       }
       changeSidebarMode(mode);
     },
-    [changeSidebarMode, expandSidebar],
+    [changeSidebarMode, expandSidebar, webPanel],
   );
 
   const commandBarCommands = useAppCommands({
@@ -2131,9 +2148,9 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     onOpenDefinition: (candidate: DefinitionCandidate) => {
       void window.codiff.openFile(candidate.path, candidate.lineNumber).catch(() => {});
     },
-    onOpenFile: openFile,
+    onOpenFile: webPanel ? undefined : openFile,
     onReady: markInitialContentReady,
-    onRefreshMarkdown: refreshMarkdownFile,
+    onRefreshMarkdown: webPanel ? undefined : refreshMarkdownFile,
     onSaveCommentEdit: updateComment,
     onSelectPathFromScroll: updateSelectedPathFromScroll,
     onSubmitComment: submitPullRequestComment,
@@ -2184,39 +2201,42 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
       />
     );
   };
-  const reviewModes = [
-    {
-      icon: <Path aria-hidden size={14} weight="bold" />,
-      indicator: walkthroughUnread ? <span aria-hidden className="review-mode-dot" /> : undefined,
-      label: 'Walkthrough',
-      value: 'walkthrough',
-    },
-    {
-      icon: <TreeStructure aria-hidden size={14} weight="bold" />,
-      label: 'Tree',
-      value: 'tree',
-    },
-    {
-      icon: <ClockCounterClockwise aria-hidden size={14} weight="bold" />,
-      label: 'History',
-      value: 'history',
-    },
-    {
-      icon: <GitPullRequest aria-hidden size={14} weight="bold" />,
-      label:
-        (reviewProjects.project?.provider ??
-          (state.source.type === 'pull-request' ? state.source.provider : undefined)) === 'gitlab'
-          ? 'MRs'
-          : 'PRs',
-      value: 'pull-requests',
-    },
-  ] satisfies ReadonlyArray<ReviewModeItem<typeof sidebarMode>>;
+  const reviewModes = (
+    [
+      {
+        icon: <Path aria-hidden size={14} weight="bold" />,
+        indicator: walkthroughUnread ? <span aria-hidden className="review-mode-dot" /> : undefined,
+        label: 'Walkthrough',
+        value: 'walkthrough',
+      },
+      {
+        icon: <TreeStructure aria-hidden size={14} weight="bold" />,
+        label: 'Tree',
+        value: 'tree',
+      },
+      {
+        icon: <ClockCounterClockwise aria-hidden size={14} weight="bold" />,
+        label: 'History',
+        value: 'history',
+      },
+      {
+        icon: <GitPullRequest aria-hidden size={14} weight="bold" />,
+        label:
+          (reviewProjects.project?.provider ??
+            (state.source.type === 'pull-request' ? state.source.provider : undefined)) === 'gitlab'
+            ? 'MRs'
+            : 'PRs',
+        value: 'pull-requests',
+      },
+    ] satisfies ReadonlyArray<ReviewModeItem<typeof sidebarMode>>
+  ).filter((mode) => !webPanel || mode.value !== 'pull-requests');
 
   const reviewShell = (
     <div
       className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${
         commandBarVisible ? ' command-bar-open' : ''
       }${isWindowFullScreen ? ' window-fullscreen' : ''}`}
+      data-web-panel={webPanel || undefined}
       inert={workspace.visible}
       style={{
         ...getCodeThemeStyle(codiffConfig.codeTheme),
@@ -2228,15 +2248,50 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
         actions={
           <>
             {reviewHeader?.actions}
-            {!isSwitchingSource && source.type === 'working-tree' && state.files.length > 0 && (
-              <Button
-                aria-expanded={showPlainCommitView}
-                className="review-commit-button"
-                disabled={commitBusy}
-                onClick={showPlainCommitView ? closeCommitView : openCommitView}
-              >
-                Commit
-              </Button>
+            {!webPanel &&
+              !isSwitchingSource &&
+              source.type === 'working-tree' &&
+              state.files.length > 0 && (
+                <Button
+                  aria-expanded={showPlainCommitView}
+                  className="review-commit-button"
+                  disabled={commitBusy}
+                  onClick={showPlainCommitView ? closeCommitView : openCommitView}
+                >
+                  Commit
+                </Button>
+              )}
+            {!isSwitchingSource && window.codiff.sendFeedback && (
+              <SendCommentsButton
+                disabled={!pendingReviewComments.some((c) => c.feedback?.body !== c.body)}
+                send={async () => {
+                  const comments = getPendingPullRequestReviewComments(
+                    reviewCommentsRef.current,
+                    activeReviewCommentDraftRef.current,
+                  ).filter((c) => c.feedback?.body !== c.body);
+                  if (!comments.length) {
+                    return;
+                  }
+                  const versions = comments.map(({ body, id }) => ({ body, id }));
+                  const markdown = buildReviewCommentsMarkdown(
+                    orderedFiles,
+                    comments,
+                    showWhitespace,
+                    preferences.reviewCommentsPrefix,
+                  );
+                  const status = await window.codiff.sendFeedback!(markdown, versions);
+                  if (stateRef.current?.draftScope === state.draftScope) {
+                    const sent = new Map(versions.map(({ body, id }) => [id, { body, status }]));
+                    setReviewComments((current) =>
+                      current.map((c) => (sent.has(c.id) ? { ...c, feedback: sent.get(c.id) } : c)),
+                    );
+                    for (const path of new Set(comments.map((c) => c.filePath))) {
+                      bumpItemVersion(path);
+                    }
+                  }
+                  return status;
+                }}
+              />
             )}
             <CopyCommentsButton
               comments={isSwitchingSource ? emptyReviewComments : reviewComments}
@@ -2250,7 +2305,9 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
         mode={sidebarMode}
         modes={sidebarCollapsed ? reviewModes : undefined}
         onModeChange={(mode) => {
-          expandSidebar();
+          if (!webPanel) {
+            expandSidebar();
+          }
           changeReviewMode(mode);
         }}
         onToggleSidebar={toggleSidebar}
@@ -2268,10 +2325,12 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
         }
         sidebarCollapsed={sidebarCollapsed}
         sourceMenu={
-          <OpenReviewSourceMenu
-            onOpen={showOpenReviewSourceDialog}
-            onOpenFolder={openRepositoryFolder}
-          />
+          webPanel ? null : (
+            <OpenReviewSourceMenu
+              onOpen={showOpenReviewSourceDialog}
+              onOpenFolder={openRepositoryFolder}
+            />
+          )
         }
         toggleTitle={`${sidebarCollapsed ? 'Expand' : 'Collapse'} sidebar (${getShortcutLabel(
           codiffConfig.keymap,
@@ -2320,6 +2379,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
         keymap={codiffConfig.keymap}
         visible={shortcutsHelpVisible}
         walkthrough={showNarrativeWalkthrough}
+        web={webPanel}
       />
       <aside className="squircle sidebar">
         {!sidebarCollapsed && (
@@ -2359,7 +2419,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
             }
             onSelectSource={selectSource}
             onShareWalkthrough={enabledShareWalkthrough}
-            onSort={workspace.setProductionFirst}
+            onSort={window.codiff.setProductionFirst ?? workspace.setProductionFirst}
             productionFirst={preferences.productionFirst ?? true}
 
             reloadDeltaPaths={reloadDeltaPaths}
@@ -2411,6 +2471,13 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
             onDiscard={deleteComment}
           />
         )}
+        {!isSwitchingSource && (
+          <EarlierReviewDrafts
+            comments={hiddenDrafts}
+            description="These comments no longer match a line in the diff. Send includes only new or edited comments."
+            onDiscard={deleteComment}
+          />
+        )}
         {isSwitchingSource ? (
           <ReviewSourceLoading />
         ) : browserReviewError && sidebarMode === 'pull-requests' ? (
@@ -2440,6 +2507,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
           </div>
         ) : showNarrativeWalkthrough && narrativeWalkthrough ? (
           <NarrativeWalkthroughView
+            allowCommit={!webPanel}
             files={state.files}
             keymap={codiffConfig.keymap}
             navigation={reviewNavigation}
@@ -2503,14 +2571,16 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
                   >
                     Latest commit
                   </Button>
-                  <Button
-                    onClick={() => {
-                      expandSidebar();
-                      changeSidebarMode('pull-requests');
-                    }}
-                  >
-                    Browse {reviewProjects.project?.provider === 'gitlab' ? 'MRs' : 'PRs'}
-                  </Button>
+                  {!webPanel && (
+                    <Button
+                      onClick={() => {
+                        expandSidebar();
+                        changeSidebarMode('pull-requests');
+                      }}
+                    >
+                      Browse {reviewProjects.project?.provider === 'gitlab' ? 'MRs' : 'PRs'}
+                    </Button>
+                  )}
                 </div>
               )}
             </div>

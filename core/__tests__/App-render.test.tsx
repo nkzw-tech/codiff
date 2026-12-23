@@ -707,6 +707,224 @@ test('keeps source-loading errors in the open-source dialog', async () => {
   expect(app.container.textContent).not.toContain('Unable to read repository');
 });
 
+test('web review sends a saved comment only on request and hides desktop actions', async () => {
+  const file = createChangedFile('src/app.ts');
+  const sendFeedback = vi.fn(async (_text: string) => 'Codex');
+  window.codiff = createCodiffMock({
+    getRepositoryState: async () => ({
+      ...repositoryState,
+      files: [file],
+      savedDrafts: [
+        {
+          body: 'Check the return value.',
+          filePath: file.path,
+          id: 'one',
+          lineNumber: 1,
+          sectionId: file.sections[0].id,
+          side: 'additions',
+        },
+      ],
+    }),
+    sendFeedback,
+    webPanel: true,
+  });
+  await using view = await renderReact(<App />);
+  const send = () =>
+    view.container.querySelector<HTMLButtonElement>(
+      '[aria-label="Send review comments to your agent"]',
+    );
+  await waitFor(() => expect(send()?.getAttribute('aria-disabled')).toBe('false'));
+  expect(view.container.querySelector('[aria-label="Copy 1 review comment"]')).not.toBeNull();
+  expect(view.container.querySelector('.review-commit-button')).toBeNull();
+  expect(view.container.querySelector('[role="tab"][aria-label="PRs"]')).toBeNull();
+  expect(view.container.querySelector('[role="tab"][aria-label="History"]')).not.toBeNull();
+  expect(sendFeedback).not.toHaveBeenCalled();
+  await act(async () => send()!.click());
+  expect(sendFeedback).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('Check the return value.'),
+    [{ body: 'Check the return value.', id: 'one' }],
+  );
+  expect(sendFeedback.mock.calls[0][0]).toContain(file.path);
+  expect(send()?.getAttribute('aria-disabled')).toBe('true');
+  expect(send()?.textContent).toBe('Send');
+  await act(async () => send()!.click());
+  expect(sendFeedback).toHaveBeenCalledTimes(1);
+});
+
+const emptyReviewActions = (container: HTMLElement) =>
+  [...container.querySelectorAll('.empty-review-actions button')].map(
+    (button) => button.textContent,
+  );
+
+test('web feedback skips delivered versions and keeps edits made during a send', async () => {
+  const file = createChangedFile('src/app.ts');
+  const draft = {
+    filePath: file.path,
+    lineNumber: 1,
+    sectionId: file.sections[0].id,
+    side: 'additions',
+  } as const;
+  const deferred = Promise.withResolvers<string>();
+  const sendFeedback = vi.fn(async (_text: string) => deferred.promise);
+  window.codiff = createCodiffMock({
+    getRepositoryState: async () => ({
+      ...repositoryState,
+      files: [file],
+      savedDrafts: [
+        { ...draft, body: 'Original', id: 'one' },
+        {
+          ...draft,
+          body: 'Already queued',
+          feedback: { body: 'Already queued', status: 'Queued for Codex' },
+          id: 'two',
+          lineNumber: 900,
+        },
+      ],
+    }),
+    sendFeedback,
+    webPanel: true,
+  });
+  await using view = await renderReact(<App />);
+  const editor = () =>
+    view.container.querySelector<HTMLElement & { editor: Editor }>('.review-comment-input.tiptap');
+  const button = () =>
+    view.container.querySelector<HTMLButtonElement>(
+      '[title="Send review comments to your agent"]',
+    )!;
+  await waitFor(() => expect(editor()).not.toBeNull());
+  await act(async () => button().click());
+  expect(button().disabled).toBe(true);
+  expect(sendFeedback.mock.calls[0][0]).not.toContain('Already queued');
+  await act(async () => {
+    editor()!.focus();
+    editor()!.editor.commands.setContent('Updated', { emitUpdate: true });
+  });
+  await act(async () => deferred.resolve('Queued for Codex'));
+  await waitFor(() => expect(button().disabled).toBe(false));
+  await act(async () => button().click());
+  expect(sendFeedback).toHaveBeenLastCalledWith(expect.stringContaining('Updated'), [
+    { body: 'Updated', id: 'one' },
+  ]);
+  expect(sendFeedback).toHaveBeenCalledTimes(2);
+});
+
+test('an empty web review offers the latest commit but not pull requests', async () => {
+  window.codiff = createCodiffMock({ webPanel: true });
+  await using web = await renderReact(<App />);
+  await waitFor(() => expect(emptyReviewActions(web.container)).toEqual(['Latest commit']));
+  window.codiff = createCodiffMock();
+  await using desktop = await renderReact(<App />);
+  await waitFor(() =>
+    expect(emptyReviewActions(desktop.container)).toEqual(['Latest commit', 'Browse PRs']),
+  );
+});
+
+test('web review lists drafts the diff no longer shows until they are discarded', async () => {
+  const file = createChangedFile('src/app.ts');
+  const sectionId = file.sections[0].id;
+  const draft = { filePath: file.path, lineNumber: 1, sectionId, side: 'additions' } as const;
+  const savedDrafts = [
+    { ...draft, body: 'Still on its line.', id: 'shown' },
+    { ...draft, body: 'Its line is gone.', id: 'line', lineNumber: 900 },
+    { ...draft, body: 'Its commit is gone.', id: 'section', sectionId: 'src/app.ts:old' },
+    { ...draft, body: 'Its file is gone.', filePath: 'src/gone.ts', id: 'file' },
+  ];
+  const sendFeedback = vi.fn(async (_text: string) => 'Codex');
+  const mock = (options: Partial<Window['codiff']>) =>
+    createCodiffMock({
+      getRepositoryState: async () => ({ ...repositoryState, files: [file], savedDrafts }),
+      ...options,
+    });
+  window.codiff = mock({ sendFeedback, webPanel: true });
+  await using view = await renderReact(<App />);
+  const list = () => view.container.querySelector<HTMLDetailsElement>('.earlier-review-drafts');
+  const send = () =>
+    act(async () =>
+      view.container
+        .querySelector<HTMLButtonElement>('[title="Send review comments to your agent"]')!
+        .click(),
+    );
+  await waitFor(() => expect(list()?.textContent).toContain('(3)'));
+  expect(list()!.open).toBe(false);
+  expect(list()!.textContent).not.toContain('Still on its line.');
+  await send();
+  expect(sendFeedback.mock.lastCall![0]).toContain('Its commit is gone.');
+
+  for (let remaining = 3; remaining > 0; remaining -= 1) {
+    await act(async () =>
+      [...list()!.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Discard')!
+        .click(),
+    );
+  }
+  expect(list()).toBeNull();
+  await send();
+  expect(sendFeedback).toHaveBeenCalledTimes(1);
+
+  window.codiff = mock({});
+  await using desktop = await renderReact(<App />);
+  await waitFor(() =>
+    expect(desktop.container.querySelector('[aria-label="Copy 4 review comments"]')).not.toBeNull(),
+  );
+  expect(desktop.container.querySelector('.earlier-review-drafts')).toBeNull();
+});
+
+test.each([
+  ['', 'pointer'],
+  ['Old text.', 'pointer'],
+  ['', 'accessibility'],
+  ['Old text.', 'accessibility'],
+])('web review sends text typed after "%s" on the first %s click', async (body, method) => {
+  const file = createChangedFile('src/app.ts');
+  const sendFeedback = vi.fn(async (_text: string) => 'Codex');
+  window.codiff = createCodiffMock({
+    getRepositoryState: async () => ({
+      ...repositoryState,
+      files: [file],
+      savedDrafts: [
+        {
+          body,
+          filePath: file.path,
+          id: 'one',
+          lineNumber: 1,
+          sectionId: file.sections[0].id,
+          side: 'additions',
+        },
+      ],
+    }),
+    sendFeedback,
+    webPanel: true,
+  });
+  await using view = await renderReact(<App />);
+  const input = () =>
+    view.container.querySelector<HTMLElement & { editor: Editor }>('.review-comment-input.tiptap');
+  await waitFor(() => expect(input()).not.toBeNull());
+  await act(async () => {
+    input()!.focus();
+    input()!.editor.commands.setContent('Latest text.', { emitUpdate: true });
+  });
+  const send = view.container.querySelector<HTMLButtonElement>(
+    '[aria-label="Send review comments to your agent"]',
+  )!;
+  expect(send.getAttribute('aria-disabled')).toBe('false');
+
+  await act(async () => {
+    if (method === 'accessibility') {
+      send.focus();
+      await Promise.resolve();
+      send.click();
+      return;
+    }
+    window.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerId: 1 }));
+    input()!.blur();
+    window.dispatchEvent(Object.assign(new Event('pointerup'), { pointerId: 1 }));
+    send.click();
+  });
+  expect(sendFeedback).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Latest text.'), [
+    { body: 'Latest text.', id: 'one' },
+  ]);
+});
+
 test('top bar source menu opens the review source dialog', async () => {
   window.codiff = createCodiffMock();
 

@@ -50,3 +50,5 @@ Options:
           Read the conversation for the walkthrough from this Antigravity session
   -h, --help
           Print help
+
+Use --web for a private local browser review.

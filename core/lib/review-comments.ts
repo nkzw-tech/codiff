@@ -343,7 +343,7 @@ export const getReviewCommentsDigest = (comments: ReadonlyArray<ReviewComment>) 
           comment.codexReply?.body,
         )}:${getCommentTextDigest(comment.codexReply?.error)}:${
           comment.remoteSubmit?.status ?? ''
-        }:${comment.remoteSubmit?.error ?? ''}:${comment.threadId ?? ''}:${
+        }:${comment.feedback?.status ?? ''}:${comment.feedback?.body === comment.body}:${comment.remoteSubmit?.error ?? ''}:${comment.threadId ?? ''}:${
           comment.canResolveThread === true ? '1' : '0'
         }:${comment.isThreadResolved === true ? '1' : '0'}`,
     )
@@ -454,6 +454,19 @@ export function getReviewDraftLineText(
   const row = match?.rows[match.targetIndex];
   return row && getReviewPatchText(row.patchLines, row.patchLineIndex);
 }
+
+export const isDraftHiddenFromDiff = (state: RepositoryState, draft: ReviewComment) => {
+  const file = state.files.find((file) => file.path === draft.filePath);
+  const section = file?.sections.find((section) => section.id === draft.sectionId);
+  if (!file || !section) {
+    return true;
+  }
+  return (
+    (section.loadState ?? 'ready') === 'ready' &&
+    isLineReviewComment(draft) &&
+    !findReviewPatchRows(file, section, draft, true)
+  );
+};
 
 const getReviewCommentPatchContext = (
   file: ChangedFile,
@@ -576,6 +589,8 @@ export const mergeSavedReviewDrafts = (
     const local = previous.get(draft.id);
     previous.delete(draft.id);
     return local?.body === draft.body &&
+      local.feedback?.body === draft.feedback?.body &&
+      local.feedback?.status === draft.feedback?.status &&
       local.reviewedHead === draft.reviewedHead &&
       local.reviewedBase === draft.reviewedBase
       ? local

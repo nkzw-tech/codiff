@@ -128,6 +128,28 @@ codiff -w
 codiff -w a1b2c3d
 ```
 
+### Local web panel
+
+Run `codiff --web` in a repository and open the printed URL in a browser or an app's local browser panel. Keep the command running. Use `codiff --web HEAD`, a branch, or a range to choose a revision. Add `-w` to generate a walkthrough or `--walkthrough-file <file>` to load one you already have. After installing the updated skill, use `$codiff web` in Codex or `/codiff web` in Claude Code instead of opening a desktop window.
+
+The panel shows the local diff, history, walkthroughs and change notifications. It saves inline comments and viewed hunks in Codiff's local review database. Narrow panels default to a unified diff without changing your saved layout.
+
+**Copy** copies all comments as Markdown. **Send** forwards new and edited comments with their diff context to the conversation that started the panel. A checkmark records the handoff while the panel server is running, including across browser reloads. Codex queues the message and attempts to resume the thread. Claude Code does not confirm delivery. When started outside either agent, the command prints a JSON line with `type: "feedback"` and `markdown`.
+
+**Ask** and walkthrough generation use the configured agent CLI, which may send code to its model provider. The panel cannot edit source files, commit, post to GitHub or upload a shared walkthrough.
+
+The URL grants access to this review and its agent actions. Keep it private, including the fragment after `#`. The server only listens on `127.0.0.1`, on port 26343 when it is free, so Codex can remember that you allowed it. It stops after five minutes without an initial connection, 30 seconds after the last panel disconnects, or immediately on Ctrl+C.
+
+For a remote checkout, start `codiff --web` on the remote host. On your computer, forward the port from the printed URL:
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:26343:127.0.0.1:26343 user@remote
+```
+
+Open the original URL with the same port on your computer. Both commands must stay running. A managed cloud session needs a private forwarding route to the browser. If the host app cannot open a local URL, use a regular browser with the same connection.
+
+### Sharing a walkthrough
+
 When walkthrough sharing is available for your Git identity, generate and upload the same
 walkthrough without opening Codiff. The same default applies to generated walkthroughs, and the
 command prints the final URL:

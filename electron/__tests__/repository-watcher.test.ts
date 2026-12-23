@@ -266,6 +266,32 @@ test('shares one watcher per repository and adapts polling to window state', asy
   expect(coordinator.getWatcherCount()).toBe(0);
 });
 
+test('keeps polling after a snapshot read fails', async () => {
+  const timers: Array<() => void> = [];
+  const notifications: Array<string> = [];
+  let read = async (): Promise<Snapshot> => baseline;
+  const coordinator = createRepositoryWatcherCoordinator({
+    clearTimeoutImpl: () => {},
+    readSnapshot: () => read(),
+    setTimeoutImpl: (callback) => timers.push(callback),
+  });
+  await coordinator.attach({
+    getState: () => ({ focused: true, visible: true }),
+    id: 1,
+    notify: (root) => notifications.push(root),
+    root: '/repo',
+  });
+
+  read = () => Promise.reject(new Error('git status failed'));
+  timers.pop()!();
+  await expect.poll(() => timers.length).toBe(1);
+  expect(notifications).toEqual([]);
+
+  read = async () => ({ ...baseline, head: 'moved' });
+  timers.pop()!();
+  await expect.poll(() => notifications).toHaveLength(1);
+});
+
 test('resetting one subscriber preserves change notifications for other windows', async () => {
   let current = baseline;
   const notifications: Array<number> = [];

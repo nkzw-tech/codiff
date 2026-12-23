@@ -274,7 +274,8 @@ const createRepositoryWatcherCoordinator = ({
     clearTimer(watcher);
     watcher.timer = setTimeoutImpl(() => {
       watcher.timer = undefined;
-      void check(watcher);
+      // The next poll is already scheduled, so it retries.
+      check(watcher).catch(() => {});
     }, delay);
   };
 

@@ -58,7 +58,12 @@ export function useReviewCommentDrafts({
         return current == null ? current : null;
       }
 
-      const body = comment.body.trim().length > 0 ? 'pending' : '';
+      // Web feedback compares the live draft to the last sent version before blur.
+      const body = window.codiff?.webPanel
+        ? comment.body
+        : comment.body.trim().length > 0
+          ? 'pending'
+          : '';
       return current?.id === comment.id && current.body === body
         ? current
         : { body, id: comment.id };
