@@ -3,8 +3,6 @@ import { createPlaceholderWalkthrough, createReviewSnapshot } from '../../lib/re
 import { getSourceLabel } from '../../lib/source.ts';
 import type { CodiffPreferences, NarrativeWalkthrough, RepositoryState } from '../../types.ts';
 
-const GITHUB_ATTACHMENT_LIMIT = 25 * 1024 * 1024;
-
 type UseHtmlExportOptions = {
   narrativeWalkthroughRef: RefObject<NarrativeWalkthrough | null>;
   preferencesRef: RefObject<CodiffPreferences>;
@@ -39,10 +37,6 @@ export function useHtmlExport({
       .then((result) => {
         if (result.status === 'failed') {
           window.alert(`Could not export to HTML: ${result.reason}`);
-        } else if (result.status === 'saved' && result.size > GITHUB_ATTACHMENT_LIMIT) {
-          window.alert(
-            `The export is ${Math.ceil(result.size / 1024 / 1024)} MB. GitHub only accepts attachments up to 25 MB.`,
-          );
         }
       })
       .catch((error: unknown) => {

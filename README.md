@@ -183,9 +183,7 @@ Launching Codiff in multiple repositories opens a separate native window for eac
 
 ### Exporting to HTML
 
-Click the export icon next to Settings, choose `File > Export to HTML...`, or run Export to HTML in the command bar, to save the current review as one self-contained HTML file. It opens in any modern browser without Codiff, an account or a network connection, and includes the walkthrough when one is loaded. GitHub accepts HTML files up to 25 MB as pull request attachments; the viewer takes about 6.5 MB of that.
-
-The file contains the full contents of the changed files and any published comments, so share it only with people who may read the code. Unpublished drafts, agent conversation context and absolute local paths are left out.
+Choose `File > Export to HTML...` to save the current review as a single HTML file that opens in any modern browser without Codiff. The file contains the changed code and published comments, so share it only with people who may read them.
 
 ## Inbox
 

@@ -409,7 +409,7 @@ export type HtmlExportPayload = {
 };
 
 export type HtmlExportResult =
-  | { path: string; size: number; status: 'saved' }
+  | { path: string; status: 'saved' }
   | { status: 'canceled' }
   | { reason: string; status: 'failed' };
 

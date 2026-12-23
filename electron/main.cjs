@@ -2350,7 +2350,7 @@ ipcMain.handle('codiff:exportHtml', async (event, snapshot) => {
     });
     await writeFile(filePath, html);
     shell.showItemInFolder(filePath);
-    return { path: filePath, size: Buffer.byteLength(html), status: 'saved' };
+    return { path: filePath, status: 'saved' };
   } catch (error) {
     return { reason: error instanceof Error ? error.message : String(error), status: 'failed' };
   }
