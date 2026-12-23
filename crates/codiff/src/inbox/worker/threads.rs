@@ -16,6 +16,17 @@ fn home() -> Result<PathBuf> {
 }
 
 pub(super) fn executable() -> std::ffi::OsString {
+    // The macOS sandbox can block Codex from re-executing its ~/.local/bin
+    // symlink. Preserve the original name for shims that dispatch on argv[0].
+    #[cfg(target_os = "macos")]
+    if let Some(path) = crate::agent::locate(crate::agent::Agent::Codex)
+        && path.is_absolute()
+        && let Ok(binary) = path.canonicalize()
+        && binary != path
+        && binary.file_name() == path.file_name()
+    {
+        return binary.into_os_string();
+    }
     std::env::var_os("CODIFF_CODEX_PATH").unwrap_or_else(|| "codex".into())
 }
 

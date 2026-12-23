@@ -152,6 +152,7 @@ case "$*" in
     *'mcp list --json'*) echo '[{"name":"sample","enabled":true}]'; exit 0 ;;
 esac
 printf '%s\n' "$*" >> "$HOME/codex-log"
+printf '%s\n' "$0" > "$HOME/codex-program"
 if [ -f "$HOME/writer-race" ]; then
     /bin/cat > /dev/null
     echo "Error: thread/resume: thread/resume failed: thread $THREAD already has an active writer (code -32600)" >&2
@@ -519,6 +520,32 @@ fn comment_snoozes_support_anyone_written_reviews_and_explicit_restore() {
     f.run(&["restore", ID]);
     assert!(f.run(&["show", ID])["nextComment"].is_null());
     assert!(!f.call(&["snooze", ID, "--next-comment", "author", "--next-push"]).status.success());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn review_resolves_codex_symlinks_but_preserves_dispatcher_names() {
+    let f = Fixture::new();
+    let home = f.home.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    std::os::unix::fs::symlink(home.join("codex"), bin.join("codex")).unwrap();
+    let out = f
+        .command(&["triage", ID])
+        .env_remove("CODIFF_CODEX_PATH")
+        .env("PATH", std::env::join_paths([bin.as_path(), home]).unwrap())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        Path::new(f.read("codex-program").trim()),
+        home.join("codex").canonicalize().unwrap()
+    );
+
+    fs::rename(home.join("codex"), home.join("dispatcher")).unwrap();
+    std::os::unix::fs::symlink(home.join("dispatcher"), home.join("codex")).unwrap();
+    f.run(&["triage", ID]);
+    assert_eq!(Path::new(f.read("codex-program").trim()), home.join("codex"));
 }
 
 #[test]
