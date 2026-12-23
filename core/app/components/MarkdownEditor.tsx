@@ -1,6 +1,6 @@
-import { Node } from '@tiptap/core';
+import { getSchema, Node } from '@tiptap/core';
 import { UndoRedo } from '@tiptap/extensions';
-import { Slice } from '@tiptap/pm/model';
+import { DOMSerializer, Slice } from '@tiptap/pm/model';
 import { Selection } from '@tiptap/pm/state';
 import {
   EditorContent,
@@ -28,7 +28,14 @@ import {
   serializeEditorMarkdown,
 } from '../../lib/editor-markdown.ts';
 import { MarkdownImageSourceContext } from '../../lib/markdownImageSource.ts';
-import { expandDraft, expandEmoji, expandShortcodes, GitHubEmoji, inProse } from './GitHubEmoji.ts';
+import {
+  expandDraft,
+  expandEmoji,
+  expandShortcodes,
+  GitHubEmoji,
+  hasImageEmoji,
+  inProse,
+} from './GitHubEmoji.ts';
 import { MermaidNodeView } from './MermaidCodeBlock.tsx';
 
 type FocusOptions = { defaultSelection?: 'rootStart' | 'rootEnd'; preventScroll?: boolean };
@@ -189,6 +196,47 @@ function MarkdownImageView({ node }: NodeViewProps) {
 const ResolvedMarkdownImage = MarkdownImage.extend({
   addNodeView: () => ReactNodeViewRenderer(MarkdownImageView, { as: 'span' }),
 });
+
+// Reuse the editor's Markdown dialect and DOM rules without creating an
+// editor, plugins, selection or event listeners for every timeline entry.
+let commentSchema: ReturnType<typeof getSchema> | undefined;
+export function CommentMarkdown({ ariaLabel, value }: { ariaLabel: string; value: string }) {
+  const element = useRef<HTMLDivElement>(null);
+  // Media uses the editor's source resolver and custom emoji use decorations.
+  const needsView = value.includes('![') || hasImageEmoji(value);
+  useLayoutEffect(() => {
+    if (!element.current) {
+      return;
+    }
+    const schema = (commentSchema ??= getSchema(previewExtensions));
+    const doc = schema.nodeFromJSON(expandDraft(parseEditorMarkdown(value, true)));
+    const content = DOMSerializer.fromSchema(schema).serializeFragment(doc.content);
+    for (const link of content.querySelectorAll('a')) {
+      if (!/^https?:\/\//i.test(link.getAttribute('href') ?? '')) {
+        link.removeAttribute('href');
+      }
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+    for (const input of content.querySelectorAll('input')) {
+      input.disabled = true;
+    }
+    element.current.replaceChildren(content);
+  }, [value]);
+  return needsView ? (
+    <MarkdownEditor
+      ariaLabel={ariaLabel}
+      emojiShortcodes
+      readOnly
+      suppressHtmlProcessing
+      value={value}
+    />
+  ) : (
+    <div className="codiff-markdown-editor" data-density="document" data-variant="plain">
+      <div aria-label={ariaLabel} className="codiff-markdown-content" ref={element} role="group" />
+    </div>
+  );
+}
 
 export function MarkdownEditor({
   ariaLabel,

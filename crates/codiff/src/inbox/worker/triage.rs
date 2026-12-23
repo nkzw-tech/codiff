@@ -180,7 +180,7 @@ pub(super) fn due(item: &Value, prefs: &Value, at: i64) -> bool {
         && item["lastAttempt"].as_i64().is_none_or(|t| at - t >= 1800)
 }
 
-fn selected(prefs: &Value) -> Result<agent::Settings> {
+pub(super) fn selected(prefs: &Value) -> Result<agent::Settings> {
     let cfg = crate::config::load(&crate::config::location().context("Missing config directory")?)?;
     let backend = prefs["agent"]
         .as_str()
@@ -191,7 +191,7 @@ fn selected(prefs: &Value) -> Result<agent::Settings> {
     cfg.agent_settings(backend, agent::available).map_err(anyhow::Error::msg)
 }
 
-async fn answer(cfg: &agent::Settings, prompt: &str, schema: &Value) -> Result<Value> {
+pub(super) async fn answer(cfg: &agent::Settings, prompt: &str, schema: &Value) -> Result<Value> {
     let temp = tempfile::tempdir()?;
     let mut git = Command::new("git");
     git.current_dir(temp.path()).args(["init", "--quiet"]);

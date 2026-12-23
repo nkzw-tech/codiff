@@ -5,11 +5,12 @@ import {
   useInboxItems,
   useInboxJobs,
   useInboxRow,
+  useInboxSummary,
   usePullRequest,
   useRevision,
 } from '../app/data/inbox.ts';
 import { CodiffProvider } from '../app/data/Provider.tsx';
-import type { InboxItem, InboxSnapshot } from '../inbox.ts';
+import type { InboxItem, InboxNotification, InboxSnapshot } from '../inbox.ts';
 import { renderReact } from './helpers/react.tsx';
 
 const pr: InboxItem = {
@@ -160,4 +161,46 @@ test('only the notified window advances its PR and keeps the reviewed revision p
   expect(second.container.querySelector('aside')?.textContent).toBe('first pending What changed?');
   await update({}, 1);
   expect(second.container.querySelector('aside')?.textContent).toBe('second pending What changed?');
+});
+
+function Count() {
+  return <span>{useInboxSummary().count}</span>;
+}
+
+test('notification totals only count active conversations and count a PR handoff once', async () => {
+  const update = mockInbox();
+  await using app = await renderReact(
+    <CodiffProvider>
+      <Count />
+    </CodiffProvider>,
+  );
+  const thread: InboxNotification = {
+    author: pr.author,
+    explanation: 'You were mentioned.',
+    id: '1',
+    kind: 'Mentions',
+    number: pr.number,
+    pr: true,
+    reason: 'mention',
+    repo: pr.repo,
+    state: 'inbox',
+    summary: 'Take another look',
+    title: pr.title,
+    type: 'PullRequest',
+    unread: true,
+    url: pr.url,
+    version: '2026-01-01T12:34:56Z',
+  };
+  const settings = { ...initial.settings, notificationScope: 'all' as const };
+  const items = [{ ...pr, notificationId: thread.id, status: 'decision' as const }];
+  const notifications: Array<InboxNotification> = [
+    { ...thread, state: 'decision' },
+    { ...thread, id: '2', state: 'ignored' },
+    { ...thread, id: '3', state: 'snoozed' },
+    { ...thread, id: '4' },
+  ];
+  await update({ items, notifications, settings });
+  expect(app.container.textContent).toBe('2');
+  await update({ items, notifications, settings: initial.settings });
+  expect(app.container.textContent).toBe('1');
 });

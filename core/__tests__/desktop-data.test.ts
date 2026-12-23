@@ -247,3 +247,46 @@ test('notification refreshes wait for the first snapshot after an in-flight writ
   expect(await seen).toBe('b');
   expect(send).toHaveBeenCalledTimes(2);
 });
+
+test('notification reads are scoped to an account and version and ignore late reads after a reply', async () => {
+  const key = { id: '1', version: 'v1' };
+  const before = Promise.withResolvers<unknown>();
+  const after = [{ author: 'reader', body: 'Sent', bot: false, id: '2', time: 'now' }];
+  const fetch = vi.fn().mockReturnValueOnce(before.promise).mockResolvedValue(after);
+  const {
+    actions: { threads },
+  } = await setup(fetch);
+  const hover = threads.preload('reader', key);
+  const open = threads.load('reader', key);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  threads.invalidate('reader', key);
+  await threads.load('reader', key);
+  before.resolve([]);
+  await Promise.all([hover, open]);
+  expect(threads.peek('reader', key)).toEqual(after);
+  expect(threads.peek('other', key)).toBeUndefined();
+  expect(threads.peek('reader', { ...key, version: 'v2' })).toBeUndefined();
+});
+
+test('a failed notification preload retries and stale comments stay visible during revalidation', async () => {
+  const key = { id: '1', version: 'v1' };
+  const update = Promise.withResolvers<unknown>();
+  const fetch = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce([])
+    .mockReturnValueOnce(update.promise);
+  const {
+    actions: { threads },
+  } = await setup(fetch);
+  await threads.preload('reader', key);
+  expect(threads.peek('reader', key)).toBeUndefined();
+  await threads.load('reader', key);
+  using _clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+  const refresh = threads.load('reader', key);
+  expect(threads.peek('reader', key)).toEqual([]);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  update.resolve([{ body: 'New comment' }]);
+  await refresh;
+  expect(threads.peek('reader', key)).toEqual([{ body: 'New comment' }]);
+});

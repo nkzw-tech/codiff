@@ -1,13 +1,13 @@
 import { useSyncExternalStore, type ComponentProps } from 'react';
 
-type Editor = typeof import('./MarkdownEditor.tsx').MarkdownEditor;
-let LoadedEditor: Editor | undefined;
+type EditorModule = typeof import('./MarkdownEditor.tsx');
+let LoadedEditor: EditorModule | undefined;
 let pending: Promise<void> | undefined;
 let failure: { error: unknown } | undefined;
 export const preloadMarkdownEditor = () =>
   (pending ??= import('./MarkdownEditor.tsx').then(
     (module) => {
-      LoadedEditor = module.MarkdownEditor;
+      LoadedEditor = module;
     },
     (error: unknown) => {
       failure = { error };
@@ -38,10 +38,19 @@ function subscribe(notify: () => void) {
     mounted = false;
   };
 }
-export function MarkdownEditor(props: ComponentProps<Editor>) {
+export function MarkdownEditor(props: ComponentProps<EditorModule['MarkdownEditor']>) {
   const ready = useSyncExternalStore(subscribe, isReady, () => false);
   return ready && LoadedEditor ? (
-    <LoadedEditor {...props} />
+    <LoadedEditor.MarkdownEditor {...props} />
+  ) : (
+    <div className="codiff-readonly-markdown-loading">Loading…</div>
+  );
+}
+
+export function CommentMarkdown(props: ComponentProps<EditorModule['CommentMarkdown']>) {
+  const ready = useSyncExternalStore(subscribe, isReady, () => false);
+  return ready && LoadedEditor ? (
+    <LoadedEditor.CommentMarkdown {...props} />
   ) : (
     <div className="codiff-readonly-markdown-loading">Loading…</div>
   );

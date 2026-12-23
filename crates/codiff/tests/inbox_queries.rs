@@ -199,3 +199,48 @@ fn legacy_truncated_checks_and_unrelated_command_flags() {
     }
     assert_eq!(db.query(&["show", "team/project#9", "--json"])["removed"], false);
 }
+
+#[test]
+fn behind_is_advisory_for_reviewed_prs_even_in_an_older_cache() {
+    let db = Inbox::new();
+    let reviewed = json!({
+        "status":"decision", "mergeState":"BEHIND", "baseRef":"trunk",
+        "reviewDecision":"REVIEW_REQUIRED", "verdict":"ready", "reviewVersion":2,
+        "verification":"Tests passed", "reviewComplete":true, "agentSummary":"Handles empty paths.",
+        "workflowState":"SUCCESS", "checkState":"SUCCESS"
+    });
+    db.insert(1, 100, reviewed.clone());
+    db.insert(
+        2,
+        200,
+        json!({
+            "status":"decision", "viewerReview":"APPROVED", "mergeState":"BEHIND",
+            "baseRef":"release", "workflowState":"SUCCESS", "checkState":"SUCCESS"
+        }),
+    );
+    for (index, (key, value)) in [
+        ("workflowState", json!("ACTION_REQUIRED")),
+        ("checkState", json!("FAILURE")),
+        ("conflicts", json!(true)),
+        ("reviewComplete", json!(false)),
+        ("reviewDecision", json!("CHANGES_REQUESTED")),
+        ("verdict", json!("feedback")),
+        ("verdict", json!("decision")),
+        ("queued", json!(true)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut blocked = reviewed.clone();
+        blocked[key] = value;
+        db.insert(3 + index as u64, 100, blocked);
+    }
+    assert_eq!(db.numbers(&["--status", "ready"]), [2, 1]);
+    assert_eq!(db.numbers(&["--status", "decision"]), [3, 4, 5, 6, 9]);
+    assert_eq!(db.numbers(&["--status", "waiting"]), [7, 10]);
+    assert_eq!(db.numbers(&["--status", "feedback"]), [8]);
+    let pr = db.query(&["show", "team/project#1", "--json"]);
+    assert_eq!(pr["summary"], "Behind trunk · Handles empty paths.");
+    assert_eq!(pr["reviewDecision"], "REVIEW_REQUIRED");
+    assert_eq!(pr["mergeState"], "BEHIND");
+}

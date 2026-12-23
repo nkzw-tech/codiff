@@ -206,6 +206,8 @@ function Surfaces({
   const revision = useRevision(id, pin);
   if (!('id' in screen)) {
     switch (screen.page) {
+      case 'notifications':
+        return <Settings {...props} config={config} initial="notifications" teach={screen.teach} />;
       case 'settings':
       case 'inbox':
         return <Settings {...props} config={config} initial={screen.page} />;
@@ -299,6 +301,7 @@ export function useInboxWorkspace({
   const { error, loaded } = useInboxStatus();
   const { count, enabled, paused, queued, running } = useInboxSummary();
   const [screen, navigate] = useState<Screen | null>(null);
+  const [notificationFocus, focusNotification] = useState<string>();
   const [loading, setLoading] = useState<string>();
   const [collapsed, collapse] = useState(() => window.innerWidth <= 620);
   const [reason, explain] = useState('');
@@ -314,6 +317,11 @@ export function useInboxWorkspace({
     if (supported) {
       return window.codiff.onInboxOpen?.((id) => {
         switchMode('inbox');
+        if (id?.startsWith('notification:')) {
+          focusNotification(id.slice(13));
+          void refresh();
+          return;
+        }
         // Hidden windows skip change events. The notification may point to a
         // PR that hasn't reached this renderer yet.
         const pending: Screen | null = id ? { id, page: 'summary', pending: true } : null;
@@ -601,11 +609,13 @@ export function useInboxWorkspace({
                 ) : (
                   <InboxList
                     {...props}
+                    clearNotificationFocus={() => focusNotification(undefined)}
                     collapsed={collapsed}
                     filtersOpen={screen?.page === 'filters'}
                     focusId={focus?.id}
                     hidden={!visible}
                     loading={loading}
+                    notificationFocus={notificationFocus}
                     onNavigate={() => {
                       if (window.innerWidth <= 620) {
                         collapse(true);

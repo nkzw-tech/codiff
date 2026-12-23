@@ -18,6 +18,11 @@ const local = new Set([
   'queue-reviews',
 ]);
 const remote = new Set([
+  'notification-sync',
+  'notification-thread',
+  'notification-action',
+  'notification-preview',
+  'notification-apply',
   'subscribe',
   'review-threads',
   'set-review-thread',

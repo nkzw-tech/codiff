@@ -1,6 +1,7 @@
 //! Shared Inbox operations. Neither a UI nor the webhook receiver is needed for
 //! local reads. Only this worker performs remote operations.
 mod github;
+pub(super) mod notifications;
 mod relay;
 mod service;
 mod threads;
@@ -190,7 +191,29 @@ async fn review_loop(db: &Connection) -> Result<()> {
 pub async fn run(db: &Connection, verb: &str, input: Value) -> Result<Value> {
     let id = || input["id"].as_str().context("Expected owner/repo#number");
     match verb {
-        "sync" => sync(db, &repositories(db)?).await?,
+        "sync" => {
+            sync(db, &repositories(db)?).await?;
+            if settings(db)?["notificationScope"].is_string() {
+                notifications::sync(db, false).await?;
+            }
+        }
+        "notifications" => {
+            let mut rows = notifications::list(db, &settings(db)?, false)?;
+            let mut items = rows
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|n| n["state"] == "decision")
+                .filter_map(|n| show(db, n["ready"]["id"].as_str()?).ok())
+                .collect::<Vec<_>>();
+            notifications::project(&mut items, &mut rows);
+            return Ok(rows);
+        }
+        "notification-sync" => notifications::sync(db, input["automatic"] == true).await?,
+        "notification-apply" => notifications::apply_prompt(db, &input).await?,
+        "notification-preview" => return notifications::preview(db, &input).await,
+        "notification-thread" => return notifications::conversation(db, &input).await,
+        "notification-action" => notifications::act(db, &input).await?,
         "review-threads" => return threads::list(db, &input).await,
         "subscribe" | "set-review-thread" => {
             threads::connect(db, &input, verb == "subscribe").await?
@@ -214,7 +237,7 @@ pub async fn run(db: &Connection, verb: &str, input: Value) -> Result<Value> {
         "daemon" => {
             let _guard = lock("daemon")?;
             report(db, "daemon", "Starting", None, "running", None)?;
-            tokio::try_join!(watch(db), review_loop(db))?;
+            tokio::try_join!(watch(db), review_loop(db), notifications::watch(db))?;
         }
         "connect" => return relay::connect(db, &input).await,
         "disconnect" => relay::disconnect(db).await?,

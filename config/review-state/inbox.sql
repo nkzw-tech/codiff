@@ -58,3 +58,40 @@ CREATE TABLE IF NOT EXISTS preferences (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   document TEXT NOT NULL
 );
+
+-- GitHub notification threads are account scoped, independent of PR subscriptions.
+-- Keep the last seen version even for Done so polling cannot resurrect it.
+CREATE TABLE IF NOT EXISTS notification_threads (
+  account TEXT NOT NULL COLLATE NOCASE,
+  thread TEXT NOT NULL,
+  version TEXT NOT NULL,
+  document TEXT NOT NULL,
+  state TEXT NOT NULL,
+  until_at INTEGER,
+  PRIMARY KEY(account, thread)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS notifications_by_update ON notification_threads(account, version DESC);
+
+CREATE INDEX IF NOT EXISTS notification_decisions ON notification_threads(account, version DESC) WHERE state='decision';
+
+-- One recent trial per account, so Apply uses exactly the results shown in
+-- the editor, even when the user has a non-deterministic classifier.
+CREATE TABLE IF NOT EXISTS notification_previews (
+  account TEXT PRIMARY KEY COLLATE NOCASE,
+  fingerprint TEXT NOT NULL,
+  results TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS notification_cursors (
+  account TEXT COLLATE NOCASE NOT NULL,
+  scope TEXT NOT NULL,
+  version TEXT NOT NULL,
+  PRIMARY KEY(account,scope)
+) WITHOUT ROWID;
+
+-- The unread feed can advance or drop a thread while its comment is unavailable.
+CREATE TABLE IF NOT EXISTS notification_retries (
+  account TEXT NOT NULL COLLATE NOCASE,
+  thread TEXT NOT NULL,
+  document TEXT NOT NULL,
+  PRIMARY KEY(account, thread)
+) WITHOUT ROWID;

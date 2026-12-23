@@ -57,6 +57,7 @@ struct Inbox {
     selected: usize,
     query: String,
     all: bool,
+    notifications: bool,
     panel: Panel,
     input: String,
     cursor: usize,
@@ -74,6 +75,18 @@ const HELP: &str = "↑↓ select   Enter diff   / filter   S review   M merge  
 impl Inbox {
     fn rows(&self) -> Vec<&Value> {
         let query = self.query.trim_start_matches('@').to_lowercase();
+        if self.notifications {
+            return items(&self.snapshot, "notifications")
+                .iter()
+                .filter(|n| {
+                    (n["state"] == "inbox" || self.all && n["state"] != "decision")
+                        && (query.is_empty()
+                            || ["repo", "author", "title", "summary", "category", "kind"]
+                                .iter()
+                                .any(|k| value(n, k).to_lowercase().contains(&query)))
+                })
+                .collect();
+        }
         items(&self.snapshot, "items")
             .iter()
             .filter(|item| {
@@ -136,7 +149,13 @@ impl Inbox {
         let title = format!(
             " Inbox  {}   {}   {} repositories   {}  {}",
             rows.len(),
-            if self.all { "All" } else { "Needs attention" },
+            if self.notifications {
+                if self.all { "All notifications" } else { "Notifications" }
+            } else if self.all {
+                "All"
+            } else {
+                "Needs attention"
+            },
             items(&self.snapshot, "subscriptions").len(),
             service,
             text::sanitize(&self.query)
@@ -158,7 +177,9 @@ impl Inbox {
         let mut lines = vec![];
         for (i, item) in rows.iter().enumerate().skip(start).take(capacity) {
             let style = if i == self.selected { p.selected() } else { p.code };
-            let marker = if item["removed"] == true {
+            let marker = if self.notifications {
+                value(item, if item["state"] == "inbox" { "kind" } else { "state" })
+            } else if item["removed"] == true {
                 "Removed"
             } else if !visible(item) {
                 "Snoozed"
@@ -176,7 +197,12 @@ impl Inbox {
             lines.push(
                 Line::from(vec![
                     format!(" {} ", text::sanitize(marker)).fg(color),
-                    format!("{}  @{}", label(item, "id"), label(item, "author")).into(),
+                    format!(
+                        "{}  @{}",
+                        label(item, if self.notifications { "repo" } else { "id" }),
+                        label(item, "author")
+                    )
+                    .into(),
                 ])
                 .style(style),
             );
@@ -184,7 +210,9 @@ impl Inbox {
         }
         if rows.is_empty() {
             lines.push(
-                Line::from(if items(&self.snapshot, "subscriptions").is_empty() {
+                Line::from(if self.notifications {
+                    " No notifications"
+                } else if items(&self.snapshot, "subscriptions").is_empty() {
                     " + Subscribe to owner/repo"
                 } else {
                     " No pending reviews"
@@ -219,7 +247,23 @@ impl Inbox {
             card.push(Line::default());
         }
         match self.panel {
+            Panel::Rows if self.notifications => {
+                hints_text="n pull requests   / filter   a all   Enter diff   x done   i ignore   u restore   z snooze 1h".into();
+                if !item.is_null() {
+                    card.push(Line::from(label(item, "repo")).bold());
+                    card.push(Line::from(label(item, "summary")));
+                    card.push(Line::default());
+                    if item["state"] == "ignored" {
+                        card.push(Line::from(label(item, "category")).bold());
+                    }
+                    card.push(Line::from(label(item, "explanation")).dim());
+                    card.push(Line::from(label(item, "url")).dim());
+                }
+            }
             Panel::Rows => {
+                if state["notificationScope"].is_string() {
+                    hints_text = format!("n notifications   {hints_text}");
+                }
                 if item.is_null() && items(&self.snapshot, "subscriptions").is_empty() {
                     card.extend([
                         Line::from("Inbox").bold(),
@@ -253,6 +297,8 @@ impl Inbox {
                     [
                         "↑↓ or j/k     Select a pull request",
                         "Enter         Open review",
+                        "n             Notifications / pull requests",
+                        "x i z u       Done, ignore, snooze one hour, restore notification",
                         "C             Clone and open",
                         "S             Review",
                         "M             Check CI and merge",
@@ -544,7 +590,12 @@ impl Inbox {
             }
             (Panel::Rows, Char('b')) => self.set(Panel::Subscriptions),
             (Panel::Rows, Char('J')) => self.set(Panel::Activity),
-            (Panel::Rows, Char('r')) => return Call("sync", json!({})),
+            (Panel::Rows, Char('r')) => {
+                return Call(
+                    if self.notifications { "notification-sync" } else { "sync" },
+                    json!({}),
+                );
+            }
             (Panel::Rows, Char('e')) => {
                 self.pinned = Value::Null;
                 self.initial_review = api::INITIAL_REVIEWS
@@ -572,7 +623,38 @@ impl Inbox {
                 self.input.clear();
                 self.set(Panel::Discuss);
             }
+            (Panel::Rows, Char('n')) => {
+                if self.snapshot["settings"]["notificationScope"].is_string() || self.notifications
+                {
+                    self.notifications = !self.notifications;
+                    self.all = false;
+                    self.selected = 0;
+                    self.scroll = 0;
+                    self.query.clear()
+                } else {
+                    self.notice = "Enable imports in Settings → Notifications".into();
+                }
+            }
             (Panel::Rows, _) if id.is_null() => {}
+            (Panel::Rows, code) if self.notifications => {
+                if code == Enter && selected["pr"] == true && selected["number"].is_number() {
+                    return Call(
+                        "open",
+                        json!({"id":format!("{}#{}",value(&selected,"repo"),selected["number"])}),
+                    );
+                }
+                let action = match code {
+                    Char('x') => "done",
+                    Char('i') => "ignore",
+                    Char('u') => "restore",
+                    Char('z') => "snooze",
+                    _ => return Redraw,
+                };
+                return Call(
+                    "notification-action",
+                    json!({"id":id,"version":selected["version"],"action":action,"minutes":60}),
+                );
+            }
             (Panel::Rows, Enter) => return Call("open", json!({"id":id})),
             (Panel::Rows, Char('C')) => {
                 self.pinned = selected;
@@ -866,6 +948,26 @@ mod tests {
             ]}),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn notification_keys_do_not_trigger_pr_actions() {
+        let mut ui = fixture();
+        ui.snapshot["settings"] = json!({"notificationScope":"all"});
+        ui.snapshot["notifications"] = json!([
+            {"id":"1","state":"decision"},
+            {"id":"2","state":"ignored"},
+            {"id":"3","state":"inbox","version":"v1","pr":false}
+        ]);
+        for key in [Char('n'), Char('S'), Char('M'), Enter] {
+            assert!(matches!(ui.key(key.into()), Action::Redraw));
+        }
+        let Action::Call("notification-action", data) = ui.key(Char('x').into()) else {
+            panic!("expected notification action")
+        };
+        assert_eq!(data, json!({"id":"3","version":"v1","action":"done","minutes":60}));
+        ui.key(Char('n').into());
+        assert!(matches!(ui.key(Enter.into()), Action::Call("open", _)));
     }
 
     #[test]

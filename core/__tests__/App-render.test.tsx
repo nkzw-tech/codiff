@@ -4666,6 +4666,7 @@ test('Your decision follows the live blocker in both the row and sidebar', async
     agentSummary: 'Empty paths are now handled.',
     baseRef: 'trunk',
     findings: [],
+    mergeState: 'BEHIND',
     summary: 'CI approval required',
     verdict: 'ready',
   };
@@ -4705,7 +4706,20 @@ test('Your decision follows the live blocker in both the row and sidebar', async
   expect(query('.ib-details .ib-checks[open] a')?.getAttribute('href')).toBe(
     'https://example.com/logs',
   );
-  item = { ...item, checks: [], status: 'ready', summary: item.agentSummary };
+  item = {
+    ...item,
+    checks: [],
+    reviewExplanation: 'The parser accepts empty paths without throwing.',
+    status: 'ready',
+    summary: 'Behind trunk · ' + item.agentSummary,
+  };
+  await act(async () => changed?.());
+  await waitFor(() => expect(query('.ib-summary')?.textContent).toBe(item.summary));
+  expect(query('.ib-decision-guide')).toBeNull();
+  expect(query('.ib-details')?.textContent).toContain('Behind trunk');
+  expect(query('.ib-details')?.textContent).toContain(item.reviewExplanation);
+  expect(query('.ib-details')?.textContent).not.toContain('Ask @sam to update');
+  item = { ...item, mergeState: 'CLEAN', summary: item.agentSummary };
   await act(async () => changed?.());
   await waitFor(() => expect(query('.ib-decision-guide')).toBeNull());
   expect(query('.ib-summary')?.textContent).toBe(item.agentSummary);
@@ -5235,6 +5249,142 @@ test('failed settings writes revert the switch and show a dismissible notice out
   expect(query(toggle)).toBeTruthy();
 });
 
+test('Notifications format the excerpt before GitHub responds and share the hover read with clicks', async () => {
+  const notification = {
+    author: 'sam',
+    excerpt: 'Still **crashing** :+1:',
+    explanation: 'New concern',
+    id: '22',
+    kind: 'Replies',
+    number: inboxPR.number,
+    pr: true,
+    reason: 'comment',
+    repo: inboxPR.repo,
+    state: 'inbox',
+    summary: 'A crash is still reproducible',
+    title: inboxPR.title,
+    type: 'PullRequest',
+    unread: false,
+    url: inboxPR.url,
+    version: '2026-01-01T12:34:56Z',
+  } as const;
+  const snapshot: InboxSnapshot = {
+    ...inboxSnapshot,
+    items: [],
+    notifications: [notification],
+    settings: {
+      ...inboxSnapshot.settings,
+      notificationAccount: 'reader',
+      notificationScope: 'all',
+    },
+    subscriptions: [],
+  };
+  const read = Promise.withResolvers<unknown>();
+  const thread = vi.fn(() => read.promise);
+  const inbox = async (request: InboxRequest) =>
+    request.verb === 'notification-thread' ? thread() : snapshot;
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLElement>(selector)!;
+  const click = async (selector: string) => act(async () => query(selector).click());
+  await waitFor(() => expect(query('.ib-entry .ib-item')).toBeTruthy());
+  await act(async () => {
+    query('.ib-entry').dispatchEvent(
+      new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }),
+    );
+  });
+  await waitFor(() => expect(thread).toHaveBeenCalledTimes(1));
+  await click('.ib-entry .ib-item');
+  const content = '.ib-notice-comment .codiff-markdown-content';
+  await waitFor(() => expect(query(content + ' strong')?.textContent).toBe('crashing'));
+  expect(query(content).textContent).toBe('Still crashing 👍');
+  expect(query('.ib-notice-comment .ProseMirror')).toBeNull();
+  expect(thread).toHaveBeenCalledTimes(1);
+  const reply = {
+    author: 'sam',
+    body: 'Full **conversation**',
+    bot: false,
+    id: '1',
+    time: notification.version,
+  };
+  await act(async () =>
+    read.resolve([
+      reply,
+      { ...reply, author: 'checks', body: 'Bot **details**', bot: true, id: '2' },
+    ]),
+  );
+  expect(query(content + ' strong').textContent).toBe('conversation');
+  expect(query('details' + content)).toBeNull();
+  await click('details.ib-notice-comment summary');
+  await waitFor(() => expect(query('details' + content + ' strong')?.textContent).toBe('details'));
+  await click('[aria-label="Close conversation"]');
+  await click('.ib-entry .ib-item');
+  expect(query(content + ' strong').textContent).toBe('conversation');
+  expect(thread).toHaveBeenCalledTimes(1);
+});
+
+test('A notification decision opens the original conversation and leaves a single PR in the queue', async () => {
+  const notification = {
+    author: 'sam',
+    canRelease: true,
+    comment: true,
+    excerpt: 'Still crashing.',
+    explanation: 'New concern',
+    id: '22',
+    kind: 'Replies',
+    number: inboxPR.number,
+    pr: true,
+    reason: 'comment',
+    repo: inboxPR.repo,
+    state: 'decision',
+    summary: 'A crash is still reproducible',
+    title: inboxPR.title,
+    type: 'PullRequest',
+    unread: true,
+    url: inboxPR.url,
+    version: '2026-01-01T12:34:56Z',
+  } as const;
+  const snapshot: InboxSnapshot = {
+    ...inboxSnapshot,
+    items: [{ ...inboxPR, notificationId: notification.id, status: 'decision' }],
+    notifications: [notification],
+    settings: { ...inboxSnapshot.settings, hideCollapsedCounts: true, notificationScope: 'all' },
+  };
+  const inbox = vi.fn(async (request: InboxRequest) =>
+    request.verb === 'notification-thread' ? [] : snapshot,
+  );
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLButtonElement>(selector)!;
+  const click = async (selector: string) => act(async () => query(selector).click());
+  await waitFor(() => expect(query('.ib-details')?.textContent).toContain('Keep ready'));
+  expect(query('.ib-folder-heading:last-of-type .ib-nav').textContent).toBe('Notifications0');
+  await click('[aria-label="Toggle notifications"]');
+  expect(query('.ib-folder-heading:last-of-type .ib-nav').textContent).toBe('Notifications');
+  await click('.ib-details footer button:last-child');
+  await waitFor(() => expect(query('.ib-details')?.textContent).toContain('Conversation'));
+  expect(inbox).toHaveBeenCalledWith({
+    id: notification.id,
+    verb: 'notification-thread',
+    version: notification.version,
+  });
+  expect(query('.ib-details').textContent).toContain('Open diff');
+  expect(query('.ib-details').textContent).not.toContain('Suggest reply');
+  await click('.ib-details .ib-notice-more');
+  expect(query('.ib-details').textContent).toContain('Why am I seeing this?');
+  expect(query('.ib-menu').textContent).not.toContain('Why am I seeing this?');
+  const unsubscribe = [...app.container.querySelectorAll('.ib-menu button')].find(
+    (button) => button.textContent === 'Unsubscribe on GitHub',
+  );
+  expect(unsubscribe?.querySelector('svg')).toBeTruthy();
+});
+
 test('Automation applies its policy separately from pending subscriptions', async () => {
   const inbox = vi.fn(async (request: InboxRequest) =>
     request.verb === 'repositories' ? { repositories: [{ repo: inboxPR.repo }] } : inboxSnapshot,
@@ -5251,7 +5401,11 @@ test('Automation applies its policy separately from pending subscriptions', asyn
   const sections = [
     ...app.container.querySelectorAll<HTMLButtonElement>('.ib-settings nav button'),
   ];
-  expect(sections.slice(-2).map((button) => button.textContent)).toEqual(['Inbox', 'Automation']);
+  expect(sections.slice(-3).map((button) => button.textContent)).toEqual([
+    'Inbox',
+    'Notifications',
+    'Automation',
+  ]);
   expect(query('.ib-settings nav [aria-current="true"]').textContent).toBe('Inbox');
   expect(query('.ib-settings').textContent).not.toContain('Subscriptions');
   expect(query('.ib-settings-page').textContent).not.toContain('Automation');
@@ -5276,7 +5430,7 @@ test('Automation applies its policy separately from pending subscriptions', asyn
   });
   expect(inbox).not.toHaveBeenCalledWith(expect.objectContaining({ verb: 'unsubscribe' }));
   expect(query(apply)).toBeNull();
-  await click('.ib-settings nav button:nth-last-child(2)');
+  await click('.ib-settings nav button:nth-last-child(3)');
   await click(apply);
   expect(inbox).toHaveBeenCalledWith({ repo: inboxPR.repo, verb: 'unsubscribe' });
 });

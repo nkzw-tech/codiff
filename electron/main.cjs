@@ -1744,7 +1744,11 @@ let inboxWatcher;
 const pumpQueue = inbox.queuePump(() =>
   inbox.run(inbox.binary(app.isPackaged), { verb: 'drain-reviews' }),
 );
+/** @type {NodeJS.Timeout|undefined} */
+let notificationTimer;
 function closeInboxWatcher() {
+  clearInterval(notificationTimer);
+  notificationTimer = undefined;
   pumpQueue(undefined);
   inboxWatcher?.close();
   inboxWatcher = undefined;
@@ -1753,6 +1757,19 @@ function closeInboxWatcher() {
 function listInbox() {
   if (!inboxWatcher) {
     const changedDecisions = inbox.decisions();
+    /** @type {Map<string,string>|undefined} */
+    let versions;
+    let polling = false;
+    const pollNotifications = () => {
+      if (polling) return;
+      polling = true;
+      void inbox
+        .run(inbox.binary(app.isPackaged), { verb: 'notification-sync', automatic: true })
+        .catch(() => {})
+        .finally(() => {
+          polling = false;
+        });
+    };
     inboxWatcher = watchInbox({
       read: () => inbox.run(inbox.binary(app.isPackaged), { verb: 'list', all: true }),
       onChange: () => {
@@ -1764,6 +1781,49 @@ function listInbox() {
       },
       onSnapshot: (snapshot) => {
         pumpQueue(snapshot);
+        const { settings, notifications = [] } = snapshot;
+        if (settings.enabled && settings.notificationScope && !settings.paused) {
+          if (!notificationTimer) {
+            pollNotifications();
+            notificationTimer = setInterval(pollNotifications, 65000).unref();
+          }
+          const previous = versions;
+          versions = new Map(notifications.map((n) => [n.id, n.version]));
+          if (
+            previous &&
+            settings.notificationDesktop &&
+            !BrowserWindow.getFocusedWindow() &&
+            Notification.isSupported()
+          ) {
+            const fresh = notifications.filter(
+              (n) => n.state === 'inbox' && n.unread && previous.get(n.id) !== n.version,
+            );
+            if (fresh.length) {
+              const first = fresh[0];
+              const alert = new Notification({
+                title: fresh.length === 1 ? first.title : 'Codiff Inbox',
+                body:
+                  fresh.length === 1
+                    ? first.repo + ' · ' + first.summary
+                    : fresh.length + ' notifications',
+              });
+              alert.on('click', () => {
+                const target = [...openWindows].find(
+                  (w) => !w.isDestroyed() && !w.webContents.isDestroyed(),
+                );
+                if (target) {
+                  focusWindow(target);
+                  target.webContents.send('codiff:inboxOpen', 'notification:' + first.id);
+                }
+              });
+              alert.show();
+            }
+          }
+        } else {
+          clearInterval(notificationTimer);
+          notificationTimer = undefined;
+          versions = undefined;
+        }
         notifyInbox(changedDecisions(snapshot));
       },
     });

@@ -2,6 +2,7 @@ import { type EntityOf, view } from 'react-fate';
 import type { InboxRequest, InboxResponse } from '../../inbox.ts';
 import type { CodiffClient } from './client.ts';
 import { prKey } from './inbox-schema.ts';
+import { createNotificationThreads } from './notification-threads.ts';
 
 const Tracked = view<EntityOf<CodiffClient, 'PullRequest'>>()({ tracked: true });
 function call<T extends InboxRequest>(request: T): Promise<InboxResponse<T>> {
@@ -175,6 +176,8 @@ export function createInboxActions(client: CodiffClient) {
     }
     const token = generation;
     switch (request.verb) {
+      case 'notification-thread':
+      case 'notification-preview':
       case 'retry-failed':
       case 'install':
       case 'review-threads':
@@ -232,5 +235,8 @@ export function createInboxActions(client: CodiffClient) {
       document.removeEventListener('visibilitychange', update);
     };
   };
-  return { invoke, listen, refresh };
+  const threads = createNotificationThreads(({ id, version }) =>
+    call({ id, verb: 'notification-thread', version }),
+  );
+  return { invoke, listen, refresh, threads };
 }

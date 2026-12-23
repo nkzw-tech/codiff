@@ -19,6 +19,8 @@ use std::io::Read;
     after_help = "Examples:
   codiff inbox list --repo owner/repo --status ready --json
   codiff inbox show 'owner/repo#42' --json
+  codiff inbox notifications --fields id,version,repo,title,state,summary
+  codiff inbox notification-sync --json
   codiff inbox list --repo owner/repo --state open --since 6h --fields number,author,title,headSha --json
   codiff inbox context 'owner/repo#42' --json   (description, files, patches and merge details)
   codiff inbox threads 'owner/repo#42' --json   (unresolved review threads)
@@ -46,8 +48,9 @@ queued,autoMerge,inQueue,checkState,workflowState,checks (name,status,url),statu
 verdict,agentSummary,reviewExplanation,verification,reviewComplete,reviewHistory,threadId.
 Project checkSummary for compact CI counts and updatedAtIso or createdAtIso for UTC.
 
-Local: list, status, show, subscribe, unsubscribe, set-checkout, snooze, remove, restore, settings
+Local: list, notifications, status, show, subscribe, unsubscribe, set-checkout, snooze, remove, restore, settings
 Live reads: checks (current PR and CI), context, threads, issue, runs, run, failures
+Notifications: notification-sync, notification-thread, notification-action, notification-preview, notification-apply
 Background: start, stop, daemon, connect, disconnect, sync, repositories
 In-chat reviews (local only, no agent launch):
   codiff inbox verify 'owner/repo#42' --head-sha SHA --json -- pnpm test
@@ -156,9 +159,25 @@ impl Args {
             let key = match self.command.as_str() {
                 "subscribe" | "unsubscribe" | "set-checkout" | "review-threads"
                 | "set-review-thread" | "runs" | "run" | "failures" | "review-in-thread" => "repo",
-                "context" | "threads" | "issue" | "show" | "snooze" | "remove" | "restore"
-                | "open" | "checks" | "retry-failed" | "discuss" | "triage" | "review"
-                | "merge" | "verify" | "record-review" | "begin-review" => "id",
+                "notification-thread"
+                | "notification-action"
+                | "context"
+                | "threads"
+                | "issue"
+                | "show"
+                | "snooze"
+                | "remove"
+                | "restore"
+                | "open"
+                | "checks"
+                | "retry-failed"
+                | "discuss"
+                | "triage"
+                | "review"
+                | "merge"
+                | "verify"
+                | "record-review"
+                | "begin-review" => "id",
                 _ => anyhow::bail!("Unexpected argument {target}"),
             };
             data[key] = json!(target);
@@ -304,6 +323,7 @@ pub fn command(args: impl Iterator<Item = OsString>) -> Result<()> {
             matches!(
                 args.command.as_str(),
                 "list"
+                    | "notifications"
                     | "show"
                     | "checks"
                     | "context"
@@ -338,8 +358,10 @@ pub fn command(args: impl Iterator<Item = OsString>) -> Result<()> {
                 found.extend(obj.keys().cloned());
             }
         };
-        if args.command == "list" {
-            output = output["items"].take();
+        if matches!(args.command.as_str(), "list" | "notifications") {
+            if args.command == "list" {
+                output = output["items"].take();
+            }
             if let Some(items) = output.as_array_mut() {
                 items.iter_mut().for_each(&mut project);
             }
@@ -389,7 +411,14 @@ pub async fn execute(db: &Connection, verb: &str, input: Value) -> Result<Value>
         "list" => return filtered_snapshot(db, &input),
         "context" | "threads" | "issue" => return evidence::execute(verb, &input).await,
         "runs" | "run" | "failures" => return ci::execute(verb, &input).await,
-        "show" => return show(db, id()?),
+        "show" => {
+            let mut item = show(db, id()?)?;
+            worker::notifications::project(
+                std::slice::from_mut(&mut item),
+                &mut worker::notifications::list(db, &settings(db)?, true)?,
+            );
+            return Ok(item);
+        }
         "status" => {}
         "subscribe" if input["threadId"].is_null() => {
             subscribe(db, repo()?, input["path"].as_str())?
@@ -434,8 +463,23 @@ pub async fn execute(db: &Connection, verb: &str, input: Value) -> Result<Value>
             }
             for (key, value) in updates {
                 let valid = match key.as_str() {
-                    "enabled" | "paused" | "runAtLogin" | "prepareFeedback"
-                    | "reviewNewRevisions" | "notifications" => value.is_boolean(),
+                    "notificationScope" => {
+                        matches!(value.as_str(), Some("all" | "participating" | "mentions"))
+                    }
+                    "notificationAgent" => {
+                        matches!(value.as_str(), Some("light" | "codex" | "rules"))
+                    }
+                    "notificationPrompt" => value.as_str().is_some_and(|v| v.len() <= 32000),
+                    "notificationRead"
+                    | "notificationDone"
+                    | "notificationDesktop"
+                    | "hideCollapsedCounts"
+                    | "enabled"
+                    | "paused"
+                    | "runAtLogin"
+                    | "prepareFeedback"
+                    | "reviewNewRevisions"
+                    | "notifications" => value.is_boolean(),
                     "agent" => {
                         crate::agent::Agent::PREFERRED.iter().any(|agent| value == agent.name())
                     }
@@ -448,7 +492,11 @@ pub async fn execute(db: &Connection, verb: &str, input: Value) -> Result<Value>
                 };
                 ensure!(valid || value.is_null(), "Invalid Inbox setting: {key}");
             }
-            save_settings(db, &input)?;
+            let mut patch = input;
+            if patch.get("notificationScope").is_some_and(Value::is_null) {
+                patch["notificationAccount"] = Value::Null;
+            }
+            save_settings(db, &patch)?;
         }
         _ => return worker::run(db, verb, input).await,
     }

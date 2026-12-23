@@ -54,6 +54,7 @@ export type InboxItem = {
   mergeState?: string;
   nextComment?: 'author' | 'any' | null;
   nextPush?: boolean;
+  notificationId?: string;
   number: number;
   production?: ProductionSummary;
   queued?: boolean;
@@ -79,13 +80,73 @@ export type InboxItem = {
   workflowState?: 'SUCCESS' | 'ACTION_REQUIRED' | 'FAILURE' | 'PENDING' | 'UNKNOWN' | 'NONE';
 };
 
+export const ignoreReasons = [
+  'Repository',
+  'Author',
+  'Bot activity',
+  'Acknowledgment',
+  'Automated updates',
+  'Already addressed',
+  'Irrelevant',
+  'Manually ignored',
+] as const;
+export type NotificationKey = { id: string; version: string };
+export type InboxNotification = NotificationKey & {
+  action?: 'keep' | 'ignore' | 'decision';
+  author: string;
+  bot?: boolean;
+  canRelease?: boolean;
+  category?: (typeof ignoreReasons)[number] | null;
+  comment?: boolean;
+  excerpt?: string;
+  explanation: string;
+  kind: 'Mentions' | 'Replies' | 'Other';
+  number: number | null;
+  pr: boolean;
+  ready?: { id: string } | null;
+  reason: string;
+  repo: string;
+  state: 'inbox' | 'ignored' | 'snoozed' | 'decision';
+  summary: string;
+  title: string;
+  type: string;
+  unread: boolean;
+  until?: number | null;
+  url: string;
+};
+export type NotificationMessage = {
+  author: string;
+  body: string;
+  bot: boolean;
+  id: string;
+  path?: string;
+  state?: string;
+  time: string;
+};
+export type NotificationAction =
+  | 'done'
+  | 'read'
+  | 'release'
+  | 'restore'
+  | 'ignore'
+  | 'snooze'
+  | 'unsubscribe'
+  | 'reply';
 export type InboxSettings = {
   agent?: CodiffAgentBackend;
   automation?: 'monitor' | 'review' | 'automate';
   connected?: boolean;
   enabled: boolean;
+  hideCollapsedCounts?: boolean;
   initialReview?: 'new' | '24h' | 'all';
+  notificationAccount?: string;
+  notificationAgent?: 'light' | 'codex' | 'rules';
+  notificationDesktop?: boolean;
+  notificationDone?: boolean;
+  notificationPrompt?: string;
+  notificationRead?: boolean;
   notifications?: boolean;
+  notificationScope?: 'all' | 'mentions' | 'participating' | null;
   paused: boolean;
   prepareFeedback?: boolean;
   relayUrl?: string;
@@ -106,11 +167,22 @@ export type InboxSnapshot = {
     updatedAt: number;
     waitingForThread?: boolean;
   }>;
+  notifications?: ReadonlyArray<InboxNotification>;
   settings: InboxSettings;
   subscriptions: ReadonlyArray<InboxRepository>;
 };
 
 export type InboxRequest =
+  | { automatic?: boolean; verb: 'notification-sync' }
+  | ({ verb: 'notification-thread' } & NotificationKey)
+  | ({
+      action: NotificationAction;
+      body?: string;
+      minutes?: number;
+      verb: 'notification-action';
+    } & NotificationKey)
+  | { items: ReadonlyArray<NotificationKey>; prompt: string; verb: 'notification-preview' }
+  | { items: ReadonlyArray<NotificationKey>; prompt: string; verb: 'notification-apply' }
   | { id: string; verb: 'preload' }
   | { all?: boolean; verb: 'list' }
   | { query?: string; verb: 'repositories' }
@@ -168,24 +240,28 @@ export type InboxResponse<T extends InboxRequest> = T extends {
   verb: 'preload' | 'open-review-thread';
 }
   ? void
-  : T extends { verb: 'retry-failed' }
-    ? { errors: ReadonlyArray<string>; retried: number }
-    : T extends { verb: 'review-threads' }
-      ? { cursor?: string; threads: ReadonlyArray<ReviewThreadOption> }
-      : T extends { verb: 'repositories' }
-        ? { repositories: ReadonlyArray<InboxRepository> }
-        : T extends { verb: 'open' }
-          ? { number: number; path: string; url: string }
-          : T extends { verb: 'connect' }
-            ? { code: string; url: string }
-            : T extends { verb: 'checks' }
-              ? InboxItem
-              : T extends { verb: 'install' }
-                ? unknown
-                : T extends { verb: 'thread' }
-                  ? { url: string }
-                  : T extends { verb: 'discuss' }
-                    ? { queued?: boolean; text: string; threadId?: string; url?: string }
-                    : T extends { verb: 'preferences' }
-                      ? CodiffConfig
-                      : InboxSnapshot;
+  : T extends { verb: 'notification-thread' }
+    ? ReadonlyArray<NotificationMessage>
+    : T extends { verb: 'notification-preview' }
+      ? ReadonlyArray<InboxNotification>
+      : T extends { verb: 'retry-failed' }
+        ? { errors: ReadonlyArray<string>; retried: number }
+        : T extends { verb: 'review-threads' }
+          ? { cursor?: string; threads: ReadonlyArray<ReviewThreadOption> }
+          : T extends { verb: 'repositories' }
+            ? { repositories: ReadonlyArray<InboxRepository> }
+            : T extends { verb: 'open' }
+              ? { number: number; path: string; url: string }
+              : T extends { verb: 'connect' }
+                ? { code: string; url: string }
+                : T extends { verb: 'checks' }
+                  ? InboxItem
+                  : T extends { verb: 'install' }
+                    ? unknown
+                    : T extends { verb: 'thread' }
+                      ? { url: string }
+                      : T extends { verb: 'discuss' }
+                        ? { queued?: boolean; text: string; threadId?: string; url?: string }
+                        : T extends { verb: 'preferences' }
+                          ? CodiffConfig
+                          : InboxSnapshot;

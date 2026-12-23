@@ -5,7 +5,7 @@
 import type { Editor } from '@tiptap/core';
 import { act } from 'react';
 import { expect, test, vi } from 'vite-plus/test';
-import { MarkdownEditor } from '../app/components/LazyMarkdownEditor.tsx';
+import { CommentMarkdown, MarkdownEditor } from '../app/components/LazyMarkdownEditor.tsx';
 import {
   extractFencedCodeBlocks,
   normalizeReadOnlyMarkdownValue,
@@ -577,4 +577,31 @@ test('read-only source blocks do not become draggable node selections', async ()
   const node = preview.container.querySelector<HTMLElement>('.codiff-markdown-source')!;
   expect(node.draggable).toBe(false);
   expect(node.classList.contains('ProseMirror-selectednode')).toBe(false);
+});
+
+test('static comments retain GitHub formatting, read-only tasks, links and emoji', async () => {
+  const resolveSource = vi.fn((src: string) => src);
+  const comment = (value: string) => (
+    <MarkdownImageSourceProvider value={resolveSource}>
+      <CommentMarkdown ariaLabel="Comment" value={value} />
+    </MarkdownImageSourceProvider>
+  );
+  await using view = await renderReact(
+    comment(
+      '[See **this**](https://github.com) :+1: `:+1:`\n\n- [x] Done\n\n<!-- hidden -->\n\n| A |\n| - |\n| B |',
+    ),
+  );
+  const { container } = view;
+  await waitFor(() => expect(container.querySelector('a strong')?.textContent).toBe('this'));
+  expect(container.querySelector('a')?.target).toBe('_blank');
+  expect(container.textContent).toContain('👍 :+1:');
+  expect(container.textContent).not.toContain('hidden');
+  expect(container.querySelector('input:disabled:checked')).toBeTruthy();
+  expect(container.querySelector('td')?.textContent).toBe('B');
+  expect(container.querySelector('.ProseMirror')).toBeNull();
+  await view.rerender(comment('![Graph](https://example.org/graph.png) :shipit:'));
+  await waitFor(() => expect(resolveSource).toHaveBeenCalledWith('https://example.org/graph.png'));
+  expect(container.querySelector('.codiff-emoji-image')).toBeTruthy();
+  await view.rerender(comment('**Updated**'));
+  expect(container.querySelector('strong')?.textContent).toBe('Updated');
 });

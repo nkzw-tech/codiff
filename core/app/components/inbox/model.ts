@@ -44,6 +44,7 @@ export function prTitle(item: InboxItem) {
 export function needsAgentReview(item: InboxItem) {
   return (
     (item.status === 'decision' || item.status === 'waiting') &&
+    !item.notificationId &&
     !item.draft &&
     !item.closed &&
     !item.queued &&
@@ -112,6 +113,11 @@ const quietStatuses = new Set([
 
 export function reviewStatus(item: InboxItem) {
   const { agentSummary, summary } = item;
+  // The CLI summary includes the assessment. The row and sidebar supply
+  // their own short and long versions of that text.
+  if (item.status === 'ready' && item.mergeState === 'BEHIND') {
+    return `Behind ${item.baseRef || 'the target branch'}`;
+  }
   return summary && summary !== agentSummary && !quietStatuses.has(summary) ? summary : undefined;
 }
 
@@ -126,6 +132,9 @@ type Decision = {
 export function decisionFor(item: InboxItem): Decision | undefined {
   if (sectionFor(item) !== 'decision') {
     return;
+  }
+  if (item.notificationId) {
+    return { question: 'Hold the merge for this comment?', recommendation: item.summary };
   }
   const author = item.author && item.author !== 'ghost' ? '@' + item.author : 'the author';
   const target = item.baseRef || 'the target branch';
@@ -170,13 +179,6 @@ export function decisionFor(item: InboxItem): Decision | undefined {
     };
   }
   const reviewed = item.verdict === 'ready' || item.viewerReview === 'APPROVED';
-  if (reviewed && item.mergeState === 'BEHIND') {
-    return {
-      link: 'requirements',
-      question: `Ask ${author} to update from ${target} before merging?`,
-      recommendation: `Check the branch requirements on GitHub. Update from ${target} and retest if the branch must be current.`,
-    };
-  }
   if (reviewed && item.summary === 'Review complete. Check merge requirements.') {
     return {
       link: 'requirements',
@@ -223,6 +225,9 @@ export function reviewSummary(item: InboxItem) {
     .join(' · ');
 }
 export function sectionFor(item: ListItem) {
+  if (item.notificationId && item.status === 'decision') {
+    return 'decision';
+  }
   if (item.reviewJob && item.status !== 'merged' && !item.closed && !item.draft && !item.queued) {
     return 'reviewing';
   }
@@ -316,7 +321,7 @@ export function reviewedPR(
 
 export { elapsed, message } from '../review/format.ts';
 
-export type Page = 'activity' | 'settings' | 'inbox' | 'filters';
+export type Page = 'notifications' | 'activity' | 'settings' | 'inbox' | 'filters';
 export type Detail = 'summary' | 'review' | 'merge' | 'agent' | 'menu' | 'clone';
 type Destination = {
   anchor?: DOMRect;
@@ -325,7 +330,9 @@ type Destination = {
   page: Detail;
   previousDraft?: string;
 };
-type Panel = { page: Page } | { anchor: DOMRect; page: 'repository'; repository: InboxRepository };
+type Panel =
+  | { page: Page; teach?: string }
+  | { anchor: DOMRect; page: 'repository'; repository: InboxRepository };
 export type Screen = Panel | (Destination & { headSha?: string; id: string; pending?: boolean });
 export type Target = Panel | (Destination & { item: InboxItem });
 

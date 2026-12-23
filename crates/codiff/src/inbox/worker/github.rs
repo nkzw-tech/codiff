@@ -166,7 +166,7 @@ const FIELDS: &str = r#"number title url bodyText changedFiles author { login } 
  files(first:100) { pageInfo { hasNextPage endCursor } nodes { path additions deletions } }
  comments(last:1) { totalCount nodes { id updatedAt } }
  reviews(last:2) { totalCount nodes { id updatedAt state viewerDidAuthor } }
- latestOpinionatedReviews(first:100) { nodes { viewerDidAuthor state commit { oid } } }
+ latestOpinionatedReviews(first:100) { nodes { viewerDidAuthor state submittedAt commit { oid } } }
  reviewThreads(last:12) { totalCount nodes { id isResolved comments(last:1) { totalCount nodes { id updatedAt } } } }
  commits(last:1) { nodes { commit { oid statusCheckRollup { state contexts(first:100) { totalCount
  nodes { ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } }
@@ -403,8 +403,14 @@ fn normalize(repo: &str, p: &Value, admin: bool) -> Result<Value> {
         .into_iter()
         .flatten()
         .find(|review| review["viewerDidAuthor"] == true && review["commit"]["oid"] == head)
-        .and_then(|review| review["state"].as_str())
-        .filter(|state| matches!(*state, "APPROVED" | "CHANGES_REQUESTED"));
+        .filter(|review| {
+            matches!(review["state"].as_str(), Some("APPROVED" | "CHANGES_REQUESTED"))
+        });
+    let viewer_review_at = viewer_review
+        .and_then(|review| review["submittedAt"].as_str())
+        .map(|ts| time::OffsetDateTime::parse(ts, &time::format_description::well_known::Rfc3339))
+        .transpose()?
+        .map(|date| date.unix_timestamp());
     let mut item = json!({
     "id":format!("{repo}#{number}"),"repo":repo,"number":number,
     "title":p["title"],"url":p["url"],"author":p["author"]["login"].as_str().unwrap_or("ghost"),
@@ -417,7 +423,7 @@ fn normalize(repo: &str, p: &Value, admin: bool) -> Result<Value> {
     "inQueue":!p["mergeQueueEntry"].is_null(),"checks":checks,"checkState":rollup["state"],
     "checkCount":check_count,"checksTruncated":check_count>returned_checks,
     "mergeState":p["mergeStateStatus"],"reviewDecision":p["reviewDecision"],
-    "viewerReview":viewer_review,"conflicts":p["mergeable"]=="CONFLICTING","activity":activity
+    "viewerReview":viewer_review.map(|review| &review["state"]),"viewerReviewAt":viewer_review_at,"conflicts":p["mergeable"]=="CONFLICTING","activity":activity
     });
     if nodes
         .last()
@@ -437,7 +443,10 @@ pub(in crate::inbox) fn classify(item: &mut Value) {
     let approved = item["viewerReview"] == "APPROVED";
     let checks_running = item["workflowState"] == "PENDING"
         || matches!(item["checkState"].as_str(), Some("PENDING" | "EXPECTED"));
-    let mergeable = matches!(item["mergeState"].as_str(), Some("CLEAN" | "HAS_HOOKS"));
+    // Inbox readiness describes the review. Updating the branch is the
+    // maintainer's choice, and merge_args still enforces live merge gates.
+    let behind = item["mergeState"] == "BEHIND";
+    let ready_branch = behind || matches!(item["mergeState"].as_str(), Some("CLEAN" | "HAS_HOOKS"));
     let feedback = !approved && evidence && item["verdict"] == "feedback";
     // A maintainer can explicitly place a reviewed revision in Ready while
     // checks run. Only honor imported decisions for their exact snapshot.
@@ -452,8 +461,8 @@ pub(in crate::inbox) fn classify(item: &mut Value) {
             && review["activity"] == item["activity"]
             && review["reviewDecision"] == item["reviewDecision"]
     });
-    let reviewed_behind = imported.is_some()
-        && item["mergeState"] == "BEHIND"
+    let imported_behind = imported.is_some()
+        && behind
         && item["queued"] != true
         && item["checkState"] == "SUCCESS"
         && item["workflowState"] == "SUCCESS";
@@ -485,7 +494,7 @@ pub(in crate::inbox) fn classify(item: &mut Value) {
         || matches!(item["checkState"].as_str(), Some("FAILURE" | "ERROR"))
     {
         ("decision", "Checks failed")
-    } else if item["reviewDecision"] == "CHANGES_REQUESTED" && !reviewed_behind {
+    } else if item["reviewDecision"] == "CHANGES_REQUESTED" && !imported_behind {
         ("waiting", "Changes requested")
     } else if item["queued"] == true {
         ("waiting", "Queued for merge")
@@ -494,7 +503,7 @@ pub(in crate::inbox) fn classify(item: &mut Value) {
             ("waiting", "Checks running")
         } else if item["workflowState"] == "UNKNOWN" {
             ("decision", "CI not verified")
-        } else if mergeable && item["reviewDecision"] != "REVIEW_REQUIRED" {
+        } else if ready_branch && item["reviewDecision"] != "REVIEW_REQUIRED" {
             ("ready", "Approved")
         } else {
             ("decision", "Review complete. Check merge requirements.")
@@ -517,7 +526,7 @@ pub(in crate::inbox) fn classify(item: &mut Value) {
             ("decision", "No successful CI workflow")
         } else if item["workflowState"] != "SUCCESS" || item["checkState"] != "SUCCESS" {
             ("decision", "CI not verified")
-        } else if needs_approval || reviewed_behind || mergeable {
+        } else if needs_approval || ready_branch {
             ("ready", item["agentSummary"].as_str().unwrap_or("Ready to merge"))
         } else {
             ("decision", "Review complete. Check merge requirements.")
@@ -525,7 +534,13 @@ pub(in crate::inbox) fn classify(item: &mut Value) {
     } else {
         ("decision", "Review needed")
     };
-    let summary = summary.to_owned();
+    let summary = if status == "ready" && behind {
+        let base =
+            item["baseRef"].as_str().filter(|name| !name.is_empty()).unwrap_or("the target branch");
+        format!("Behind {base} · {summary}")
+    } else {
+        summary.to_owned()
+    };
     item["status"] = json!(status);
     item["summary"] = json!(summary);
 }
@@ -555,6 +570,16 @@ fn combine(mut live: Value, old: &Value) -> Value {
     // Compare revisions as well as timestamps. GitHub updates can share a
     // second, and a base branch push alone must not wake the entire backlog.
     let unchanged = preserves_review(&live, old);
+    // A comment can invalidate the prior assessment before the personal feed
+    // catches up. Preserve only eligibility for a conversation handoff.
+    if live["headSha"] == old["headSha"]
+        && live["baseRef"] == old["baseRef"]
+        && ((!unchanged && old["status"] == "ready")
+            || (old["notificationWasReady"] == true && old["reviewedAt"].is_null()))
+    {
+        live["notificationWasReady"] = json!(true);
+        live["notificationReviewedAt"] = json!(notifications::last_review(old));
+    }
     if let Some(fields) = live.as_object_mut() {
         fields.remove("activityBeforeComment");
     }
@@ -986,6 +1011,7 @@ mod tests {
         let reply = combine(normalize("org/repo", &data, false)?, &refreshed);
         assert!(!same_revision(&reply, &refreshed));
         assert!(reply["reviewedAt"].is_null());
+        assert_eq!(reply["notificationReviewedAt"], 124);
         assert_eq!(reply["status"], "decision");
         Ok(())
     }
@@ -994,7 +1020,7 @@ mod tests {
     fn only_my_current_review_can_replace_an_agent_verdict() -> Result<()> {
         let mut data = pr();
         data["reviewDecision"] = json!("APPROVED");
-        let review = json!({"viewerDidAuthor":true,"state":"APPROVED","commit":{"oid":"head"}});
+        let review = json!({"viewerDidAuthor":true,"state":"APPROVED","submittedAt":"2026-01-01T00:00:00Z","commit":{"oid":"head"}});
         let mut old = normalize("org/repo", &data, true)?;
         old["verdict"] = json!("feedback");
         old["reviewVersion"] = json!(2);
@@ -1014,6 +1040,7 @@ mod tests {
         data["latestOpinionatedReviews"] = json!({"nodes":[review]});
         let approved = combine(normalize("org/repo", &data, true)?, &old);
         assert_eq!(approved["status"], "ready");
+        assert_eq!(approved["viewerReviewAt"], 1_767_225_600);
         assert!(approved["verdict"].is_null() && approved["findings"].is_null());
         assert_eq!(approved["reviewHistory"], old["reviewHistory"]);
         for (key, value, status) in [

@@ -160,6 +160,10 @@ function watchInbox({ directory = getConfigDir(), read, onChange, onSnapshot }) 
         if (!item.removed) expires = Math.min(expires, deadline);
         return item;
       });
+      for (const thread of next.notifications ?? []) {
+        if (thread.state === 'snoozed' && thread.until)
+          expires = Math.min(expires, thread.until * 1000);
+      }
       snapshot = { ...next, items };
       scheduleWake();
       onSnapshot(snapshot);

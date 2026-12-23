@@ -11,11 +11,12 @@ import { GithubLogoIcon } from '@phosphor-icons/react/GithubLogo';
 import { PulseIcon } from '@phosphor-icons/react/Pulse';
 import { TrayIcon } from '@phosphor-icons/react/Tray';
 import { useEffect, useMemo, useRef, useState, type PointerEventHandler } from 'react';
-import type { InboxItem } from '../../../inbox.ts';
+import type { InboxNotification, InboxItem } from '../../../inbox.ts';
 import { getAgentLabel } from '../../../lib/app-constants.ts';
 import {
   useInboxActions,
   useInboxItems,
+  useNotifications,
   useActiveReviews,
   useInboxSettings,
   useInboxSubscriptions,
@@ -44,8 +45,13 @@ import {
   type ListItem,
   type Actions,
 } from './model.ts';
+import {
+  NotificationDecision,
+  NotificationFolders,
+  NotificationList,
+  type NoticeFolder,
+} from './Notifications.tsx';
 import { Meta, OpenDiffLink, Sheet, Status, StatusLabel } from './Parts.tsx';
-
 const folderTitle = (folder: Folder) => (folder === 'inbox' ? 'Inbox' : labels[folder]);
 const filterNames = { author: 'Author', folder: 'Status', repo: 'Repository' };
 type FilterField = keyof typeof filterNames;
@@ -168,11 +174,13 @@ function FolderIcon({ folder }: { folder: Folder }) {
 }
 
 type ListProps = Actions & {
+  clearNotificationFocus: () => void;
   collapsed: boolean;
   filtersOpen: boolean;
   focusId?: string;
   hidden: boolean;
   loading?: string;
+  notificationFocus?: string;
   onNavigate: () => void;
   onResizeSidebar: PointerEventHandler<HTMLDivElement>;
   sidebarColumns: string;
@@ -180,6 +188,7 @@ type ListProps = Actions & {
 function InboxRow({
   item,
   loading,
+  notice,
   open,
   select,
   selected,
@@ -187,6 +196,7 @@ function InboxRow({
   show,
 }: Pick<ListProps, 'loading' | 'open' | 'show'> & {
   item: ListItem;
+  notice?: InboxNotification;
   select: (id: string) => void;
   selected: boolean;
   sharedRepo: boolean;
@@ -204,7 +214,11 @@ function InboxRow({
       }, 160);
     }
   };
-  const summary = item.nextComment ? commentSnoozes[item.nextComment] : reviewSummary(item);
+  const summary = notice
+    ? '“' + (notice.excerpt || notice.summary) + '”'
+    : item.nextComment
+      ? commentSnoozes[item.nextComment]
+      : reviewSummary(item);
   return (
     <InboxEntry
       leading={<Status status={item.status} />}
@@ -218,7 +232,13 @@ function InboxRow({
             onClick={() => select(id)}
             type="button"
           >
-            <Meta item={item} sharedRepo={sharedRepo} />
+            {notice ? (
+              <span className="ib-meta">
+                {item.repo} · {notice.author} · Previously ready to merge
+              </span>
+            ) : (
+              <Meta item={item} sharedRepo={sharedRepo} />
+            )}
           </button>
           {reviewJob && (
             <span className="ib-sub">
@@ -281,12 +301,14 @@ function InboxRow({
 }
 
 export function InboxList({
+  clearNotificationFocus,
   close,
   collapsed,
   filtersOpen,
   focusId,
   hidden,
   loading,
+  notificationFocus,
   notify,
   onNavigate,
   onResizeSidebar,
@@ -300,7 +322,34 @@ export function InboxList({
   const inboxItems = useInboxItems();
   const subscriptions = useInboxSubscriptions();
   const { invoke } = useInboxActions();
-  const agent = getAgentLabel(useInboxSettings().agent ?? 'codex');
+  const settings = useInboxSettings();
+  const agent = getAgentLabel(settings.agent ?? 'codex');
+  const notifications = useNotifications();
+  const [noticeFolder, chooseFolder] = useState<NoticeFolder | undefined>(
+    settings.notificationScope && !subscriptions.length && !inboxItems.length
+      ? 'Notifications'
+      : undefined,
+  );
+  const [noticeId, selectNotice] = useState<string>();
+  const [foldPR, togglePR] = useState(false);
+  const [foldNotices, toggleNotices] = useState(false);
+  const chooseNotification = (id: string) => {
+    chooseFolder('Notifications');
+    selectNotice(id);
+    toggleNotices(false);
+  };
+  if (notificationFocus && noticeId !== notificationFocus) {
+    chooseNotification(notificationFocus);
+  }
+  if ((focusId || !settings.notificationScope) && noticeFolder) {
+    chooseFolder(undefined);
+    togglePR(false);
+  }
+  useEffect(() => {
+    if (notificationFocus) {
+      clearNotificationFocus();
+    }
+  }, [notificationFocus, clearNotificationFocus]);
   const getActiveReview = useActiveReviews();
   const items = useMemo(
     () =>
@@ -407,11 +456,17 @@ export function InboxList({
         ?.scrollIntoView?.({ block: 'nearest' });
     }
   }, [selection]);
+  const handoff = detail?.notificationId
+    ? notifications.find((n) => n.id === detail.notificationId)
+    : undefined;
   const row = (item: ListItem) => (
     <InboxRow
       item={item}
       key={item.id}
       loading={loading}
+      notice={
+        item.notificationId ? notifications.find((n) => n.id === item.notificationId) : undefined
+      }
       open={open}
       select={select}
       selected={item.id === selected?.id}
@@ -434,30 +489,72 @@ export function InboxList({
       >
         {!collapsed && (
           <aside className="ib-sidebar" onClick={onNavigate}>
-            {folders.map((folder) => {
-              const count = byFolder.get(folder)?.length ?? 0;
-              if (
-                !count &&
-                folder !== active.folder &&
-                ['unreviewed', 'reviewing', 'snoozed', 'removed'].includes(folder)
-              ) {
-                return null;
-              }
-              return (
-                <button
-                  aria-current={active.folder === folder}
-                  className="ib-nav"
-                  key={folder}
-                  onClick={() => setFilter({ ...active, folder })}
-                  type="button"
-                >
-                  <FolderIcon folder={folder} />
-                  {folderTitle(folder)}
-                  <span className="ib-sp" />
-                  {count}
-                </button>
-              );
-            })}
+            <div className="ib-row ib-folder-heading">
+              <button
+                aria-current={!noticeFolder && active.folder === 'inbox'}
+                className="ib-nav"
+                onClick={() => {
+                  chooseFolder(undefined);
+                  setFilter(initialFilter);
+                  togglePR(false);
+                }}
+                type="button"
+              >
+                <TrayIcon />
+                Pull requests
+                <span className="ib-sp" />
+                {(!foldPR || !settings.hideCollapsedCounts) && (byFolder.get('inbox')?.length ?? 0)}
+              </button>
+              <Button
+                aria-expanded={!foldPR}
+                aria-label="Toggle pull requests"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  togglePR(!foldPR);
+                }}
+                size="icon"
+                variant="ghost"
+              >
+                {foldPR ? <CaretRightIcon /> : <CaretDownIcon />}
+              </Button>
+            </div>
+            {!foldPR &&
+              folders.slice(1).map((folder) => {
+                const count = byFolder.get(folder)?.length ?? 0;
+                if (
+                  !count &&
+                  folder !== active.folder &&
+                  ['unreviewed', 'reviewing', 'snoozed', 'removed'].includes(folder)
+                ) {
+                  return null;
+                }
+                return (
+                  <button
+                    aria-current={!noticeFolder && active.folder === folder}
+                    className="ib-nav"
+                    key={folder}
+                    onClick={() => {
+                      chooseFolder(undefined);
+                      setFilter({ ...active, folder });
+                    }}
+                    type="button"
+                  >
+                    <FolderIcon folder={folder} />
+                    {folderTitle(folder)}
+                    <span className="ib-sp" />
+                    {count}
+                  </button>
+                );
+              })}
+            <hr />
+            <NotificationFolders
+              {...{ foldNotices, noticeFolder, notifications, settings, show, toggleNotices }}
+              choose={(folder) => {
+                chooseFolder(folder);
+                selectNotice(undefined);
+                toggleNotices(false);
+              }}
+            />
             <hr />
             <button className="ib-nav ib-sub" onClick={() => show({ page: 'inbox' })} type="button">
               Repositories
@@ -466,11 +563,14 @@ export function InboxList({
             </button>
             {subscriptions.map(({ path, repo }) => (
               <button
-                aria-current={active.repo === repo}
+                aria-current={!noticeFolder && active.repo === repo}
                 aria-haspopup="menu"
                 className="ib-nav"
                 key={repo}
-                onClick={() => setFilter({ ...active, repo: active.repo === repo ? '' : repo })}
+                onClick={() => {
+                  chooseFolder(undefined);
+                  setFilter({ ...active, repo: active.repo === repo ? '' : repo });
+                }}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   show({
@@ -494,134 +594,174 @@ export function InboxList({
           <div aria-hidden className="sidebar-resizer" onPointerDown={onResizeSidebar} />
         )}
         <div className="ib-stage">
-          <div className="ib-split">
-            <main className="ib-results">
-              <div className="ib-row ib-search-row">
-                <InboxSearch
-                  aria-label="Search pull requests"
-                  onChange={(e) => setFilter({ ...active, query: e.target.value })}
-                  placeholder="Search pull requests"
-                  value={filter.query}
-                />
-                {sharedRepo && !active.repo && (
-                  <code className="ib-ellipsis ib-context-repo" title={sharedRepo}>
-                    {sharedRepo}
-                  </code>
-                )}
-                <Button onClick={() => show({ page: 'filters' })} size="sm" variant="ghost">
-                  <FunnelIcon />
-                  Filter
-                </Button>
-                <Button onClick={() => sort(!ascending)} size="sm" variant="ghost">
-                  {ascending ? 'Oldest' : 'Newest'}
-                  <CaretDownIcon />
-                </Button>
-              </div>
-              {filterLabel && (
-                <div className="ib-row ib-sub">
-                  <span className="ib-ellipsis">{filterLabel}</span>
-                  <Button onClick={() => setFilter(initialFilter)} size="sm" variant="ghost">
-                    Clear
+          {noticeFolder ? (
+            <NotificationList
+              {...{
+                close,
+                filtersOpen,
+                hidden,
+                items,
+                loading,
+                noticeId,
+                notifications,
+                notify,
+                open,
+                selectNotice,
+                show,
+              }}
+              folder={noticeFolder}
+              key={noticeFolder}
+            />
+          ) : (
+            <div className="ib-split">
+              <main className="ib-results">
+                <div className="ib-row ib-search-row">
+                  <InboxSearch
+                    aria-label="Search pull requests"
+                    onChange={(e) => setFilter({ ...active, query: e.target.value })}
+                    placeholder="Search pull requests"
+                    value={filter.query}
+                  />
+                  {sharedRepo && !active.repo && (
+                    <code className="ib-ellipsis ib-context-repo" title={sharedRepo}>
+                      {sharedRepo}
+                    </code>
+                  )}
+                  <Button onClick={() => show({ page: 'filters' })} size="sm" variant="ghost">
+                    <FunnelIcon />
+                    Filter
+                  </Button>
+                  <Button onClick={() => sort(!ascending)} size="sm" variant="ghost">
+                    {ascending ? 'Oldest' : 'Newest'}
+                    <CaretDownIcon />
                   </Button>
                 </div>
-              )}
-              <div
-                className="ib-scroller"
-                onKeyDown={(event) => {
-                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
-                    return;
-                  }
-                  const buttons = [
-                    ...event.currentTarget.querySelectorAll<HTMLButtonElement>('.ib-item:enabled'),
-                  ];
-                  const entry = (event.target as HTMLElement).closest('.ib-entry');
-                  const index = buttons.findIndex((button) => entry?.contains(button));
-                  if (index < 0) {
-                    return;
-                  }
-                  event.preventDefault();
-                  const next = buttons[index + (event.key === 'ArrowDown' ? 1 : -1)];
-                  next?.focus();
-                  next?.click();
-                }}
-                ref={scroller}
-              >
-                {!results.length ? (
-                  <div className="ib-empty">
-                    <CheckCircleIcon className="ib-ready" size={32} />
-                    <strong>
-                      {filterLabel || active.query ? 'No matches' : 'No pending reviews'}
-                    </strong>
-                    {(filterLabel || active.query) && (
-                      <Button onClick={() => setFilter(initialFilter)} variant="ghost">
-                        Clear filters
-                      </Button>
-                    )}
+                {filterLabel && (
+                  <div className="ib-row ib-sub">
+                    <span className="ib-ellipsis">{filterLabel}</span>
+                    <Button onClick={() => setFilter(initialFilter)} size="sm" variant="ghost">
+                      Clear
+                    </Button>
                   </div>
-                ) : (
-                  groups.map(({ expanded, group, status }) => {
-                    const pending =
-                      status === 'unreviewed'
-                        ? group
-                        : status === 'waiting'
-                          ? group.filter((item) => needsAgentReview(item) && !item.reviewJob)
-                          : [];
-                    return (
-                      group.length > 0 && (
-                        <InboxSection
-                          action={
-                            pending.length > 1 && (
-                              <Button action={() => queue(pending)} className="ib-batch" size="sm">
-                                Review {pending.length} with {agent}
-                              </Button>
-                            )
-                          }
-                          count={group.length}
-                          expanded={expanded}
-                          footer={
-                            preview &&
-                            waiting.length > 5 && (
-                              <Button
-                                onClick={() => setFilter({ ...active, folder: 'waiting' })}
-                                variant="ghost"
-                              >
-                                Show all {waiting.length}
-                              </Button>
-                            )
-                          }
-                          key={status}
-                          onToggle={() =>
-                            fold(
-                              expanded ? [...folded, status] : folded.filter((s) => s !== status),
-                            )
-                          }
-                          title={labels[status]}
-                        >
-                          {group.map(row)}
-                        </InboxSection>
-                      )
-                    );
-                  })
                 )}
-              </div>
-            </main>
-            {detail && selected && detail.id === selected.id && (
-              <Details
-                close={close}
-                embedded
-                item={detail}
-                key={detail.id}
-                loading={!!loading}
-                notify={notify}
-                open={open}
-                queue={queue}
-                show={show}
-              />
-            )}
-          </div>
+                <div
+                  className="ib-scroller"
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+                      return;
+                    }
+                    const buttons = [
+                      ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                        '.ib-item:enabled',
+                      ),
+                    ];
+                    const entry = (event.target as HTMLElement).closest('.ib-entry');
+                    const index = buttons.findIndex((button) => entry?.contains(button));
+                    if (index < 0) {
+                      return;
+                    }
+                    event.preventDefault();
+                    const next = buttons[index + (event.key === 'ArrowDown' ? 1 : -1)];
+                    next?.focus();
+                    next?.click();
+                  }}
+                  ref={scroller}
+                >
+                  {!results.length ? (
+                    <div className="ib-empty">
+                      <CheckCircleIcon className="ib-ready" size={32} />
+                      <strong>
+                        {filterLabel || active.query ? 'No matches' : 'No pending reviews'}
+                      </strong>
+                      {(filterLabel || active.query) && (
+                        <Button onClick={() => setFilter(initialFilter)} variant="ghost">
+                          Clear filters
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    groups.map(({ expanded, group, status }) => {
+                      const pending =
+                        status === 'unreviewed'
+                          ? group
+                          : status === 'waiting'
+                            ? group.filter((item) => needsAgentReview(item) && !item.reviewJob)
+                            : [];
+                      return (
+                        group.length > 0 && (
+                          <InboxSection
+                            action={
+                              pending.length > 1 && (
+                                <Button
+                                  action={() => queue(pending)}
+                                  className="ib-batch"
+                                  size="sm"
+                                >
+                                  Review {pending.length} with {agent}
+                                </Button>
+                              )
+                            }
+                            count={group.length}
+                            expanded={expanded}
+                            footer={
+                              preview &&
+                              waiting.length > 5 && (
+                                <Button
+                                  onClick={() => setFilter({ ...active, folder: 'waiting' })}
+                                  variant="ghost"
+                                >
+                                  Show all {waiting.length}
+                                </Button>
+                              )
+                            }
+                            key={status}
+                            onToggle={() =>
+                              fold(
+                                expanded ? [...folded, status] : folded.filter((s) => s !== status),
+                              )
+                            }
+                            title={labels[status]}
+                          >
+                            {group.map(row)}
+                          </InboxSection>
+                        )
+                      );
+                    })
+                  )}
+                </div>
+              </main>
+              {handoff && detail ? (
+                <NotificationDecision
+                  item={detail}
+                  loading={!!loading}
+                  n={handoff}
+                  notify={notify}
+                  open={open}
+                  reply={() => chooseNotification(handoff.id)}
+                  show={show}
+                />
+              ) : (
+                detail &&
+                selected &&
+                detail.id === selected.id && (
+                  <Details
+                    close={close}
+                    embedded
+                    item={detail}
+                    key={detail.id}
+                    loading={!!loading}
+                    notify={notify}
+                    open={open}
+                    queue={queue}
+                    show={show}
+                  />
+                )
+              )}
+            </div>
+          )}
         </div>
       </div>
-      {filtersOpen && !hidden && (
+      {!noticeFolder && filtersOpen && !hidden && (
         <Filters
           apply={(v) => {
             setFilter(v);

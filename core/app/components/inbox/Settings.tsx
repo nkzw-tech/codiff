@@ -1,3 +1,4 @@
+import { BellIcon } from '@phosphor-icons/react/Bell';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { ChatTextIcon } from '@phosphor-icons/react/ChatText';
 import { GearIcon } from '@phosphor-icons/react/Gear';
@@ -30,9 +31,9 @@ import {
   shortcutsCategory,
 } from '../SettingsLayout.tsx';
 import { message, type Actions } from './model.ts';
+import { NotificationScope, NotificationSettings, Teach } from './NotificationSettings.tsx';
 import { Sheet, useOperation } from './Parts.tsx';
 import { ThreadCard, ThreadPicker } from './ReviewThreads.tsx';
-
 const categories = [
   ['settings', 'General', GearIcon],
   appearanceCategory,
@@ -41,6 +42,7 @@ const categories = [
   ['agents', 'Agents', RobotIcon],
   shortcutsCategory,
   ['inbox', 'Inbox', TrayIcon],
+  ['notifications', 'Notifications', BellIcon],
   ['rules', 'Automation', SlidersHorizontalIcon],
 ] as const;
 type Section = (typeof categories)[number][0];
@@ -350,10 +352,12 @@ export function Settings({
   initial,
   notify,
   onboarding = false,
-}: { config: CodiffConfig; initial: Section; onboarding?: boolean } & Actions) {
+  teach,
+}: { config: CodiffConfig; initial: Section; onboarding?: boolean; teach?: string } & Actions) {
   const { invoke } = useInboxActions();
   const current = useInboxSettings();
   const subscriptions = useInboxSubscriptions();
+  const [teaching, educate] = useState<string | undefined>(teach);
   const [section, pick] = useState<Section>(initial);
   const { clearFailure, draft, failure, finishTyping, persist, save, type } =
     usePreferenceEdits(notify);
@@ -754,6 +758,7 @@ export function Settings({
         {cards}
       </>
     ),
+    notifications: <NotificationSettings notify={notify} teach={educate} />,
     rules: (
       <>
         {agentChoice}
@@ -820,6 +825,13 @@ export function Settings({
     <section className="ib-setup">
       <div className="ib-stack ib-setup-form">
         {reposView}
+        <label className="ib-row ib-setting">
+          GitHub notifications
+          <NotificationScope
+            set={(scope) => stage('notificationScope', scope)}
+            value={inbox.notificationScope}
+          />
+        </label>
         {agentChoice}
         {cards}
         {controls}
@@ -829,7 +841,10 @@ export function Settings({
       <div className="ib-row ib-setup-footer">
         {connection}
         <span className="ib-sp" />
-        <Button disabled={busy || !repos.length} onClick={() => void apply()}>
+        <Button
+          disabled={busy || (!repos.length && !inbox.notificationScope)}
+          onClick={() => void apply()}
+        >
           Enable Inbox
         </Button>
       </div>
@@ -858,7 +873,13 @@ export function Settings({
       busy={busy}
       categories={categories}
       close={close}
-      customPage={picker}
+      customPage={
+        section === 'notifications' && teaching !== undefined ? (
+          <Teach back={() => educate(undefined)} notify={notify} target={teaching} />
+        ) : (
+          picker
+        )
+      }
       notice={
         (failure || error) && (
           <ChangeBanner
@@ -876,6 +897,7 @@ export function Settings({
       onBlur={finishTyping}
       onSelect={(id) => {
         back();
+        educate(undefined);
         pick(id);
       }}
       pageKey={picking?.repo}

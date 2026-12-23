@@ -163,6 +163,8 @@ Launching Codiff in multiple repositories opens a separate native window for eac
 
 Sign in with `gh auth login` if needed. Run `codiff -i` and choose the GitHub repositories you want to follow. Your subscriptions stay on this machine and leave your GitHub watch settings unchanged. On macOS, enable background updates to keep Inbox current while Codiff is closed.
 
+To bring in personal GitHub notifications, open **Settings → Notifications**. Choose mentions, participating conversations or all unread notifications. Use **Teach Codiff** on a conversation to preview how your [triage rules](docs/inbox-cli.md#notifications) would handle similar updates.
+
 Choose **Monitor** for GitHub updates, **Review** for agent findings or **Automate** to start a discussion about actionable findings. Codex keeps one review thread per repository. You can also connect an existing thread in **Settings → Inbox**.
 
 In the desktop app, select a card to read the findings. Click a file and line number to inspect the code, or click the pull request title to open the full diff. Use **Cmd/Ctrl+1** for Inbox and **Cmd/Ctrl+2** for Review.

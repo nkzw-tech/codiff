@@ -90,6 +90,7 @@ type Inbox = {
   listed: boolean;
   loaded: boolean;
   merged: ReadonlyArray<string>;
+  notifications: NonNullable<InboxSnapshot['notifications']>;
   repositories: Array<Repository>;
   settings: InboxSettings;
   subscriptions: Array<Repository>;
@@ -160,6 +161,7 @@ const inbox = dataView<Inbox>('Inbox')({
   listed: true,
   loaded: true,
   merged: true,
+  notifications: true,
   repositories: list(repository),
   settings: true,
   subscriptions: list(repository),
@@ -193,6 +195,7 @@ export const inboxSchema = clientSchema({
         listed: false,
         loaded: false,
         merged: [],
+        notifications: [],
         repositories: [],
         settings: { enabled: false, paused: false },
         subscriptions: [],
@@ -322,6 +325,7 @@ function row(item: InboxItem): Row {
     id,
     inQueue,
     mergeState,
+    notificationId: item.notificationId,
     number,
     production: productionCounts(item),
     queued,
@@ -447,7 +451,7 @@ function stageItem(store: Store, item: InboxItem, fromList: boolean, merged: Rea
 
 function stageSnapshot(store: Store, snapshot: InboxSnapshot) {
   const ids = new Set(snapshot.items.map((i) => prKey(i.id)));
-  const before = store.get('Inbox', 'main', ['items', 'jobs', 'settings']);
+  const before = store.get('Inbox', 'main', ['items', 'jobs', 'settings', 'notifications']);
   for (const item of before?.items ?? []) {
     if (!ids.has(item.id)) {
       store.delete('PullRequest', item.id);
@@ -465,6 +469,9 @@ function stageSnapshot(store: Store, snapshot: InboxSnapshot) {
   store.patch('Inbox', 'main', {
     error: '',
     items,
+    ...(!sameNotifications(before?.notifications, snapshot.notifications ?? [])
+      ? { notifications: snapshot.notifications ?? [] }
+      : {}),
     jobs: snapshot.jobs.map(
       ({ error, headSha, id, inThread, itemId, label, status, updatedAt, waitingForThread }) => ({
         error,
@@ -487,6 +494,29 @@ function stageSnapshot(store: Store, snapshot: InboxSnapshot) {
     })),
     ...(!before?.settings || !sameSettings(before.settings, settings) ? { settings } : {}),
   });
+}
+function sameNotifications(
+  prev: InboxSnapshot['notifications'],
+  next: NonNullable<InboxSnapshot['notifications']>,
+) {
+  return (
+    prev?.length === next.length &&
+    prev.every((row, i) => {
+      const b = next[i];
+      return (
+        row.id === b.id &&
+        row.version === b.version &&
+        row.state === b.state &&
+        row.until === b.until &&
+        row.unread === b.unread &&
+        row.explanation === b.explanation &&
+        row.summary === b.summary &&
+        row.category === b.category &&
+        row.canRelease === b.canRelease &&
+        row.action === b.action
+      );
+    })
+  );
 }
 function sameSettings(a: InboxSettings, b: InboxSettings) {
   return (

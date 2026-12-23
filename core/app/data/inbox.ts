@@ -40,9 +40,16 @@ const PinView = view<Revision>()(revisionFields);
 const RowView = view<PR>()({ ...rowFields, tracked: true });
 const DraftView = view<Draft>()({ body: true, persisted: true });
 const ItemsView = view<Inbox>()({ items: rowFields });
+const NotificationsView = view<Inbox>()({ notifications: true });
+export function useNotifications() {
+  const client = useCodiffClient();
+  return useView(NotificationsView, client.ref<Inbox>('Inbox', 'main', NotificationsView))
+    .notifications;
+}
 const SummaryView = view<Inbox>()({
   items: { id: true, removed: true, revision: { status: true }, snoozedUntil: true },
   jobs: { id: true, status: true },
+  notifications: true,
   settings: true,
 });
 const JobsView = view<Inbox>()({
@@ -77,7 +84,7 @@ export function useInboxStatus() {
 }
 export function useInboxSummary() {
   const client = useCodiffClient();
-  const { items, jobs, settings } = useView(
+  const { items, jobs, notifications, settings } = useView(
     SummaryView,
     client.ref<Inbox>('Inbox', 'main', SummaryView),
   );
@@ -92,7 +99,9 @@ export function useInboxSummary() {
         (i.revision.status === 'waiting' && reviewing.has(i.id))),
   ).length;
   return {
-    count,
+    count:
+      count +
+      (settings.notificationScope ? notifications.filter((n) => n.state === 'inbox').length : 0),
     enabled: settings.enabled,
     paused: settings.paused,
     queued: jobs.filter((job) => job.id !== 'daemon' && job.status === 'queued').length,
@@ -233,7 +242,7 @@ export function useRevision(
     [data],
   );
 }
-export function useComposerDraft(item: InboxItem) {
+export function useComposerDraft(item: Pick<InboxItem, 'id' | 'headSha'>) {
   const key = revisionKey(item.id, item.headSha);
   const client = useCodiffClient();
   const query = { composerDraft: { args: { id: key }, view: DraftView } };

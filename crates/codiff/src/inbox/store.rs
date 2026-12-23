@@ -407,7 +407,9 @@ pub(super) fn filtered_snapshot(db: &Connection, filter: &Value) -> Result<Value
                 args.push(&time);
             }
             if matches!(status.as_str(), "ready" | "feedback" | "decision" | "waiting") {
-                query.push_str(" AND (json_extract(document,'$.status')=? OR json_extract(document,'$.verdict') IS NOT NULL)");
+                // Reclassify approvals too, including cached decisions from an
+                // older daemon where the only obstacle was a behind branch.
+                query.push_str(" AND (json_extract(document,'$.status')=? OR json_extract(document,'$.verdict') IS NOT NULL OR json_extract(document,'$.status')='ready' OR json_extract(document,'$.viewerReview')='APPROVED')");
                 args.push(&status);
             } else if status == "merged" {
                 // An older daemon could overwrite status after recording the merge.
@@ -453,6 +455,9 @@ pub(super) fn filtered_snapshot(db: &Connection, filter: &Value) -> Result<Value
         .query_map(rusqlite::params_from_iter(args), item)?
         .map(|r| with_state(r?, prepare_feedback))
         .collect::<Result<Vec<_>>>()?;
+    let mut notifications =
+        super::worker::notifications::list(&tx, &settings, filter["all"] != true)?;
+    super::worker::notifications::project(&mut items, &mut notifications);
     if matches!(status.as_str(), "ready" | "feedback" | "decision" | "waiting") {
         items.retain(|item| item["status"] == status);
     } else if status.is_empty() && !include_all {
@@ -514,6 +519,9 @@ pub(super) fn filtered_snapshot(db: &Connection, filter: &Value) -> Result<Value
     tx.commit()?;
     let mut result = json!({});
     result["items"] = Value::Array(items);
+    if filter["all"] == true && settings["notificationScope"].is_string() {
+        result["notifications"] = notifications;
+    }
     result["jobs"] = Value::Array(jobs);
     result["subscriptions"] = Value::Array(subscriptions);
     result["settings"] = settings;

@@ -37,6 +37,14 @@ const names = [...Object.keys(nameToEmoji), ...custom].sort();
 const common = ['+1', '-1', 'smile', 'tada', 'heart', 'rocket', 'eyes', 'thinking'];
 const emojiFor = (name: string) => (Object.hasOwn(nameToEmoji, name) ? nameToEmoji[name] : null);
 const shortcode = /:([a-z0-9_+-]+):/g;
+export function hasImageEmoji(value: string) {
+  for (const match of value.matchAll(shortcode)) {
+    if (custom.has(match[1])) {
+      return true;
+    }
+  }
+  return false;
+}
 export const inProse = (position: ResolvedPos) =>
   !position.parent.type.spec.code &&
   !position.marks().some((mark) => mark.type.spec.code || mark.type.name === 'link');
