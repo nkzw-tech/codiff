@@ -686,6 +686,27 @@ fn cache(tx: &rusqlite::Transaction<'_>, live: Value, refresh: Refresh) -> Resul
         fresh["status"]=json!("waiting");
         fresh["summary"]=json!("Awaiting review");
     }
+    // GitHub temporarily returns UNKNOWN for many PRs when the base branch
+    // advances. Keep the last confirmed branch state in the Inbox snapshot
+    // only for a previously ready review. Re-run all other gates as usual.
+    if fresh["mergeState"] == "UNKNOWN"
+        && old["status"] == "ready"
+        && same_revision(&fresh, &old)
+        && fresh["viewerReview"] == old["viewerReview"]
+        && fresh["reviewDecision"] == old["reviewDecision"]
+    {
+        let mut cached = fresh.clone();
+        cached["mergeState"] = old["mergeState"].clone();
+        classify(&mut cached);
+        if cached["status"] == "ready" {
+            cached["mergeStatePending"] = json!(true);
+            upsert(tx, &cached)?;
+            // Live checks and merge_args must still see GitHub's UNKNOWN.
+            fresh["status"] = cached["status"].take();
+            fresh["summary"] = cached["summary"].take();
+            return Ok(fresh);
+        }
+    }
     upsert(tx, &fresh)?;
     Ok(fresh)
 }
@@ -791,7 +812,8 @@ fn merge_args<'a>(
         }
         "queue" => args.push("--auto"),
         "merge" => ensure!(
-            matches!(item["mergeState"].as_str(), Some("CLEAN" | "HAS_HOOKS"))
+            item["mergeStatePending"] != true
+                && matches!(item["mergeState"].as_str(), Some("CLEAN" | "HAS_HOOKS"))
                 && !matches!(
                     item["reviewDecision"].as_str(),
                     Some("REVIEW_REQUIRED" | "CHANGES_REQUESTED")
@@ -941,6 +963,94 @@ mod tests {
         upsert(&db, &merged)?;
         cache_open(&db, "org/repo", vec![open])?;
         assert_eq!(show(&db, "org/repo#123")?["status"], "merged");
+        Ok(())
+    }
+
+    #[test]
+    fn recalculating_mergeability_keeps_the_review_queue_stable() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("inbox.sqlite3");
+        let open = || crate::inbox::store::init(Connection::open(&path)?);
+        let repo = "org/repo";
+        let id = "org/repo#123";
+        let db = open()?;
+        subscribe(&db, repo, None)?;
+        let mut ready = normalize(repo, &pr(), false)?;
+        ready["mergeState"] = json!("BEHIND");
+        ready["reviewDecision"] = json!("REVIEW_REQUIRED");
+        ready["workflowState"] = json!("SUCCESS");
+        ready["reviewVersion"] = json!(2);
+        ready["verification"] = json!("Verified");
+        ready["verdict"] = json!("ready");
+        classify(&mut ready);
+        assert_eq!(ready["status"], "ready");
+        upsert(&db, &ready)?;
+
+        let mut pending = normalize(repo, &pr(), false)?;
+        pending["baseSha"] = json!("new-main");
+        pending["mergeState"] = json!("UNKNOWN");
+        pending["reviewDecision"] = json!("REVIEW_REQUIRED");
+        pending["workflowState"] = json!("SUCCESS");
+        cache_open(&db, repo, vec![pending.clone()])?;
+        drop(db);
+        let db = open()?;
+        for _ in 0..2 {
+            let item = &snapshot(&db)?["items"][0];
+            assert_eq!(item["status"], "ready");
+            assert_eq!(item["baseSha"], "new-main");
+            assert_eq!(item["mergeStatePending"], true);
+            assert_eq!(item["summary"], ready["summary"]);
+            cache_open(&db, repo, vec![pending.clone()])?;
+        }
+
+        for (key, value) in [
+            ("headSha", json!("new-head")),
+            ("baseRef", json!("release")),
+            ("activity", json!("new-comment")),
+            ("conflicts", json!(true)),
+            ("mergeState", json!("DIRTY")),
+            ("workflowState", json!("FAILURE")),
+            ("checkState", json!("FAILURE")),
+            ("reviewDecision", json!("CHANGES_REQUESTED")),
+        ] {
+            let mut changed = pending.clone();
+            changed[key] = value;
+            let tx = db.unchecked_transaction()?;
+            let item = cache(&tx, changed, Refresh::Sync)?;
+            assert_ne!(item["status"], "ready", "{key}");
+            tx.rollback()?;
+        }
+
+        pending["mergeState"] = json!("BEHIND");
+        cache_open(&db, repo, vec![pending])?;
+        let resolved = show(&db, id)?;
+        assert_eq!(resolved["status"], "ready");
+        assert!(resolved["mergeStatePending"].is_null());
+        Ok(())
+    }
+
+    #[test]
+    fn pending_mergeability_never_grants_a_merge() -> Result<()> {
+        let db = crate::inbox::init(Connection::open_in_memory()?)?;
+        subscribe(&db, "org/repo", None)?;
+        let mut item = normalize("org/repo", &pr(), false)?;
+        item["viewerReview"] = json!("APPROVED");
+        item["mergeState"] = json!("UNKNOWN");
+        let tx = db.unchecked_transaction()?;
+        assert_ne!(cache(&tx, item.clone(), Refresh::Sync)?["status"], "ready");
+        let mut clean = item.clone();
+        clean["mergeState"] = json!("CLEAN");
+        assert_eq!(cache(&tx, clean, Refresh::Sync)?["status"], "ready");
+        let live = cache(&tx, item, Refresh::Single)?;
+        assert_eq!(live["status"], "ready");
+        assert_eq!(live["mergeState"], "UNKNOWN");
+        let cached = show(&tx, "org/repo#123")?;
+        for value in [live, cached] {
+            assert!(
+                merge_args("merge", "squash", "123", "org/repo", "head", &json!({}), &value)
+                    .is_err()
+            );
+        }
         Ok(())
     }
 
