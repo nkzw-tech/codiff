@@ -4715,6 +4715,35 @@ test('Inbox keeps the selected PR across updates and reveals notifications outsi
   await waitFor(() => expect(current()).toBe('#1:'));
 });
 
+test('Inbox keeps merged PRs in the status filter and out of the sidebar', async () => {
+  const items = [decision(1), { ...decision(2), status: 'merged' as const }];
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: (async () => ({ ...inboxSnapshot, items })) as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const find = (selector: string, label: string) =>
+    [...app.container.querySelectorAll<HTMLElement>(selector)].find(
+      (element) => element.textContent === label,
+    );
+  const click = (selector: string, label: string) =>
+    act(async () => find(selector, label)!.click());
+  const rows = () =>
+    [...app.container.querySelectorAll('.ib-item')].map((row) => row.getAttribute('aria-label'));
+  await waitFor(() => expect(rows()).toEqual(['Show details for #1']));
+  expect(app.container.querySelector('.ib-sidebar')?.textContent).not.toContain('Merged');
+  expect(find('.ib-sidebar .ib-nav', 'Pull requests1')).toBeTruthy();
+
+  await click('.ib-search-row button', 'Filter');
+  expect(find('.ib-sheet button', 'Clear filters')).toBeTruthy();
+  await click('.ib-filters button', 'StatusInbox');
+  await click('[role="option"]', 'Merged');
+  await click('.ib-sheet button', 'Show 1');
+  expect(rows()).toEqual(['Show details for #2']);
+  await click('.ib-results button', 'Clear filters');
+  expect(rows()).toEqual(['Show details for #1']);
+});
+
 test('Needs review matches the batch and separates queued and running PRs', async () => {
   const items = [
     decision(1),

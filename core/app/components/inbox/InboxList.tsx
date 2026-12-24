@@ -52,6 +52,7 @@ import {
   type NoticeFolder,
 } from './Notifications.tsx';
 import { Meta, OpenDiffLink, Sheet, Status, StatusLabel } from './Parts.tsx';
+const sidebarFolders = folders.filter((folder) => folder !== 'inbox' && folder !== 'merged');
 const folderTitle = (folder: Folder) => (folder === 'inbox' ? 'Inbox' : labels[folder]);
 const filterNames = { author: 'Author', folder: 'Status', repo: 'Repository' };
 type FilterField = keyof typeof filterNames;
@@ -97,7 +98,7 @@ function Filters({
         !field && (
           <>
             <Button onClick={() => edit(initialFilter)} variant="ghost">
-              Clear
+              Clear filters
             </Button>
             <Button onClick={show}>Show {filterItems(items, value).length}</Button>
           </>
@@ -507,7 +508,7 @@ export function InboxList({
               </button>
             </InboxFolderHeading>
             {!foldPR &&
-              folders.slice(1).map((folder) => {
+              sidebarFolders.map((folder) => {
                 const count = byFolder.get(folder)?.length ?? 0;
                 if (
                   !count &&
@@ -628,7 +629,7 @@ export function InboxList({
                   <div className="ib-row ib-sub">
                     <span className="ib-ellipsis">{filterLabel}</span>
                     <Button onClick={() => setFilter(initialFilter)} size="sm" variant="ghost">
-                      Clear
+                      Clear filters
                     </Button>
                   </div>
                 )}
