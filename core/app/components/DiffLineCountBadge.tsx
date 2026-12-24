@@ -1,3 +1,4 @@
+import { Badge } from '@nkzw/design';
 import type { DiffLineCount } from '../../lib/app-types.ts';
 import { formatLineCountNumber, getDiffLineCountTitle } from '../../lib/diff.ts';
 
@@ -17,7 +18,7 @@ export function DiffLineCountBadge({
   const title = getDiffLineCountTitle(lineCount);
 
   return (
-    <span
+    <Badge
       aria-label={ariaLabelPrefix ? `${ariaLabelPrefix}: ${title}` : title}
       className={className}
       title={ariaLabelPrefix ? `${ariaLabelPrefix}: ${title}` : title}
@@ -26,6 +27,6 @@ export function DiffLineCountBadge({
       <span className="codiff-line-count-deleted">
         -{formatLineCountNumber(lineCount.deletions)}
       </span>
-    </span>
+    </Badge>
   );
 }

@@ -83,13 +83,13 @@ test('Cancel precedes Done without destructive styling; typing and auto-save kee
   expect(
     headerButtons(view.container)
       .find((button) => button.textContent === 'Cancel')
-      ?.classList.contains('codiff-button-destructive'),
+      ?.matches('[data-tone="danger"]'),
   ).toBe(false);
   await act(async () => entry!.setDraft('typed\n'));
   const revert = () =>
     headerButtons(view.container).find((button) => button.textContent === 'Revert');
   expect(labels().indexOf('Revert')).toBeLessThan(labels().indexOf('Done'));
-  expect(revert()?.classList.contains('codiff-button-destructive')).toBe(true);
+  expect(revert()?.matches('[data-tone="danger"]')).toBe(true);
   await act(async () => {
     await entry!.flush();
   });

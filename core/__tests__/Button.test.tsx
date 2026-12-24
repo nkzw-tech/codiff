@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { expect, test, vi } from 'vite-plus/test';
-import { Button, buttonVariants } from '../app/components/Button.tsx';
+import { Button, buttonVariants } from '../LegacyButton.tsx';
 import { waitFor } from './helpers/react.tsx';
 
 const reactEnvironment = globalThis as typeof globalThis & {
@@ -58,7 +58,7 @@ test('supports rendering through a child element', async () => {
   expect(view.container.querySelector('button')).toBeNull();
 });
 
-test('runs actions in a pending transition', async () => {
+test('keeps the label for actions without a fixed width', async () => {
   let resolveAction: (() => void) | null = null;
   const action = vi.fn(
     () =>
@@ -78,7 +78,7 @@ test('runs actions in a pending transition', async () => {
     expect(action).toHaveBeenCalledOnce();
     expect(button?.disabled).toBe(true);
     expect(button?.getAttribute('aria-busy')).toBe('true');
-    expect(button?.textContent).toBe('Working…');
+    expect(button?.textContent).toBe('Run');
   });
   await act(async () => resolveAction?.());
   await waitFor(() => {
@@ -137,4 +137,23 @@ test('keeps a pending link in place and blocks repeated activation', async () =>
   expect(action).toHaveBeenCalledOnce();
   await act(async () => deferred.resolve());
   expect(link.hasAttribute('aria-disabled')).toBe(false);
+});
+
+test('accepts a pending placeholder on a fixed-width button', async () => {
+  const deferred = Promise.withResolvers<void>();
+  await using view = await renderButton(
+    <Button action={() => deferred.promise} pendingPlaceholder="Working…" style={{ width: 120 }}>
+      Run
+    </Button>,
+  );
+  const button = view.container.querySelector('button')!;
+  const labels = button.firstElementChild!;
+  Object.defineProperties(labels, { clientWidth: { value: 120 }, scrollWidth: { value: 120 } });
+  act(() => button.click());
+  await waitFor(() =>
+    expect(labels.lastElementChild).toHaveProperty('style.visibility', 'visible'),
+  );
+  expect(button.style.width).toBe('120px');
+  await act(async () => deferred.resolve());
+  expect(labels.firstElementChild).toHaveProperty('style.visibility', 'visible');
 });

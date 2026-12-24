@@ -48,6 +48,7 @@ reactEnvironment.ResizeObserver ??= class ResizeObserver {
 
 const renderReviewButtons = async (disabled = false) => {
   const container = document.createElement('div');
+  container.dataset.nkzw = 'auto';
   document.body.append(container);
   const root = createRoot(container);
   const onSubmitReview = vi.fn();
@@ -103,8 +104,8 @@ test('keeps approve and request changes as direct split-button actions', async (
   );
   const approveControl = approve?.closest('.review-submit-button');
   expect(approveControl?.tagName).toBe('DIV');
-  expect(approveControl?.classList.contains('codiff-button')).toBe(true);
-  expect(approve?.classList.contains('codiff-button')).toBe(false);
+  expect(approveControl?.classList.contains('nkzw-button')).toBe(true);
+  expect(approve?.classList.contains('nkzw-button')).toBe(false);
   expect(approveControl?.querySelector('.review-submit-divider')?.textContent?.trim()).toBe('|');
   await act(async () => approve?.click());
   expect(view.onSubmitReview).toHaveBeenCalledWith('APPROVE');
@@ -169,4 +170,26 @@ test('closes review comment popovers when the actions become disabled', async ()
   expect(view.container.querySelector('[aria-label="Approve with comment"]')).toBeNull();
   await view.rerender(false);
   expect(view.container.querySelector('[aria-label="Approve with comment"]')).toBeNull();
+});
+
+test('Escape dismisses the review popover without discarding the draft', async () => {
+  await using view = await renderReviewButtons();
+  const toggle = view.container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Add approval comment"]',
+  )!;
+  const editor = () =>
+    view.container.querySelector<HTMLElement>(
+      '[role="dialog"][aria-label="Approve with comment"] [contenteditable="true"]',
+    );
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  await act(async () => setEditorValue(editor()!, 'Keep this draft.'));
+  await act(async () => {
+    editor()!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+  });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(editor()).toBeNull();
+  expect(view.onSubmitReview).not.toHaveBeenCalled();
+  await act(async () => toggle.click());
+  expect(editor()?.textContent).toBe('Keep this draft.');
 });

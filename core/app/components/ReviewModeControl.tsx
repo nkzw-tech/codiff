@@ -1,3 +1,4 @@
+import { TabList } from '@nkzw/design';
 import type { ReactNode } from 'react';
 
 export type ReviewModeItem<Mode extends string> = {
@@ -19,22 +20,25 @@ export function ReviewModeControl<Mode extends string>({
   onModeChange: (mode: Mode) => void;
 }) {
   return (
-    <div aria-label="Review mode" className="review-mode-control" role="tablist">
-      {modes.map((item) => (
-        <button
-          aria-label={item.ariaLabel ?? item.label}
-          aria-selected={mode === item.value}
-          key={item.value}
-          onClick={() => onModeChange(item.value)}
-          role="tab"
-          title={item.title ?? item.label}
-          type="button"
-        >
-          {item.icon}
-          <span className="review-mode-label">{item.label}</span>
-          {item.indicator}
-        </button>
-      ))}
-    </div>
+    <TabList
+      className="review-mode-control"
+      items={modes.map(({ ariaLabel, icon, indicator, label, title, value }) => ({
+        ariaLabel: ariaLabel ?? label,
+        label: (
+          <>
+            {icon}
+            <span className="review-mode-label">{label}</span>
+            {indicator}
+          </>
+        ),
+        title: title ?? label,
+        value,
+      }))}
+      label="Review mode"
+      narrow
+      onChange={onModeChange}
+      onReselect={onModeChange}
+      value={mode}
+    />
   );
 }

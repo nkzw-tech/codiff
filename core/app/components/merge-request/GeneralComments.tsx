@@ -1,3 +1,4 @@
+import { Avatar, Button } from '@nkzw/design';
 import useRelativeTime from '@nkzw/use-relative-time';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { X } from 'lucide-react';
@@ -21,8 +22,6 @@ import type {
   ReviewAuthor,
 } from '../../../types.ts';
 import { usePendingReviewDraft } from '../../hooks/usePendingReviewDraft.ts';
-import { Avatar } from '../Avatar.tsx';
-import { Button } from '../Button.tsx';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../MarkdownEditor.tsx';
 import { ReadOnlyMarkdownView } from '../ReadOnlyMarkdownView.tsx';
 import { ResolvedThreadDisclosure, ThreadResolutionButton } from '../ResolvedThreadDisclosure.tsx';
@@ -121,7 +120,7 @@ export function ReadOnlyGeneralCommentCard({
 
   return (
     <article className={classes} id={getGeneralCommentElementId(comment.id)}>
-      <Avatar name={displayName} size="medium" url={comment.author.avatarUrl} />
+      <Avatar decorative name={displayName} size="medium" url={comment.author.avatarUrl} />
       <div className="review-comment-body source-description-body">
         <div className="review-comment-header read-only general-comment-header">
           <strong title={`@${comment.author.login}`}>{displayName}</strong>
@@ -209,7 +208,7 @@ function GeneralCommentCard({
       className={`review-comment general-comment-card${focused ? ' focused' : ''}`}
       id={getGeneralCommentElementId(comment.id)}
     >
-      <Avatar name={displayName} size="medium" url={comment.author.avatarUrl} />
+      <Avatar decorative name={displayName} size="medium" url={comment.author.avatarUrl} />
       <div className="review-comment-body source-description-body">
         <div
           className={`review-comment-header read-only general-comment-header${
@@ -220,44 +219,49 @@ function GeneralCommentCard({
           {comment.submittedAt ? <SubmittedAtTime submittedAt={comment.submittedAt} /> : null}
           {editing ? (
             <span className="general-comment-edit-actions">
-              <button
+              <Button
                 className="review-comment-action"
                 disabled={editSubmitting}
                 onClick={onCancelEdit}
+                size="small"
                 type="button"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 className="review-comment-action"
                 disabled={!canSaveEdit}
                 onClick={onSaveEdit}
+                size="small"
                 type="button"
               >
                 Save
-              </button>
+              </Button>
             </span>
           ) : (
             <>
               {comment.canEdit ? (
-                <button
+                <Button
                   className="review-comment-action"
                   onClick={() => onStartEdit(comment)}
+                  size="small"
                   type="button"
                 >
                   Edit
-                </button>
+                </Button>
               ) : null}
               {comment.canDelete ? (
-                <button
+                <Button
                   aria-label="Delete comment"
                   className="review-comment-delete"
+                  icon={<X aria-hidden className="review-comment-delete-icon" size={14} />}
+                  iconOnly
                   onClick={() => onDelete(comment.id)}
+                  size="small"
                   title="Delete comment"
                   type="button"
-                >
-                  <X aria-hidden className="review-comment-delete-icon" size={14} />
-                </button>
+                  variant="quiet"
+                />
               ) : null}
             </>
           )}
@@ -413,13 +417,14 @@ function GeneralCommentThreadCard({
           />
         ) : (
           <div className="review-comment-thread-footer">
-            <button
+            <Button
               className="review-comment-action"
               onClick={() => setShowReply(true)}
+              size="small"
               type="button"
             >
               Reply
-            </button>
+            </Button>
           </div>
         )
       ) : null}
@@ -487,7 +492,7 @@ export function SidebarGeneralCommentList({
             <span className="history-entry-subject">{getCommentPreview(comment.body)}</span>
             <span className="history-entry-meta">
               <span className="history-entry-author">
-                <Avatar name={displayName} size="small" url={comment.author.avatarUrl} />
+                <Avatar decorative name={displayName} size="small" url={comment.author.avatarUrl} />
                 <span>{displayName}</span>
               </span>
               {comment.submittedAt ? <SubmittedAtTime submittedAt={comment.submittedAt} /> : null}
@@ -535,6 +540,7 @@ function GeneralCommentComposer({
     <section className="review-comment-thread general-comment-composer">
       <div className="review-comment">
         <Avatar
+          decorative
           name={gitIdentity?.name || gitIdentity?.email || 'You'}
           size="medium"
           url={gitIdentity?.gravatarUrl}
@@ -542,16 +548,17 @@ function GeneralCommentComposer({
         <div className="review-comment-body">
           <div className="review-comment-header general-comment-header general-comment-composer-header">
             <strong>{gitIdentity?.name || gitIdentity?.email || 'You'}</strong>
-            <button
+            <Button
               className="review-comment-action"
               disabled={!canSubmit}
               onClick={onSubmit}
+              size="small"
               title={canSubmit ? 'Submit comment' : 'Write a comment before commenting'}
               type="button"
             >
               <ChatCircle aria-hidden className="review-comment-action-icon" size={14} />
               Comment
-            </button>
+            </Button>
           </div>
           <Suspense fallback={<div className="review-comment-input" />}>
             <MarkdownEditor

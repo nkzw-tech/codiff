@@ -61,6 +61,6 @@ test('uses the shared Codiff buttons for dialog actions', async () => {
   expect(buttons).toHaveLength(2);
   expect(buttons?.[0]?.textContent).toBe('Cancel');
   expect(buttons?.[1]?.textContent).toBe('Open');
-  expect(buttons?.[0]?.classList.contains('codiff-button')).toBe(true);
-  expect(buttons?.[1]?.classList.contains('codiff-button')).toBe(true);
+  expect(buttons?.[0]?.classList.contains('nkzw-button')).toBe(true);
+  expect(buttons?.[1]?.classList.contains('nkzw-button')).toBe(true);
 });

@@ -13,7 +13,9 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <StrictMode>
       <FateClient client={fate}>
-        <PageSuspense>{children}</PageSuspense>
+        <div className="codiff-web-root" data-density="compact" data-nkzw="auto">
+          <PageSuspense>{children}</PageSuspense>
+        </div>
       </FateClient>
     </StrictMode>
   );

@@ -1,3 +1,4 @@
+import { Avatar, Badge, Button, Checkbox, CopyButton, SegmentedControl } from '@nkzw/design';
 import { ArrowSquareOutIcon as ArrowSquareOut } from '@phosphor-icons/react/ArrowSquareOut';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
@@ -26,7 +27,6 @@ import {
   WorkerPoolContextProvider,
 } from '@pierre/diffs/react';
 import { getOrCreateWorkerPoolSingleton } from '@pierre/diffs/worker';
-import { Copy as LucideCopy } from 'lucide-react';
 import {
   Fragment,
   lazy,
@@ -39,7 +39,6 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type SyntheticEvent,
@@ -140,9 +139,7 @@ import {
 import { useCodeViewAnnotations } from '../hooks/useCodeViewAnnotations.ts';
 import { useCodeViewPlaceholderFile } from '../hooks/useCodeViewPlaceholderFile.ts';
 import { usePendingReviewDraft } from '../hooks/usePendingReviewDraft.ts';
-import { Avatar } from './Avatar.tsx';
 import { renderComments } from './BotComments.tsx';
-import { Button } from './Button.tsx';
 import { DefinitionPopover } from './DefinitionPopover.tsx';
 import { DiffLineCountBadge } from './DiffLineCountBadge.tsx';
 import { MarkdownEditor, preloadMarkdownEditor } from './LazyMarkdownEditor.tsx';
@@ -152,7 +149,6 @@ import type { MarkdownEditorHandle } from './MarkdownEditor.tsx';
 import ReadOnlyMarkdown from './MarkdownPreviewDocument.tsx';
 import { ReadOnlyMarkdownView } from './ReadOnlyMarkdownView.tsx';
 import { ResolvedThreadDisclosure, ThreadResolutionButton } from './ResolvedThreadDisclosure.tsx';
-import { useCopiedState } from './useCopiedState.ts';
 
 const emptyMarkdownPreviewSectionIds = new Set<string>();
 const emptyFindings: ReadonlyArray<PullRequestCodeQualityFinding> = [];
@@ -177,44 +173,6 @@ const isEditableWorkingTreeSection = (
   file.status !== 'deleted' &&
   file.sections.at(-1)?.id === section.id &&
   (section.kind === 'staged' || section.kind === 'unstaged');
-
-function CopyFilePathButton({ path }: { path: string }) {
-  const [copied, markCopied] = useCopiedState(1600);
-
-  const handleClick = useCallback(
-    async (event: ReactMouseEvent<HTMLButtonElement>) => {
-      event.stopPropagation();
-      try {
-        await navigator.clipboard.writeText(path);
-      } catch {
-        return;
-      }
-      markCopied();
-    },
-    [markCopied, path],
-  );
-
-  return (
-    <button
-      aria-label={copied ? 'Path copied' : 'Copy file path'}
-      className={`codiff-copy-path-button${copied ? ' copied' : ''}`}
-      onClick={(event) => void handleClick(event)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.stopPropagation();
-        }
-      }}
-      title={copied ? 'Path copied' : 'Copy file path'}
-      type="button"
-    >
-      {copied ? (
-        <Check aria-hidden className="codiff-copy-path-icon check" size={16} weight="bold" />
-      ) : (
-        <LucideCopy aria-hidden className="codiff-copy-path-icon" size={16} strokeWidth={2.25} />
-      )}
-    </button>
-  );
-}
 
 function FileEditButton({
   disabled,
@@ -343,7 +301,16 @@ function CodeViewHeader({
               ) : null}
               <span className="codiff-file-name">{file.path.slice(directoryEnd)}</span>
             </span>
-            <CopyFilePathButton path={file.path} />
+            <CopyButton
+              className="codiff-copy-path-button"
+              copiedLabel="Path copied"
+              iconOnly
+              inline
+              text={file.path}
+              variant="quiet"
+            >
+              Copy file path
+            </CopyButton>
             {!readOnly && onOpenFile ? (
               <button
                 aria-label={`Open ${file.path} in editor`}
@@ -374,14 +341,14 @@ function CodeViewHeader({
       <div className="codiff-file-details">
         <DiffLineCountBadge lineCount={lineCount} />
         {sectionCount > 1 ? (
-          <span className={`codiff-section-badge ${section.kind}`}>
+          <Badge className={`codiff-section-badge ${section.kind}`}>
             {sectionLabel[section.kind]}
-          </span>
+          </Badge>
         ) : null}
         {isGeneratedWalkthroughFile(file) ? (
-          <span className="codiff-generated-badge" title="Generated file">
+          <Badge className="codiff-generated-badge" title="Generated file">
             Generated
-          </span>
+          </Badge>
         ) : null}
         {canCreateFileComment ? (
           <Button
@@ -408,7 +375,7 @@ function CodeViewHeader({
         ) : null}
         {editActions}
         {canLoadSection && onLoadSection ? (
-          <button
+          <Button
             className="codiff-load-button"
             disabled={isSectionLoading}
             onClick={() => onLoadSection(file, section)}
@@ -416,21 +383,15 @@ function CodeViewHeader({
             type="button"
           >
             Load
-          </button>
+          </Button>
         ) : null}
         {!readOnly || allowViewedToggle ? (
-          <Button
-            aria-pressed={isViewed}
-            className={`codiff-viewed-button${isViewed ? ' active' : ''}`}
-            onClick={() => onToggleViewed(file, isViewed, reviewIdentity)}
-            type="button"
-            variant={isViewed ? 'positive' : 'default'}
-          >
-            <span aria-hidden className="codiff-viewed-checkbox">
-              {isViewed ? <Check className="codiff-viewed-check" size={10} weight="bold" /> : null}
-            </span>
-            Viewed
-          </Button>
+          <Checkbox
+            checked={isViewed}
+            className="codiff-viewed"
+            label="Viewed"
+            onChange={() => onToggleViewed(file, isViewed, reviewIdentity)}
+          />
         ) : null}
       </div>
     </div>
@@ -444,7 +405,14 @@ const getGitIdentityDisplayName = (identity: GitIdentity | null) =>
   identity?.name || identity?.email || 'Git user';
 
 function ReviewAvatar({ author }: { author: PullRequestExistingReviewComment['author'] }) {
-  return <Avatar name={getReviewAuthorDisplayName(author)} size="medium" url={author.avatarUrl} />;
+  return (
+    <Avatar
+      decorative
+      name={getReviewAuthorDisplayName(author)}
+      size="medium"
+      url={author.avatarUrl}
+    />
+  );
 }
 
 function IdentityReviewAvatar({ identity }: { identity: GitIdentity | null }) {
@@ -923,7 +891,9 @@ function SourceDescriptionBody({
         author ? '' : ' source-description-comment-anonymous'
       }`}
     >
-      {author ? <Avatar name={author.displayName} size="medium" url={author.avatarUrl} /> : null}
+      {author ? (
+        <Avatar decorative name={author.displayName} size="medium" url={author.avatarUrl} />
+      ) : null}
       <div className="review-comment-body source-description-body">
         {author || canEditDescription || editing ? (
           <div
@@ -934,33 +904,36 @@ function SourceDescriptionBody({
             <strong title={author?.title}>{author ? author.displayName : 'Description'}</strong>
             {editing ? (
               <span className="general-comment-edit-actions">
-                <button
+                <Button
                   className="review-comment-action"
                   disabled={editSubmitting}
                   onClick={cancelEdit}
+                  size="small"
                   type="button"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   className="review-comment-action"
                   disabled={!canSaveEdit}
                   onClick={saveEdit}
+                  size="small"
                   type="button"
                 >
                   Save
-                </button>
+                </Button>
               </span>
             ) : canEditDescription ? (
-              <button
+              <Button
                 className="review-comment-action"
                 onClick={startEdit}
                 onFocus={preloadMarkdownEditor}
                 onPointerEnter={preloadMarkdownEditor}
+                size="small"
                 type="button"
               >
                 Edit
-              </button>
+              </Button>
             ) : null}
           </div>
         ) : null}
@@ -1267,28 +1240,23 @@ function ImageDiffPreview({
       <div className="codiff-image-preview-toolbar">
         <span className="codiff-image-preview-title">Image</span>
         {canCompare ? (
-          <div className="codiff-image-preview-mode" role="group">
-            <button
-              aria-label="Slider image comparison"
-              aria-pressed={effectiveMode === 'slider'}
-              className={effectiveMode === 'slider' ? 'active' : ''}
-              onClick={() => setMode('slider')}
-              title="Slider"
-              type="button"
-            >
-              <SquareSplitVertical aria-hidden size={16} weight="bold" />
-            </button>
-            <button
-              aria-label="Side-by-side image view"
-              aria-pressed={effectiveMode === 'side-by-side'}
-              className={effectiveMode === 'side-by-side' ? 'active' : ''}
-              onClick={() => setMode('side-by-side')}
-              title="Side-by-side"
-              type="button"
-            >
-              <Columns aria-hidden size={16} weight="bold" />
-            </button>
-          </div>
+          <SegmentedControl<ImagePreviewMode>
+            label="Image comparison"
+            onChange={setMode}
+            options={[
+              {
+                ariaLabel: 'Slider image comparison',
+                label: <SquareSplitVertical aria-hidden size={16} weight="bold" />,
+                value: 'slider',
+              },
+              {
+                ariaLabel: 'Side-by-side image view',
+                label: <Columns aria-hidden size={16} weight="bold" />,
+                value: 'side-by-side',
+              },
+            ]}
+            value={effectiveMode}
+          />
         ) : null}
       </div>
       {effectiveMode === 'slider' && oldImage && newImage ? (
@@ -1757,50 +1725,58 @@ function ReviewCommentEditor({
             </span>
             {editingExistingComment ? (
               <span className="general-comment-edit-actions">
-                <button
+                <Button
                   className="review-comment-action"
                   disabled={editSubmitting}
                   onClick={handleCancelEdit}
+                  size="small"
                   type="button"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   className="review-comment-action"
                   disabled={!canSaveEdit}
                   onClick={handleSaveEdit}
+                  size="small"
                   type="button"
                 >
                   Save
-                </button>
+                </Button>
               </span>
             ) : canEditExistingComment ? (
-              <button
+              <Button
                 className="review-comment-action"
                 onClick={handleStartEdit}
                 onFocus={preloadMarkdownEditor}
                 onPointerEnter={preloadMarkdownEditor}
+                size="small"
                 type="button"
               >
                 Edit
-              </button>
+              </Button>
             ) : null}
             {comment.isReadOnly && comment.canDelete ? (
-              <button
+              <Button
                 aria-label="Delete comment"
                 className="review-comment-delete"
+                icon={
+                  <X aria-hidden className="review-comment-delete-icon" size={14} weight="bold" />
+                }
+                iconOnly
                 onClick={() => onDeleteComment(comment.id)}
+                size="small"
                 title="Delete comment"
                 type="button"
-              >
-                <X aria-hidden className="review-comment-delete-icon" size={14} weight="bold" />
-              </button>
+                variant="quiet"
+              />
             ) : null}
             {!comment.isReadOnly && onAskCodex ? (
-              <button
+              <Button
                 className="review-comment-action"
                 disabled={!canAskCodex}
                 onClick={handleAskCodex}
+                size="small"
                 title={
                   canAskCodex
                     ? `Ask ${agentLabel} (${getShortcutLabel(keymap, 'askAgent')})`
@@ -1816,13 +1792,14 @@ function ReviewCommentEditor({
                   src={agentIconUrl(agentId)}
                 />
                 Ask
-              </button>
+              </Button>
             ) : null}
             {supportsReviewCommentActions && !comment.isReadOnly ? (
-              <button
+              <Button
                 className="review-comment-action"
                 disabled={!commentCanSubmit}
                 onClick={handleSubmitComment}
+                size="small"
                 title={
                   commentCanSubmit ? 'Submit review comment' : 'Write a note before commenting'
                 }
@@ -1835,18 +1812,22 @@ function ReviewCommentEditor({
                   weight="bold"
                 />
                 Comment
-              </button>
+              </Button>
             ) : null}
             {!comment.isReadOnly ? (
-              <button
+              <Button
                 aria-label="Delete comment"
                 className="review-comment-delete"
+                icon={
+                  <X aria-hidden className="review-comment-delete-icon" size={14} weight="bold" />
+                }
+                iconOnly
                 onClick={() => onDeleteComment(comment.id)}
+                size="small"
                 title="Delete comment"
                 type="button"
-              >
-                <X aria-hidden className="review-comment-delete-icon" size={14} weight="bold" />
-              </button>
+                variant="quiet"
+              />
             ) : null}
           </div>
           {editingExistingComment ? (
@@ -2131,9 +2112,14 @@ function ReviewCommentThreadGroup({
           ) : null}
           <div className="review-comment-thread-actions">
             {canReplyToThread ? (
-              <button className="review-comment-action" onClick={handleReply} type="button">
+              <Button
+                className="review-comment-action"
+                onClick={handleReply}
+                size="small"
+                type="button"
+              >
                 Reply
-              </button>
+              </Button>
             ) : null}
             {canResolveThread ? (
               <ThreadResolutionButton
@@ -5053,8 +5039,8 @@ export function ReviewCodeView({
                           ? 'Restore the file to when editing started'
                           : 'Cancel editing'
                       }
+                      tone={editSession?.hasChanges ? 'danger' : undefined}
                       type="button"
-                      variant={editSession?.hasChanges ? 'destructive' : 'default'}
                     >
                       {editSession?.hasChanges ? 'Revert' : 'Cancel'}
                     </Button>

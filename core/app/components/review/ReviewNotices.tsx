@@ -1,6 +1,6 @@
+import { Button } from '@nkzw/design';
 import { ArrowsClockwiseIcon } from '@phosphor-icons/react/ArrowsClockwise';
 import { WarningIcon } from '@phosphor-icons/react/Warning';
-import { Button } from '../Button.tsx';
 
 type MergeTarget = { baseRef?: string; closed?: boolean; defaultBranch?: string };
 
@@ -34,7 +34,7 @@ export function RevisionNotice({
     <div className="ib-row ib-revision-notice" role="status">
       <span className="ib-sp ib-error">A newer revision is available.</span>
       {refresh && (
-        <Button action={refresh} disabled={disabled} size="sm">
+        <Button action={refresh} disabled={disabled} size="small">
           <ArrowsClockwiseIcon />
           Refresh
         </Button>

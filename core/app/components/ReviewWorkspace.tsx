@@ -1,3 +1,4 @@
+import { Button } from '@nkzw/design';
 import { ChatsIcon } from '@phosphor-icons/react/Chats';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { GitBranchIcon } from '@phosphor-icons/react/GitBranch';
@@ -7,7 +8,6 @@ import { TrayIcon } from '@phosphor-icons/react/Tray';
 import { getShortcutLabel } from '../../config/keymap.ts';
 import type { CodiffKeymap } from '../../config/types.ts';
 import { splitRepositoryPath } from '../../lib/files.ts';
-import { Button } from './Button.tsx';
 import { PullRequestMergeStatusBadge } from './Panels.tsx';
 import { ReviewModeControl, type ReviewModeItem } from './ReviewModeControl.tsx';
 import { StatusLabel } from './Sheet.tsx';

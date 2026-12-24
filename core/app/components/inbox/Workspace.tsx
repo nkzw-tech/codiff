@@ -1,3 +1,4 @@
+import { Button, Notification, TextField } from '@nkzw/design';
 import { CaretDownIcon } from '@phosphor-icons/react/CaretDown';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
@@ -22,13 +23,12 @@ import {
   useRevision,
 } from '../../data/inbox.ts';
 import type { ResizableSidebar } from '../../hooks/useResizableSidebar.ts';
-import { Button } from '../Button.tsx';
-import { ChangeBanner } from '../Panels.tsx';
 import { ReviewSourceLink, ReviewTopBar } from '../ReviewTopBar.tsx';
 import { ReviewActions, WorkspaceControls } from '../ReviewWorkspace.tsx';
 import { Activity, Details, Discussion, ItemMenu, RepositoryMenu } from './Activity.tsx';
 import { MergePanel, ReviewComposer, type ReviewContext } from './Decisions.tsx';
 import { InboxList } from './InboxList.tsx';
+import { InboxPreferences } from './InboxPreferences.tsx';
 import {
   currentPR,
   reviewedPR,
@@ -41,7 +41,6 @@ import {
   type Target,
 } from './model.ts';
 import { RightPanelProvider, Sheet, useOperation } from './Parts.tsx';
-import { Settings } from './Settings.tsx';
 import { useDiscussion } from './useDiscussion.ts';
 
 type WorkspaceOptions = {
@@ -85,7 +84,7 @@ function Clone({
       close={close}
       footer={
         <>
-          <Button disabled={busy} onClick={close} variant="ghost">
+          <Button disabled={busy} onClick={close} variant="quiet">
             Cancel
           </Button>
           <Button disabled={busy} onClick={submit}>
@@ -98,7 +97,7 @@ function Clone({
       <div className="ib-pad">
         <p>{reason}</p>
         <div className="ib-row">
-          <input
+          <TextField
             aria-label="Local checkout"
             className="ib-sp"
             disabled={busy}
@@ -210,10 +209,17 @@ function Surfaces({
       case 'clone':
         return <Clone {...props} item={screen.checkout} loading={loading} reason={reason} />;
       case 'notifications':
-        return <Settings {...props} config={config} initial="notifications" teach={screen.teach} />;
+        return (
+          <InboxPreferences
+            {...props}
+            config={config}
+            initial="notifications"
+            teach={screen.teach}
+          />
+        );
       case 'settings':
       case 'inbox':
-        return <Settings {...props} config={config} initial={screen.page} />;
+        return <InboxPreferences {...props} config={config} initial={screen.page} />;
       case 'activity':
         return <Activity {...props} />;
       case 'repository':
@@ -485,37 +491,39 @@ export function useInboxWorkspace({
           aria-expanded={activityOpen}
           aria-label="Activity"
           className="ib-activity"
+          icon={
+            <>
+              {paused ? (
+                <PauseIcon size={17} />
+              ) : (
+                <PulseIcon className={running ? 'ib-ready' : ''} size={17} weight="bold" />
+              )}
+              {pending > 0 && !paused && (
+                <span aria-hidden className="ib-activity-count">
+                  {pending > 99 ? '99+' : pending}
+                </span>
+              )}
+            </>
+          }
+          iconOnly
           onClick={() => (activityOpen ? close() : show({ page: 'activity' }))}
-          size="icon"
           title={activity ? 'Activity · ' + activity : 'Activity'}
-          variant="ghost"
-        >
-          {paused ? (
-            <PauseIcon size={17} />
-          ) : (
-            <PulseIcon className={running ? 'ib-ready' : ''} size={17} weight="bold" />
-          )}
-          {pending > 0 && !paused && (
-            <span aria-hidden className="ib-activity-count">
-              {pending > 99 ? '99+' : pending}
-            </span>
-          )}
-        </Button>
+          variant="quiet"
+        />
       )}
       <Button
         aria-label="Settings"
+        icon={<GearIcon size={17} />}
+        iconOnly
         onClick={() => {
           show({ page: 'settings' });
           if (!loaded) {
             void refresh();
           }
         }}
-        size="icon"
         title="Settings"
-        variant="ghost"
-      >
-        <GearIcon size={17} />
-      </Button>
+        variant="quiet"
+      />
     </div>
   ) : null;
   const discussionOnly = pr?.status === 'merged' || !!pr?.closed;
@@ -545,15 +553,15 @@ export function useInboxWorkspace({
         </button>
         {tracked && (
           <Button
+            aria-label="More actions"
+            icon={<DotsThreeIcon />}
+            iconOnly
             onClick={(e) =>
               show({ anchor: e.currentTarget.getBoundingClientRect(), item: pr, page: 'menu' })
             }
-            size="icon"
             title="More actions"
-            variant="ghost"
-          >
-            <DotsThreeIcon />
-          </Button>
+            variant="quiet"
+          />
         )}
       </>
     ),
@@ -576,7 +584,7 @@ export function useInboxWorkspace({
           : matchesShortcut(event, config.keymap, 'switchToReview')
             ? 'review'
             : null;
-        if (target && !document.querySelector('dialog[open]')) {
+        if (target && !document.querySelector('[aria-modal="true"],dialog[open]')) {
           event.preventDefault();
           event.stopPropagation();
           if (!event.repeat && visible !== (target === 'inbox')) {
@@ -624,7 +632,7 @@ export function useInboxWorkspace({
             <div className="ib ib-content">
               {loaded ? (
                 onBoard ? (
-                  <Settings {...props} config={config} initial="inbox" onboarding />
+                  <InboxPreferences {...props} config={config} initial="inbox" onboarding />
                 ) : (
                   <InboxList
                     {...props}
@@ -675,37 +683,35 @@ export function useInboxWorkspace({
           </Sheet>
         )}
         {notice ? (
-          <ChangeBanner
+          <Notification
             className="ib-change-banner"
             onDismiss={() => announce(undefined)}
-            tone={notice.merged ? 'green' : 'neutral'}
+            tone={notice.merged ? 'success' : 'neutral'}
+            {...(notice.undo
+              ? {
+                  action: async () => {
+                    try {
+                      await notice.undo?.();
+                      announce((current) => (current === notice ? undefined : current));
+                    } catch (error_) {
+                      notify(message(error_));
+                    }
+                  },
+                  actionLabel: 'Undo',
+                }
+              : { action: undefined, actionLabel: undefined })}
           >
-            <span>{notice.text}</span>
-            {notice.undo && (
-              <Button
-                action={async () => {
-                  try {
-                    await notice.undo?.();
-                    announce((current) => (current === notice ? undefined : current));
-                  } catch (error_) {
-                    notify(message(error_));
-                  }
-                }}
-                className="repository-change-reload"
-                size="sm"
-                variant="link"
-              >
-                Undo
-              </Button>
-            )}
-          </ChangeBanner>
+            {notice.text}
+          </Notification>
         ) : visible && error ? (
-          <ChangeBanner className="ib-change-banner" role="alert">
-            <span>{error}</span>
-            <Button action={refresh} className="repository-change-reload" size="sm" variant="link">
-              Retry
-            </Button>
-          </ChangeBanner>
+          <Notification
+            action={refresh}
+            actionLabel="Retry"
+            className="ib-change-banner"
+            role="alert"
+          >
+            {error}
+          </Notification>
         ) : null}
       </RightPanelProvider>
     ) : null;

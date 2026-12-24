@@ -1,4 +1,4 @@
-import { Button } from '@nkzw/codiff-core/react';
+import { Button } from '@nkzw/design';
 import { errorMessage } from './utils.ts';
 
 export default function ViewerError({

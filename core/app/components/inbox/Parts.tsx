@@ -1,3 +1,4 @@
+import { Avatar, Button } from '@nkzw/design';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/ArrowUpRight';
 import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/ClockCounterClockwise';
 import { GitCommitIcon } from '@phosphor-icons/react/GitCommit';
@@ -6,24 +7,20 @@ import { useSyncExternalStore } from 'react';
 import type { InboxItem } from '../../../inbox.ts';
 import { getAgentLabel } from '../../../lib/app-constants.ts';
 import { useInboxActions } from '../../data/inbox.ts';
-import { Avatar } from '../Avatar.tsx';
-import { Button } from '../Button.tsx';
 import { MergeChecks } from '../review/MergeChecks.tsx';
 import { RequestTitle as Title } from '../review/RequestHeading.tsx';
 import { type Actions, elapsed, message } from './model.ts';
 
 export { submitShortcut, useOperation } from '../review/useOperation.tsx';
 
-export { DisclosureSummary, Status } from '../review/MergeChecks.tsx';
+export { Status } from '../review/MergeChecks.tsx';
 
 export function GitHubLink({ item }: { item: InboxItem }) {
   return (
-    <Button asChild size="sm">
-      <a href={item.url} rel="noreferrer" target="_blank">
-        GitHub
-        <ArrowUpRightIcon aria-hidden />
-      </a>
-    </Button>
+    <a className="nkzw-button" data-size="small" href={item.url} rel="noreferrer" target="_blank">
+      GitHub
+      <ArrowUpRightIcon aria-hidden />
+    </a>
   );
 }
 
@@ -145,7 +142,7 @@ export function Meta({ item, sharedRepo }: { item: InboxItem; sharedRepo?: boole
     <span className="ib-row ib-meta">
       {item.author && (
         <span className="ib-row">
-          <Avatar name={item.author} size="small" />
+          <Avatar decorative name={item.author} size="small" />
           {item.author}
         </span>
       )}
@@ -215,10 +212,11 @@ export function CheckList({
         <span className="ib-sp">{summary}</span>
         <Button
           action={retry}
+          data-link
           disabled={disabled}
-          size="sm"
+          size="small"
           title="Retry failed GitHub Actions jobs and their dependents"
-          variant="link"
+          variant="quiet"
         >
           Retry failed
         </Button>

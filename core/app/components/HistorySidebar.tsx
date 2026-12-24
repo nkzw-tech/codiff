@@ -1,7 +1,7 @@
+import { Avatar } from '@nkzw/design';
 import { useCallback, useMemo, useRef } from 'react';
 import { getShortRef, getSourceKey } from '../../lib/source.ts';
 import type { HistoryEntry, ReviewSource } from '../../types.ts';
-import { Avatar } from './Avatar.tsx';
 
 const shortDate = (timestamp: number) => {
   const seconds = Math.floor((Date.now() - timestamp) / 1000);
@@ -262,7 +262,7 @@ export function HistorySidebar({
             {hasMetadata ? (
               <span className="history-entry-meta">
                 <span className="history-entry-author">
-                  <Avatar name={row.author || '?'} size="small" url={row.gravatarUrl} />
+                  <Avatar decorative name={row.author || '?'} size="small" url={row.gravatarUrl} />
                   <span>{row.author}</span>
                 </span>
                 <span>{shortDate(row.committedAt || 0)}</span>

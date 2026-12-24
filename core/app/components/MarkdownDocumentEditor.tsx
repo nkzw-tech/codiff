@@ -1,3 +1,4 @@
+import { Button } from '@nkzw/design';
 import {
   forwardRef,
   useEffect,
@@ -182,7 +183,7 @@ export const MarkdownDocumentEditor = forwardRef<MarkdownDocumentEditorHandle, P
         {conflict ? (
           <div className="codiff-markdown-editor-message error" role="alert">
             The file on disk changed while you were editing.
-            <button
+            <Button
               onClick={() => {
                 const session = sessionRef.current;
                 session.conflict = null;
@@ -191,29 +192,31 @@ export const MarkdownDocumentEditor = forwardRef<MarkdownDocumentEditorHandle, P
                 setValue(session.latest);
                 accept(conflict);
               }}
+              size="small"
               type="button"
             >
               Use disk version
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={() => {
                 sessionRef.current.conflict = null;
                 setConflict(null);
                 accept(conflict);
                 void flush();
               }}
+              size="small"
               type="button"
             >
               Keep my version
-            </button>
+            </Button>
           </div>
         ) : null}
         {error ? (
           <div className="codiff-markdown-editor-message error" role="alert">
             {error}{' '}
-            <button onClick={() => void flush()} type="button">
+            <Button onClick={() => void flush()} size="small" type="button">
               Retry
-            </button>
+            </Button>
           </div>
         ) : null}
         <MarkdownEditor

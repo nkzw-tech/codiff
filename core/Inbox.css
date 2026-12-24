@@ -71,7 +71,7 @@
   outline: 2px solid var(--tree-selection-focus);
   outline-offset: 1px;
 }
-.ib button:not(.codiff-button) {
+.ib button:not(.nkzw-button) {
   text-align: left;
 }
 .ib hr {
@@ -80,10 +80,10 @@
   margin: 4px 0;
   flex: none;
 }
-.ib a:not(.codiff-button, .review-top-bar-source, .ib-open-diff, .ib-entry-link, .ib-nav) {
+.ib a:not(.nkzw-button, .review-top-bar-source, .ib-open-diff, .ib-entry-link, .ib-nav) {
   color: var(--tree-selection-focus);
 }
-.ib a.codiff-button {
+.ib a.nkzw-button {
   color: inherit;
   text-decoration: none;
 }
@@ -136,17 +136,11 @@
 .ib-waiting {
   color: var(--muted);
 }
-.ib .codiff-select {
-  --select-inset: 11px;
-  --select-caret: 12px;
-  --select-border: 1px;
-}
 .ib .ib-commit-title,
-.ib input:not([type='checkbox']) {
+.ib input:not([type='checkbox'], [type='radio'], .nkzw-input, .nkzw-typeahead__input) {
   padding-inline: 11px;
 }
-.ib input:not([type='checkbox']),
-.ib select,
+.ib input:not([type='checkbox'], [type='radio'], .nkzw-input, .nkzw-typeahead__input),
 .ib .ib-commit-title,
 .ib .ib-editor {
   min-width: 0;
@@ -154,8 +148,8 @@
   padding-block: 7px;
   background: var(--ib-wash);
   border: var(--ib-edge);
-  border-radius: 16px;
-  corner-shape: squircle;
+  border-radius: var(--nkzw-radius);
+  corner-shape: var(--nkzw-shape);
   color: var(--text);
   font-size: 12.5px;
 }
@@ -173,8 +167,8 @@
   outline: none;
   border-color: color-mix(in srgb, var(--text) 32%, var(--sidebar-border));
 }
-dialog.ib-review .ib-editor,
-dialog.ib-review .codiff-readonly-markdown-loading {
+.nkzw-dialog.ib-review .ib-editor,
+.nkzw-dialog.ib-review .codiff-readonly-markdown-loading {
   box-sizing: border-box;
   height: min(280px, 42vh);
   min-height: 0;
@@ -185,28 +179,28 @@ dialog.ib-review .codiff-readonly-markdown-loading {
   --action-color: var(--text);
 }
 .ib-review-action[data-action='REQUEST_CHANGES'],
-.ib-review-action .ib-nav[data-action='REQUEST_CHANGES'] svg:first-child {
+.ib-review-menu svg[data-action='REQUEST_CHANGES'] {
   --action-color: var(--danger);
   color: var(--action-color);
 }
 .ib-review-action[data-action='APPROVE'],
-.ib-review-action .ib-nav[data-action='APPROVE'] svg:first-child {
+.ib-review-menu svg[data-action='APPROVE'] {
   --action-color: var(--diff-addition);
   color: var(--action-color);
 }
-.ib-review-action > .codiff-button {
+.ib-review-action > .nkzw-button {
   color: var(--action-color);
   background: color-mix(in srgb, currentColor 7%, transparent);
   border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
   border-radius: 15px 0 0 15px;
 }
-.ib-review-action > .codiff-button[aria-haspopup] {
+.ib-review-action > .nkzw-button[aria-haspopup] {
   border-left: 0;
   border-radius: 0 15px 15px 0;
   padding-inline: 8px;
 }
 .ib-review-action:has(> button:enabled:is(:hover, :active), > button[aria-expanded='true'])
-  > .codiff-button:enabled {
+  > .nkzw-button:enabled {
   background: color-mix(in srgb, currentColor 13%, transparent);
   box-shadow: none;
   transform: none;
@@ -214,15 +208,6 @@ dialog.ib-review .codiff-readonly-markdown-loading {
 .ib-review-action kbd {
   font: 500 12px var(--font-sans);
   opacity: 0.67;
-}
-.ib-review-action .ib-menu {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  right: 0;
-  border-radius: 20px;
-}
-.ib-review-action .ib-nav[aria-checked='true'] {
-  background: var(--hover-wash);
 }
 .ib-review-compose {
   flex: none;
@@ -245,8 +230,8 @@ dialog.ib-review .codiff-readonly-markdown-loading {
 .ib-review-expanded.ib-side {
   width: min(var(--panel-width, 670px), calc(100vw - 32px));
   inset: 54px 16px 14px auto;
-  border-radius: 24px;
-  corner-shape: squircle;
+  border-radius: calc(24px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
   border: var(--ib-edge);
   box-shadow: var(--ib-shadow);
 }
@@ -332,12 +317,12 @@ dialog.ib-review .codiff-readonly-markdown-loading {
 }
 .ib-timeline-pending article {
   background: var(--ib-wash);
-  border-radius: 17px;
-  corner-shape: squircle;
+  border-radius: calc(17px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
   margin-top: 7px;
   padding: 6px 11px 10px;
 }
-.ib-timeline-pending .codiff-button {
+.ib-timeline-pending .nkzw-button {
   width: 23px;
   height: 23px;
 }
@@ -374,18 +359,18 @@ dialog.ib-review .codiff-readonly-markdown-loading {
   padding: 6px 10px;
   flex: none;
   border: 1px solid transparent;
-  border-radius: 16px;
-  corner-shape: squircle;
+  border-radius: var(--nkzw-radius);
+  corner-shape: var(--nkzw-shape);
   font-size: 12.5px;
   font-weight: 510;
 }
 .ib-nav:hover:not(:disabled),
 .ib-choice:hover,
-.ib-policy:hover {
+.ib-settings .nkzw-radio:hover {
   background: var(--hover-wash);
 }
 .ib-nav[aria-current='true'],
-.ib-policy[aria-pressed='true'] {
+.ib-settings .nkzw-radio:has(:checked) {
   background: var(--tree-selection-bg);
   border-color: color-mix(in srgb, var(--tree-selection-focus) 40%, transparent);
   color: var(--text);
@@ -424,7 +409,7 @@ dialog.ib-review .codiff-readonly-markdown-loading {
   padding: 12px 14px;
   border-top: var(--ib-edge);
 }
-.ib-details > footer > .codiff-button {
+.ib-details > footer > .nkzw-button {
   padding-inline: 9px;
 }
 .ib-details > footer,
@@ -440,7 +425,7 @@ dialog.ib-review .codiff-readonly-markdown-loading {
 .ib-entry-meta .ib-status-label {
   justify-items: start;
 }
-.ib .codiff-button-default:disabled:has(.ib-status-label) {
+.ib .nkzw-button:not([data-tone], [data-variant]):disabled:has(.ib-status-label) {
   color: var(--text);
 }
 .ib-status-label::before,
@@ -476,27 +461,6 @@ dialog.ib-review .codiff-readonly-markdown-loading {
   padding: 12px 20px 0;
   gap: 6px;
 }
-.ib-search {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--muted);
-  background: var(--ib-wash);
-  border-radius: 18px;
-  corner-shape: squircle;
-  padding-inline: 10px;
-}
-.ib .ib-search input:not([type='checkbox']) {
-  padding: 0;
-  border: 0;
-  background: none;
-  outline: none;
-  flex: 1;
-  min-width: 0;
-}
-.ib-search:focus-within {
-  box-shadow: 0 0 0 1.5px var(--tree-selection-focus);
-}
 .ib-scroller {
   min-height: 0;
   overflow: auto;
@@ -504,8 +468,9 @@ dialog.ib-review .codiff-readonly-markdown-loading {
   flex: 1;
   scrollbar-width: thin;
 }
-.ib-search-row .ib-search {
-  flex-basis: 110px;
+.ib-search-row > .nkzw-search-input {
+  flex: 1 1 110px;
+  min-width: 0;
 }
 .ib-search-row,
 .ib-section-header {
@@ -541,13 +506,12 @@ dialog.ib-review .codiff-readonly-markdown-loading {
   font-weight: 610;
 }
 .ib-group,
-.ib-checks,
-.ib-job,
-.ib-policy {
+.ib-checks:not(.nkzw-disclosure),
+.ib-job {
   background: var(--file-bg);
   border: var(--ib-edge);
-  border-radius: 24px;
-  corner-shape: squircle;
+  border-radius: calc(24px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
   overflow: hidden;
 }
 .ib-group {
@@ -635,8 +599,8 @@ dialog.ib-review .codiff-readonly-markdown-loading {
 .change-scale i {
   width: 6px;
   height: 9px;
-  border-radius: 2px;
-  corner-shape: squircle;
+  border-radius: calc(2px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
   background: color-mix(in srgb, var(--text) 10%, var(--code-bg));
 }
 .change-scale i[data-active='true'] {
@@ -750,8 +714,8 @@ button.ib-title:hover:not(:disabled) {
   font: inherit;
   color: inherit;
   overflow-wrap: anywhere;
-  border-radius: 8px;
-  corner-shape: squircle;
+  border-radius: calc(8px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
 }
 .ib-meta {
   margin-top: 5px;
@@ -822,36 +786,24 @@ button.ib-title:hover:not(:disabled) {
 .ib-empty .ib-nav {
   max-width: 410px;
 }
-.ib-sheet,
-.ib-merge-options,
-.file-order-menu,
-.ib-menu {
-  background: color-mix(in srgb, var(--code-bg) 96%, transparent);
-  backdrop-filter: blur(28px) saturate(1.35);
-  border: var(--ib-edge);
-  border-radius: 28px;
-  corner-shape: squircle;
-  box-shadow: var(--ib-shadow);
-}
 .ib-sheet {
-  width: min(526px, 95vw);
-  padding: 0;
-  max-height: calc(100vh - 65px);
-  overflow: hidden;
-  flex-direction: column;
   overscroll-behavior: contain;
 }
-dialog.ib-sheet[open],
+.ib-sheet > .nkzw-dialog-content {
+  /* Each sheet owns its scroll area, including split panes in settings. */
+  display: contents;
+}
+.ib-sheet > .nkzw-dialog-content > .ib-pad {
+  flex-shrink: 1;
+}
+.ib-sheet > .nkzw-dialog-header h2 {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
 .ib-side {
-  display: flex;
-}
-dialog.ib-sheet {
-  margin: auto;
-}
-dialog.ib-sheet::backdrop {
-  background: rgb(0 0 0 / 16%);
-}
-.ib-side {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
   position: fixed;
   top: 40px;
   right: 0;
@@ -880,7 +832,7 @@ dialog.ib-sheet::backdrop {
 .ib-side > footer.ib-row {
   flex-wrap: wrap;
 }
-.ib-sheet > header,
+.ib-side > .nkzw-between,
 .ib-revision-notice,
 .ib-sheet > footer {
   flex: none;
@@ -893,7 +845,7 @@ dialog.ib-sheet::backdrop {
   justify-content: flex-end;
   margin-top: auto;
 }
-.ib-sheet > header > strong {
+.ib-side > .nkzw-between > strong {
   overflow-wrap: anywhere;
 }
 .ib-target-warning {
@@ -901,8 +853,8 @@ dialog.ib-sheet::backdrop {
   margin: 0 16px 11px;
   padding: 8px 11px;
   background: color-mix(in srgb, #f5bb18 14%, transparent);
-  border-radius: 15px;
-  corner-shape: squircle;
+  border-radius: calc(15px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
   overflow-wrap: anywhere;
 }
 .ib-target-warning svg {
@@ -926,14 +878,10 @@ dialog.ib-sheet::backdrop {
   border-top: var(--ib-edge);
 }
 .ib-merge-options {
-  position: absolute;
-  bottom: calc(100% - 4px);
-  inset-inline: 16px;
-  max-height: calc(100vh - 220px);
-  overflow: auto;
+  width: min(440px, var(--available-width));
+  max-height: min(calc(100vh - 120px), var(--available-height));
   overscroll-behavior: contain;
   padding: 14px;
-  z-index: 1;
 }
 .ib-merge-options .ib-commit-title {
   overflow-wrap: anywhere;
@@ -966,38 +914,22 @@ dialog.ib-sheet::backdrop {
   font-size: 15px;
   letter-spacing: -0.2px;
 }
-.ib-filters > .codiff-button {
+.ib-filters > .nkzw-button {
   align-self: flex-start;
 }
-.ib-filters .nkzw-typeahead__input {
-  width: 100%;
-}
-.ib-filters .nkzw-typeahead__results {
-  padding: 5px 0;
-}
-.ib-filters .nkzw-typeahead__option,
-.ib-filters .nkzw-typeahead__empty {
-  padding: 9px 11px;
-  cursor: pointer;
-  border-radius: 16px;
-  corner-shape: squircle;
-}
-.ib-filters .nkzw-typeahead__option[data-highlighted] {
-  background: var(--tree-selection-bg);
+.ib-filters .nkzw-search .nkzw-typeahead > :is(.nkzw-typeahead__results, .nkzw-typeahead__empty) {
+  position: static;
+  max-height: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 .ib-menu {
-  position: fixed;
-  z-index: 78;
-  width: 220px;
-  padding: 6px;
-  max-height: calc(100vh - 50px);
-  overflow: auto;
+  width: min(220px, var(--available-width));
 }
-.file-order-menu .ib-nav,
-.ib-menu .ib-nav {
+.ib-menu .nkzw-menu-item {
   padding-block: 4px;
   min-height: 29px;
-  font-weight: 400;
 }
 .ib-menu .ib-meta {
   padding-left: 10px;
@@ -1024,21 +956,6 @@ dialog.ib-sheet::backdrop {
   display: block;
   margin-bottom: 4px;
 }
-.repository-change-banner.ib-change-banner {
-  z-index: 96;
-  width: max-content;
-  max-width: min(80vw, 620px);
-  overflow-wrap: anywhere;
-}
-.ib-change-banner .repository-change-banner-content {
-  min-width: 0;
-  gap: 10px;
-}
-.ib-change-banner .repository-change-reload {
-  height: auto;
-  min-height: 0;
-  flex: none;
-}
 .ib-fallback {
   position: fixed;
   z-index: 30;
@@ -1061,7 +978,7 @@ dialog.ib-sheet::backdrop {
   padding-left: 14px;
   gap: 7px;
 }
-.review-source-title .codiff-button {
+.review-source-title .nkzw-button {
   flex: none;
 }
 .review-source-title .ib-title {
@@ -1075,7 +992,7 @@ dialog.ib-sheet::backdrop {
   gap: 6px;
   margin-right: 3px;
 }
-.ib-pr-head .codiff-button {
+.ib-pr-head .nkzw-button {
   min-height: 28px;
   padding-inline: 10px;
 }
@@ -1083,7 +1000,7 @@ dialog.ib-sheet::backdrop {
 .ib-pr-head button:has(.ib-count:empty) > :not(.ib-count) {
   translate: calc((var(--ib-count-width) + 7px) / 2) 0;
 }
-.ib-pr-head .codiff-button svg {
+.ib-pr-head .nkzw-button svg {
   width: 15px;
   height: 15px;
 }
@@ -1168,7 +1085,7 @@ dialog.ib-sheet::backdrop {
     gap: 3px;
     margin: 0;
   }
-  .ib-pr-head .codiff-button {
+  .ib-pr-head .nkzw-button {
     padding-inline: 6px;
   }
   .ib-pr-head .pull-request-merge-status-badge {
@@ -1210,11 +1127,9 @@ dialog.ib-sheet::backdrop {
   font-size: 11px;
 }
 
-.ib-checks,
-.ib-job,
-.ib-policy {
+.ib-checks:not(.nkzw-disclosure),
+.ib-job {
   padding: 11px 13px;
-  border-radius: 18px;
 }
 .ib-job p {
   margin-top: 5px;
@@ -1234,7 +1149,7 @@ dialog.ib-sheet::backdrop {
 .ib-subscription button:hover:not(:disabled) strong {
   color: var(--tree-selection-focus);
 }
-.ib-toolbar .codiff-button.ib-activity:enabled {
+.ib-toolbar .nkzw-button.ib-activity:enabled {
   position: relative;
   transform: none;
 }
@@ -1284,16 +1199,6 @@ dialog.ib-sheet::backdrop {
   color: var(--sidebar-text);
   font-size: 12.5px;
 }
-.ib-settings-heading {
-  flex-wrap: wrap;
-  flex: none;
-  min-height: 30px;
-  margin: 16px 23px 0;
-}
-.ib-settings-heading strong {
-  font-size: 15px;
-  letter-spacing: -0.2px;
-}
 .ib-setup .ib-subscription {
   padding-block: 5px;
 }
@@ -1318,35 +1223,34 @@ dialog.ib-sheet::backdrop {
 .ib-thread-options .ib-ellipsis {
   display: block;
 }
-.ib-checks > summary {
+.ib-verification > summary {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 6px;
-  list-style: none;
-  font-weight: 580;
+  row-gap: 0;
+  padding-block: var(--nkzw-space-8);
 }
-.ib-checks[open] > summary > svg {
-  rotate: 90deg;
-}
-.ib-checks > summary > small {
+.ib-verification > summary > small {
   grid-column: 2;
   font-weight: 400;
+  margin-inline-start: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.ib-checks[open] > summary > small {
+.ib-verification[open] > summary > small {
   display: none;
 }
-.ib-history > div {
-  padding-top: 10px;
+.ib-history > div > div + div {
+  margin-top: var(--nkzw-space-12);
 }
 .ib-history p,
 .ib-verification p {
   margin-top: 4px;
 }
-.ib-checks > .ib-row {
+.ib-checks > div > .ib-row {
   padding-block: 5px;
 }
-.ib-checks > .ib-row a {
+.ib-checks > div > .ib-row a {
   overflow-wrap: anywhere;
 }
 .ib-message {
@@ -1356,8 +1260,8 @@ dialog.ib-sheet::backdrop {
 .ib-mine {
   padding: 10px 14px;
   background: var(--tree-selection-bg);
-  border-radius: 18px;
-  corner-shape: squircle;
+  border-radius: calc(18px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
 }
 .ib-setup {
   width: min(600px, 100%);
@@ -1379,10 +1283,6 @@ dialog.ib-sheet::backdrop {
   letter-spacing: -0.4px;
   font-weight: 650;
 }
-.ib-setup .ib-setting .codiff-select {
-  width: min(48%, 168px);
-  max-width: none;
-}
 .ib-setup-footer {
   flex: none;
   padding: 12px 20px 20px;
@@ -1403,41 +1303,34 @@ dialog.ib-sheet::backdrop {
   width: min(768px, 95vw);
   height: min(670px, 92vh);
 }
-.ib-settings-grid {
-  display: grid;
-  grid-template-columns: 182px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+.ib-settings .nkzw-settings {
   flex: 1;
   min-height: 0;
 }
-.ib-settings-grid nav {
-  padding: 12px 10px;
-  overflow: auto;
-  border-right: var(--ib-edge);
-  background: var(--ib-wash);
+.ib-settings .nkzw-settings > section {
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  gap: var(--nkzw-space-12);
 }
-.ib-settings-grid nav .ib-nav:nth-child(7) {
-  margin-top: 12px;
+.ib-settings .nkzw-settings > section > * {
+  flex: none;
 }
-.ib-settings-page {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+.ib-settings .nkzw-settings > section > .nkzw-row {
+  flex-wrap: wrap;
+  min-height: var(--nkzw-height);
+}
+.ib-settings .nkzw-settings .nkzw-heading {
+  margin-right: auto;
+  font-size: 15px;
 }
 .ib-change-banner.ib-settings-notice {
   position: absolute;
   top: 12px;
   max-width: calc(100% - 32px);
 }
-.ib-settings-notice p {
-  color: inherit;
-  font-size: 12px;
+.ib-settings-notice > [role='alert'] {
   max-height: 6em;
   overflow: auto;
-}
-.ib-settings-grid .ib-pad {
-  padding: 14px 23px 20px;
-  gap: 14px;
 }
 .ib-picker {
   min-width: 0;
@@ -1449,26 +1342,17 @@ dialog.ib-sheet::backdrop {
 .ib-picker .ib-nav .ib-ellipsis {
   min-width: 0;
 }
-.ib-settings-grid .ib-pad > .ib-stack input {
-  width: 100%;
-}
 .ib-setting {
   justify-content: space-between;
   min-height: 28px;
   font-weight: 500;
 }
-.ib-setting .codiff-select {
-  min-width: 132px;
-}
-.ib-setting input:not([type='checkbox']) {
-  width: 54%;
-}
-.ib-setting input[type='number'] {
+.ib-settings .nkzw-form-field input[type='number'] {
   max-width: 92px;
+  justify-self: end;
 }
-.ib-settings-grid .ib-pad:has(.ib-shortcut-row) {
-  padding-top: 11px;
-  gap: 4px;
+.ib-settings .nkzw-settings > section:has(.ib-shortcut-row) {
+  gap: var(--nkzw-space-4);
 }
 .ib-shortcut-row {
   min-height: 38px;
@@ -1513,8 +1397,8 @@ dialog.ib-sheet::backdrop {
   padding-inline: 5px;
   background: var(--ib-wash);
   border: var(--ib-edge);
-  border-radius: 10px;
-  corner-shape: squircle;
+  border-radius: calc(10px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
   box-shadow: 0 1px var(--sidebar-border);
   color: var(--sidebar-text);
   font: 500 13px/1 var(--font-sans);
@@ -1535,8 +1419,8 @@ dialog.ib-sheet::backdrop {
   height: 33px;
   padding: 0 4px 0 10px;
   border: 1px solid var(--tree-selection-focus);
-  border-radius: 16px;
-  corner-shape: squircle;
+  border-radius: var(--nkzw-radius);
+  corner-shape: var(--nkzw-shape);
   background: var(--code-bg);
 }
 .ib .ib-shortcut-field input:not([type='checkbox']),
@@ -1565,7 +1449,7 @@ dialog.ib-sheet::backdrop {
   flex: none;
   gap: 2px;
 }
-.ib-shortcut-row .codiff-button {
+.ib-shortcut-row .nkzw-button {
   width: 25px;
   min-height: 25px;
   height: 25px;
@@ -1580,56 +1464,6 @@ dialog.ib-sheet::backdrop {
 .ib-shortcut-row .ib-shortcut-apply:hover:not(:disabled) {
   background: color-mix(in srgb, var(--diff-addition) 17%, transparent);
 }
-.ib-switch .ib-knob {
-  flex: none;
-  box-sizing: border-box;
-  width: 32px;
-  height: 20px;
-  padding: 2px;
-  background: rgb(127 127 127 / 0.38);
-  border-radius: 10px;
-  corner-shape: round;
-}
-.ib-switch .ib-knob:after {
-  display: block;
-  content: '';
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: #fff;
-  box-shadow: 0 1px 3px #0003;
-  transition: transform 0.15s;
-}
-.ib-switch[aria-checked='true'] .ib-knob {
-  background: var(--tree-selection-focus);
-}
-.ib-switch[aria-checked='true'] .ib-knob:after {
-  transform: translateX(12px);
-}
-.ib-policy {
-  width: 100%;
-  text-align: left;
-}
-.ib-settings-page .ib-pad:has(.ib-policy) {
-  gap: 10px;
-}
-.ib-settings-page .ib-policy {
-  padding-block: 8px;
-}
-.ib-policy .ib-sub {
-  display: block;
-  color: var(--sidebar-text);
-}
-.ib-radio {
-  width: 15px;
-  height: 15px;
-  border: 1px solid var(--muted);
-  border-radius: 50%;
-}
-.ib-policy[aria-pressed='true'] .ib-radio {
-  border: 4px solid var(--tree-selection-focus);
-}
 .ib-picker-empty,
 .ib-columns {
   display: grid;
@@ -1637,8 +1471,8 @@ dialog.ib-sheet::backdrop {
   overflow: hidden;
   background: var(--code-bg);
   border: var(--ib-edge);
-  border-radius: 22px;
-  corner-shape: squircle;
+  border-radius: calc(22px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
 }
 .ib-picker-empty {
   place-items: center;
@@ -1659,11 +1493,18 @@ dialog.ib-sheet::backdrop {
 .ib-columns > div + div {
   border-left: var(--ib-edge);
 }
-.ib-choice {
+.ib-choice .nkzw-checkbox > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--nkzw-space-8);
+  min-width: 0;
+}
+.ib-choice .nkzw-checkbox {
   cursor: pointer;
   padding: 6px 8px;
-  border-radius: 15px;
-  corner-shape: squircle;
+  border-radius: calc(15px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
 }
 @media (max-width: 900px) {
   .ib-entry {
@@ -1730,44 +1571,11 @@ dialog.ib-sheet::backdrop {
   }
 }
 @media (max-width: 590px) {
-  .ib-settings-grid {
-    grid-template-columns: 148px minmax(0, 1fr);
-  }
-  .ib-settings-grid nav,
-  .ib-settings-grid .ib-pad {
-    padding-inline: 8px;
-  }
-  .ib-settings-heading {
-    margin-inline: 8px;
-  }
-  .ib-setting .codiff-select {
-    min-width: 80px;
-    max-width: min(58%, 168px);
-  }
   .ib-sheet > footer {
     flex-wrap: wrap;
   }
 }
 
-.file-order-toggle {
-  anchor-name: --file-order-toggle;
-}
-.file-order-menu {
-  position: fixed;
-  position-anchor: --file-order-toggle;
-  padding: 6px;
-  color: var(--text);
-
-  inset: auto;
-  top: anchor(bottom);
-  right: anchor(right);
-  margin: 5px 0 0;
-  width: 165px;
-  position-try-fallbacks: flip-inline;
-}
-.file-order-menu .ib-nav[aria-pressed='true'] {
-  background: var(--tree-selection-bg);
-}
 .ib-context-repo {
   color: var(--muted);
   max-width: 35%;
@@ -1789,19 +1597,19 @@ dialog.ib-sheet::backdrop {
   font-weight: 600;
   color: var(--text);
 }
-.ib-settings-page .ib-pad > .codiff-button[aria-haspopup] {
+.ib-settings .nkzw-settings > section > .nkzw-button[aria-haspopup] {
   justify-content: flex-start;
   padding: 8px 12px;
   margin-bottom: -7px;
 }
-.ib-settings-page .ib-pad > .codiff-button[aria-haspopup] .ib-sub {
+.ib-settings .nkzw-settings > section > .nkzw-button[aria-haspopup] .ib-sub {
   margin-left: auto;
   font-weight: 400;
 }
-.ib-settings-page .ib-pad > .codiff-button[aria-haspopup] svg:last-child {
+.ib-settings .nkzw-settings > section > .nkzw-button[aria-haspopup] svg:last-child {
   margin-left: auto;
 }
-.ib-settings-page .ib-pad > .codiff-button[aria-haspopup] .ib-sub + svg:last-child {
+.ib-settings .nkzw-settings > section > .nkzw-button[aria-haspopup] .ib-sub + svg:last-child {
   margin-left: 0;
 }
 .ib-commit-panel .wt-commit-bar {
@@ -1876,8 +1684,8 @@ dialog.ib-sheet::backdrop {
   display: grid;
   place-items: center;
   color: var(--sidebar-text);
-  border-radius: 14px;
-  corner-shape: squircle;
+  border-radius: calc(14px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
 }
 .ib .ib-folder-toggle svg[width] {
   width: 14px;
@@ -1893,9 +1701,6 @@ dialog.ib-sheet::backdrop {
 .ib-search-row:has(.ib-notice-done) {
   flex-wrap: nowrap;
 }
-.ib-search-row:has(.ib-notice-done) .ib-search {
-  min-width: 0;
-}
 .ib-section-header:has(.ib-notice-done) > h2 {
   flex: 1;
 }
@@ -1905,13 +1710,13 @@ dialog.ib-sheet::backdrop {
 .ib-entry .ib-row:has(> .ib-notice-done) {
   gap: 2px;
 }
-.ib .codiff-button.ib-notice-done {
+.ib .nkzw-button.ib-notice-done {
   position: relative;
   z-index: 1;
   flex: none;
   color: var(--sidebar-text);
 }
-.ib .codiff-button.ib-notice-done:enabled:hover {
+.ib .nkzw-button.ib-notice-done:enabled:hover {
   color: var(--diff-addition);
 }
 .ib-n-Mentions,
@@ -1951,23 +1756,19 @@ dialog.ib-sheet::backdrop {
   text-decoration-color: var(--muted);
   text-underline-offset: 2px;
 }
-.ib-mention .avatar.small {
+.ib-mention .nkzw-avatar[data-size='small'] {
   width: 15px;
   height: 15px;
   font-size: 9px;
 }
-.ib-notice-comment {
-  padding: 12px 0 0;
+article.ib-notice-comment {
+  padding: var(--nkzw-space-12) 0 0;
   border-top: var(--ib-edge);
+}
+.ib-notice-comment {
   overflow-wrap: anywhere;
 }
-.ib-notice-comment summary {
-  cursor: pointer;
-}
-.ib-notice-comment summary > .ib-row {
-  display: inline-flex;
-}
-.ib-notice-comment .ib-row {
+article.ib-notice-comment > .ib-row {
   margin-bottom: 6px;
 }
 .ib-notice-comment .codiff-markdown-content {
@@ -1986,7 +1787,7 @@ dialog.ib-sheet::backdrop {
   min-height: 0;
   flex: none;
 }
-.ib-notice-reply > .codiff-button {
+.ib-notice-reply > .nkzw-button {
   align-self: flex-end;
 }
 .ib-notice-reply .ib-editor {
@@ -1998,26 +1799,23 @@ dialog.ib-sheet::backdrop {
   padding-left: 10px;
   border-left: 2px solid var(--tree-selection-focus);
 }
-.ib-notice-reason > .codiff-button {
+.ib-notice-reason > .nkzw-button {
   display: flex;
   margin-top: 6px;
 }
 .ib-triage-card {
   border: var(--ib-edge);
-  border-radius: 22px;
-  corner-shape: squircle;
+  border-radius: calc(22px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
   padding: 10px 12px;
   background: var(--file-bg);
   overflow-wrap: anywhere;
 }
-.ib-email-filters > summary {
-  cursor: pointer;
-}
-.ib-email-filters > .ib-row {
+.ib-email-filters > div > .ib-row {
   flex-wrap: wrap;
   margin-block: 8px;
 }
-.ib-email-filters .codiff-select {
+.ib-email-filters .nkzw-select {
   min-width: 0;
   max-width: 100%;
 }
@@ -2036,12 +1834,12 @@ dialog.ib-sheet::backdrop {
   border-top: var(--ib-edge);
   padding-top: 7px;
 }
-.ib-settings-grid .ib-pad:has(> .ib-teach) {
+.ib-settings .nkzw-settings > section:has(> .ib-teach) {
   flex: 1;
   overflow: hidden;
   padding: 8px 18px 15px;
 }
-.ib-pad > .ib-teach {
+.ib-settings .nkzw-settings > section > .ib-teach {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -2111,19 +1909,19 @@ dialog.ib-sheet::backdrop {
 .ib-teach-options {
   flex-wrap: wrap;
 }
-.ib-teach-options .codiff-button {
+.ib-teach-options .nkzw-button {
   flex: 1;
   white-space: nowrap;
 }
-.ib-teach-options .codiff-button[aria-pressed='true'] {
+.ib-teach-options .nkzw-button[aria-pressed='true'] {
   background: var(--tree-selection-bg);
   border-color: var(--tree-selection-focus);
 }
 .ib-teach-detail label {
   cursor: pointer;
   padding: 5px;
-  border-radius: 14px;
-  corner-shape: squircle;
+  border-radius: calc(14px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
 }
 .ib-teach-detail label:hover {
   background: var(--hover-wash);
@@ -2171,34 +1969,34 @@ dialog.ib-sheet::backdrop {
   text-align: left;
 }
 
-.ib-settings-page:has(.ib-device-page) > .ib-settings-heading {
+.ib-settings .nkzw-settings > section:has(.ib-device-page) > .nkzw-row {
   display: none;
 }
-.ib-settings-grid .ib-pad:has(.ib-device-card) {
+.ib-settings .nkzw-settings > section:has(.ib-device-card) {
   gap: 6px;
   padding-block: 8px 12px;
 }
 .ib-device-page strong {
   font-size: 15px;
 }
-.ib-settings-page:has(.ib-device-card) .codiff-select select {
+.ib-settings:has(.ib-device-card) .nkzw-select select {
   height: 28px;
 }
-.ib-settings-page:has(.ib-device-card) .ib-sub,
-.ib-settings-page:has(.ib-device-page) .ib-sub {
+.ib-settings:has(.ib-device-card) .ib-sub,
+.ib-settings:has(.ib-device-page) .ib-sub {
   color: var(--sidebar-text);
 }
 .ib-device-card .ib-nav {
   color: var(--text);
 }
 .ib-device-card .ib-nav,
-.ib-device-card .ib-setting {
+.ib-device-card .nkzw-form-field {
   min-height: 27px;
 }
-.ib-device-card .ib-switch {
+.ib-device-card .nkzw-switch {
   padding-block: 0;
 }
-.ib-settings-page .ib-device-preview {
+.ib-settings .ib-device-preview {
   padding-block: 3px;
   min-height: 28px;
 }
@@ -2207,7 +2005,7 @@ dialog.ib-sheet::backdrop {
   padding: 6px 11px;
   background: var(--ib-wash);
 }
-.ib-device-card .ib-switch {
+.ib-device-card .nkzw-switch {
   width: 100%;
 }
 .ib-device-card > small {
@@ -2242,7 +2040,7 @@ dialog.ib-sheet::backdrop {
   gap: 2px;
   max-width: 34%;
 }
-.ib-notice-view .codiff-select {
+.ib-notice-view .nkzw-select {
   min-width: 0;
 }
 .ib-notice-view select {

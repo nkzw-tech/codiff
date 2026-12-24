@@ -1,5 +1,5 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Tooltip } from '@nkzw/design';
+import { Fragment } from 'react';
 import type { ProductionSummary } from '../../lib/diff-summary.ts';
 import { formatLineCountNumber as format } from '../../lib/diff.ts';
 
@@ -62,38 +62,9 @@ function Matrix({ detailed, production, total }: Props & { detailed?: boolean })
   );
 }
 
-function Breakdown({
-  anchor,
-  close,
-  id,
-  production,
-  total,
-}: Props & { anchor: DOMRect; close: () => void; id: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const box = ref.current!;
-    const { height, width } = box.getBoundingClientRect();
-    const below = anchor.bottom + 8;
-    const top = below + height <= window.innerHeight - 8 ? below : anchor.top - height - 8;
-    box.style.left =
-      Math.max(8, Math.min(window.innerWidth - width - 8, anchor.right - width)) + 'px';
-    box.style.top = Math.max(8, top) + 'px';
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        close();
-      }
-    };
-    window.addEventListener('keydown', dismiss);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      window.removeEventListener('keydown', dismiss);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
-    };
-  }, [anchor, close]);
-  return createPortal(
-    <div className="change-breakdown" id={id} ref={ref} role="tooltip">
+function Breakdown({ production, total }: Props) {
+  return (
+    <>
       <Matrix detailed production={production} total={total} />
       {production && production.files > 0 && (
         <div className="change-files">
@@ -115,24 +86,15 @@ function Breakdown({
           )}
         </div>
       )}
-    </div>,
-    document.body,
+    </>
   );
 }
 
 export function ChangeSize({ compact, production, total }: Props) {
-  const [anchor, setAnchor] = useState<DOMRect>();
-  const id = useId();
-  const close = () => setAnchor(undefined);
-  return (
+  const trigger = (
     <span
-      aria-describedby={anchor ? id : undefined}
       aria-label="Changed lines"
       className="change-size"
-      onBlur={close}
-      onFocus={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
-      onMouseEnter={(e) => total && setAnchor(e.currentTarget.getBoundingClientRect())}
-      onMouseLeave={close}
       role="group"
       tabIndex={total ? 0 : undefined}
     >
@@ -158,9 +120,18 @@ export function ChangeSize({ compact, production, total }: Props) {
       ) : (
         <Matrix production={production} total={total} />
       )}
-      {anchor && total && (
-        <Breakdown anchor={anchor} close={close} id={id} production={production} total={total} />
-      )}
     </span>
+  );
+  return (
+    <Tooltip
+      align="end"
+      className="change-breakdown"
+      content={<Breakdown production={production} total={total} />}
+      delay={0}
+      disabled={!total}
+      side="bottom"
+    >
+      {trigger}
+    </Tooltip>
   );
 }

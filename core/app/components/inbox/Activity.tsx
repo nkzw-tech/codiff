@@ -1,8 +1,9 @@
+import { Button, Disclosure, DropdownMenu } from '@nkzw/design';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/ArrowUpRight';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
 import { FolderOpenIcon } from '@phosphor-icons/react/FolderOpen';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import type { CodiffKeymap } from '../../../config/types.ts';
 import type { InboxItem, InboxRepository, InboxRequest } from '../../../inbox.ts';
 import { getAgentLabel } from '../../../lib/app-constants.ts';
@@ -15,7 +16,6 @@ import {
   useInboxSettings,
   useInboxSubscriptions,
 } from '../../data/inbox.ts';
-import { Button } from '../Button.tsx';
 import { MarkdownEditor } from '../LazyMarkdownEditor.tsx';
 import {
   commentSnoozes,
@@ -29,7 +29,6 @@ import {
 } from './model.ts';
 import {
   CheckList,
-  DisclosureSummary,
   GitHubLink,
   Meta,
   ReviewTimeline,
@@ -104,11 +103,11 @@ export function Activity({ close, notify, show }: Actions) {
           <Button
             disabled={busy}
             onClick={() => void act({ paused: !paused, verb: 'settings' })}
-            size="sm"
+            size="small"
           >
             {paused ? 'Resume' : 'Pause'}
           </Button>
-          <Button disabled={busy} onClick={() => void act({ verb: 'sync' })} size="sm">
+          <Button disabled={busy} onClick={() => void act({ verb: 'sync' })} size="small">
             Sync now
           </Button>
         </div>
@@ -148,7 +147,7 @@ export function Activity({ close, notify, show }: Actions) {
                           verb: 'review-in-thread',
                         })
                       }
-                      size="sm"
+                      size="small"
                       title={`Send these reviews to ${thread.name} using its current permissions`}
                     >
                       Review in thread
@@ -230,8 +229,7 @@ function ReviewHistory({ item }: { item: InboxItem }) {
     return null;
   }
   return (
-    <details className="ib-checks ib-history">
-      <DisclosureSummary>Previous reviews · {previous.length}</DisclosureSummary>
+    <Disclosure className="ib-checks ib-history" title={'Previous reviews · ' + previous.length}>
       {previous.map((entry) => (
         <div key={entry.headSha + ':' + entry.reviewedAt}>
           <div className="ib-row ib-sub">
@@ -250,7 +248,7 @@ function ReviewHistory({ item }: { item: InboxItem }) {
           {entry.verification && <p className="ib-sub">{entry.verification}</p>}
         </div>
       ))}
-    </details>
+    </Disclosure>
   );
 }
 
@@ -364,12 +362,13 @@ function ReviewReport({
         />
       )}
       {verification && (
-        <details className="ib-checks ib-verification">
-          <DisclosureSummary preview={verification}>
-            {item.reviewComplete === false ? 'Verification incomplete' : 'Verification'}
-          </DisclosureSummary>
+        <Disclosure
+          className="ib-checks ib-verification"
+          detail={verification}
+          title={item.reviewComplete === false ? 'Verification incomplete' : 'Verification'}
+        >
           <p>{verification}</p>
-        </details>
+        </Disclosure>
       )}
       <ReviewHistory item={item} />
     </>
@@ -404,7 +403,7 @@ export function Details({
   const footer = (
     <>
       {stored && (
-        <Button onClick={() => show({ item, page: 'agent' })} variant="ghost">
+        <Button onClick={() => show({ item, page: 'agent' })} variant="quiet">
           Discuss
         </Button>
       )}
@@ -475,7 +474,7 @@ export function Details({
                 notify(hidden ? 'Restored' : queued ? 'Review queued' : 'Review complete');
               })
             }
-            size="sm"
+            size="small"
           >
             {hidden ? (
               'Restore'
@@ -509,15 +508,14 @@ export function Details({
         <code className="ib-sub">{item.headSha.slice(0, 8)}</code>
         <Button
           aria-label={'More actions for #' + item.number}
+          icon={<DotsThreeIcon size={17} weight="bold" />}
+          iconOnly
           onClick={(event) =>
             show({ anchor: event.currentTarget.getBoundingClientRect(), item, page: 'menu' })
           }
-          size="icon"
           title="More actions"
-          variant="ghost"
-        >
-          <DotsThreeIcon size={17} weight="bold" />
-        </Button>
+          variant="quiet"
+        />
       </header>
       {body}
       <footer className="ib-row">{footer}</footer>
@@ -638,29 +636,6 @@ const untilTomorrow = () => {
   return Math.ceil((tomorrow.getTime() - Date.now()) / 60_000);
 };
 
-function useMenuDismiss(close: () => void, busy: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const dismiss = (e: PointerEvent) => {
-      if (!busy && !ref.current?.contains(e.target as Node)) {
-        close();
-      }
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
-        close();
-      }
-    };
-    window.addEventListener('pointerdown', dismiss);
-    window.addEventListener('keydown', key);
-    return () => {
-      window.removeEventListener('pointerdown', dismiss);
-      window.removeEventListener('keydown', key);
-    };
-  }, [close, busy]);
-  return ref;
-}
-
 export function RepositoryMenu({
   anchor,
   close,
@@ -669,15 +644,7 @@ export function RepositoryMenu({
 }: Pick<Actions, 'close' | 'notify'> & { anchor: DOMRect; repository: InboxRepository }) {
   const { invoke } = useInboxActions();
   const { busy, error, run } = useOperation();
-  const ref = useMenuDismiss(close, busy);
   const description = useId();
-  useLayoutEffect(() => {
-    const menu = ref.current!;
-    menu.style.left =
-      Math.max(6, Math.min(anchor.x, window.innerWidth - menu.offsetWidth - 6)) + 'px';
-    menu.style.top =
-      Math.max(42, Math.min(anchor.y, window.innerHeight - menu.offsetHeight - 6)) + 'px';
-  }, [anchor, error, ref]);
   const choose = () =>
     run(async () => {
       const folder = await window.codiff.selectRepositoryFolder(path);
@@ -688,26 +655,29 @@ export function RepositoryMenu({
       close();
     });
   return (
-    <div aria-label={repo} className="ib ib-menu ib-repository-menu" ref={ref} role="menu">
+    <DropdownMenu
+      anchor={anchor}
+      busy={busy}
+      className="ib ib-menu ib-repository-menu"
+      label={repo}
+      onClose={close}
+    >
       <div id={description}>
         <strong>{repo}</strong>
         {path ? <code>{path}</code> : <span className="ib-sub">No checkout selected</span>}
       </div>
       <hr />
-      <button
+      <DropdownMenu.Item
         aria-describedby={description}
-        autoFocus
         className="ib-nav"
         disabled={busy}
         onClick={choose}
-        role="menuitem"
-        type="button"
       >
         <FolderOpenIcon aria-hidden />
         {path ? 'Change folder…' : 'Choose folder…'}
-      </button>
+      </DropdownMenu.Item>
       {error}
-    </div>
+    </DropdownMenu>
   );
 }
 
@@ -722,7 +692,6 @@ export function ItemMenu({
 }: Props & { anchor?: DOMRect; inInbox: boolean }) {
   const { invoke } = useInboxActions();
   const { busy, error, run } = useOperation();
-  const ref = useMenuDismiss(close, busy);
   const disposition = (command: InboxRequest) =>
     run(async () => {
       await invoke(command);
@@ -740,15 +709,15 @@ export function ItemMenu({
       );
     });
   return (
-    <div
+    <DropdownMenu
+      align="end"
+      anchor={anchor ?? new DOMRect(window.innerWidth - 6, 42)}
+      busy={busy}
       className="ib ib-menu"
-      ref={ref}
-      style={{
-        left: Math.max(6, (anchor?.right ?? window.innerWidth) - 226),
-        top: Math.max(42, Math.min((anchor?.bottom ?? 42) + 4, window.innerHeight - 354)),
-      }}
+      label="Pull request actions"
+      onClose={close}
     >
-      <button
+      <DropdownMenu.Item
         className="ib-nav"
         onClick={() => {
           if (inInbox) {
@@ -758,91 +727,90 @@ export function ItemMenu({
             show({ item, page: 'summary' });
           }
         }}
-        type="button"
       >
         {inInbox ? 'Open diff' : 'PR summary'}
-      </button>
-      <a className="ib-nav" href={item.url} onClick={close} rel="noreferrer" target="_blank">
+      </DropdownMenu.Item>
+      <DropdownMenu.Item
+        className="ib-nav"
+        href={item.url}
+        onClick={close}
+        rel="noreferrer"
+        target="_blank"
+      >
         Open on GitHub
         <ArrowUpRightIcon aria-hidden />
-      </a>
+      </DropdownMenu.Item>
       {!item.closed && item.status !== 'merged' && (
-        <button className="ib-nav" onClick={() => show({ item, page: 'review' })} type="button">
+        <DropdownMenu.Item className="ib-nav" onClick={() => show({ item, page: 'review' })}>
           Review
-        </button>
+        </DropdownMenu.Item>
       )}
-      <button className="ib-nav" onClick={() => show({ item, page: 'agent' })} type="button">
+      <DropdownMenu.Item className="ib-nav" onClick={() => show({ item, page: 'agent' })}>
         Discuss
-      </button>
+      </DropdownMenu.Item>
       <hr />
       {item.removed || item.snoozedUntil ? (
-        <button
+        <DropdownMenu.Item
           className="ib-nav"
           disabled={busy}
           onClick={() => void disposition({ id: item.id, verb: 'restore' })}
-          type="button"
         >
           Restore to inbox
-        </button>
+        </DropdownMenu.Item>
       ) : (
         <>
           <span className="ib-row ib-meta">
             <ClockIcon />
             Snooze
           </span>
-          <button
+          <DropdownMenu.Item
             className="ib-nav"
             disabled={busy}
             onClick={() => void disposition({ id: item.id, minutes: 60, verb: 'snooze' })}
-            type="button"
           >
             1 hour
-          </button>
-          <button
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
             className="ib-nav"
             disabled={busy}
             onClick={() =>
               void disposition({ id: item.id, minutes: untilTomorrow(), verb: 'snooze' })
             }
-            type="button"
           >
             Tomorrow at 9
-          </button>
-          <button
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
             className="ib-nav"
             disabled={busy}
             onClick={() => void disposition({ id: item.id, nextPush: true, verb: 'snooze' })}
-            type="button"
           >
             Next push
-          </button>
+          </DropdownMenu.Item>
           {(['author', 'any'] as const).map((nextComment) => (
-            <button
+            <DropdownMenu.Item
               className="ib-nav"
               disabled={busy}
               key={nextComment}
               onClick={() => void disposition({ id: item.id, nextComment, verb: 'snooze' })}
-              type="button"
             >
               {commentSnoozes[nextComment]}
-            </button>
+            </DropdownMenu.Item>
           ))}
         </>
       )}
       {!item.removed && (
         <>
           <hr />
-          <button
+          <DropdownMenu.Item
             className="ib-nav"
             disabled={busy}
             onClick={() => void disposition({ id: item.id, verb: 'remove' })}
-            type="button"
           >
             Remove from inbox
-          </button>
+          </DropdownMenu.Item>
         </>
       )}
       {error}
-    </div>
+    </DropdownMenu>
   );
 }

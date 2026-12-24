@@ -94,7 +94,15 @@ export default defineConfig({
       },
     ],
     conditions: ['@nkzw/codiff-source', 'module', 'browser', 'development|production'],
-    dedupe: ['react', 'react-dom'],
+    dedupe: [
+      '@base-ui/react',
+      '@base-ui/utils',
+      '@floating-ui/react-dom',
+      '@nkzw/typeahead',
+      '@phosphor-icons/react',
+      'react',
+      'react-dom',
+    ],
   },
   run: {
     tasks: {
@@ -114,6 +122,19 @@ export default defineConfig({
       'web/**/*.test.{ts,tsx}',
     ],
     maxWorkers: testWorkers,
+    // Resolve Apollo and its UI dependencies against the renderer’s React instance.
+    server: {
+      deps: {
+        inline: [
+          /use-sync-external-store/,
+          /react-is/,
+          /@base-ui/,
+          /@floating-ui/,
+          /@nkzw\/typeahead/,
+          /@phosphor-icons/,
+        ],
+      },
+    },
     setupFiles: ['./core/__tests__/setup.ts'],
   },
   worker: {

@@ -29,27 +29,3 @@ export const createCommandRegistry = (): CommandRegistry => {
     },
   };
 };
-
-export const filterCommands = (
-  commands: ReadonlyArray<Command>,
-  query: string,
-): ReadonlyArray<Command> => {
-  const trimmed = query.trim().toLowerCase();
-
-  if (!trimmed) {
-    return commands;
-  }
-
-  return commands.filter((command) => {
-    const title = command.title.toLowerCase();
-    let queryIndex = 0;
-
-    for (let i = 0; i < title.length && queryIndex < trimmed.length; i++) {
-      if (title[i] === trimmed[queryIndex]) {
-        queryIndex++;
-      }
-    }
-
-    return queryIndex === trimmed.length;
-  });
-};

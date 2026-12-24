@@ -12,9 +12,9 @@
     "fate:generate": "node ../node_modules/react-fate/lib/cli.mjs generate"
   },
   "dependencies": {
-    "@base-ui/react": "^1.10.0",
     "@nkzw/codiff-core": "workspace:*",
     "@nkzw/codiff-service": "workspace:*",
+    "@nkzw/design": "1.0.0",
     "@phosphor-icons/react": "^2.1.10",
     "@void/react": "1.19.1",
     "better-auth": "^1.7.31",

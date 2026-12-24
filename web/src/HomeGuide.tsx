@@ -1,3 +1,4 @@
+import { SegmentedControl } from '@nkzw/design';
 import { DesktopIcon } from '@phosphor-icons/react/Desktop';
 import { TerminalWindowIcon } from '@phosphor-icons/react/TerminalWindow';
 import { useState } from 'react';
@@ -66,9 +67,7 @@ export default function HomeGuide() {
           <p>Review code in the desktop app or your terminal. Share walkthroughs on the web.</p>
           <div className="codiff-web-guide-cta">
             {!isPending && !session?.user ? (
-              <SignInButton size="lg" variant="default">
-                Continue with GitHub
-              </SignInButton>
+              <SignInButton size="large">Continue with GitHub</SignInButton>
             ) : null}
           </div>
         </section>
@@ -77,19 +76,23 @@ export default function HomeGuide() {
             <source media="(prefers-color-scheme: dark)" srcSet={preview.dark} />
             <img alt={preview.alt} draggable={false} src={preview.light} />
           </picture>
-          <div aria-label="Preview interface" className="codiff-web-segmented" role="group">
-            {previews.map((option) => (
-              <button
-                aria-pressed={option === preview}
-                key={option.label}
-                onClick={() => setPreview(option)}
-                type="button"
-              >
-                <option.icon aria-hidden size={16} />
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="Preview interface"
+            onChange={(label) =>
+              setPreview(previews.find((option) => option.label === label) ?? previews[0])
+            }
+            options={previews.map(({ icon: Icon, label }) => ({
+              label: (
+                <>
+                  <Icon aria-hidden size={16} />
+                  {label}
+                </>
+              ),
+              value: label,
+            }))}
+            value={preview.label}
+            wide
+          />
         </aside>
       </div>
 

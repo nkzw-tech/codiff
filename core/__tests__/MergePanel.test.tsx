@@ -79,12 +79,13 @@ test('merges the reviewed head with the selected options across a status refresh
   expect(panel.container.textContent).toContain('Merges into stable (default trunk)');
   expect(panel.container.querySelector('a')?.href).toBe('https://example.org/pipeline');
   expect(panel.button('Queue merge').disabled).toBe(true);
+  await act(async () =>
+    panel.container.querySelector<HTMLInputElement>('.ib-merge-controls input')!.click(),
+  );
   await panel.click('Options');
-  await act(async () => {
-    for (const input of panel.container.querySelectorAll('input')) {
-      input.click();
-    }
-  });
+  await act(async () =>
+    panel.container.querySelector<HTMLInputElement>('.ib-merge-options input')!.click(),
+  );
   await panel.update({ statusLabel: 'Ready' });
   await panel.click('Merge now');
   expect(panel.onMergePullRequest).toHaveBeenCalledWith({

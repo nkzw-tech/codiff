@@ -16,33 +16,12 @@
 }
 
 @media (max-width: 580px) {
-  .ib-settings-grid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .ib-settings-grid nav {
-    display: flex;
-    padding: 6px;
-    border-right: 0;
-    border-bottom: var(--ib-edge);
-  }
-  .ib-settings-grid nav .ib-nav {
-    flex: 1;
-    justify-content: center;
-    white-space: nowrap;
-  }
-  .ib-settings-grid .ib-pad {
-    padding-inline: 14px;
-  }
-  .ib-settings-heading {
-    margin-inline: 14px;
-  }
   .ib-settings .shortcuts-help-row {
     gap: 8px;
   }
 }
 @media (max-width: 400px) {
-  .ib-settings-grid nav svg {
+  .ib-settings .nkzw-settings > nav svg {
     display: none;
   }
 }

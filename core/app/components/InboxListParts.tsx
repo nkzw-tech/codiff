@@ -1,3 +1,4 @@
+import { TextField } from '@nkzw/design';
 import { CaretDownIcon } from '@phosphor-icons/react/CaretDown';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/MagnifyingGlass';
@@ -6,9 +7,9 @@ import type { ComponentProps, ReactNode } from 'react';
 // Presentation only. The host owns navigation, filtering, and any row or section actions.
 export function InboxSearch(props: Omit<ComponentProps<'input'>, 'type'>) {
   return (
-    <label className="ib-search ib-sp">
-      <MagnifyingGlassIcon />
-      <input {...props} type="search" />
+    <label className="nkzw-search-input ib-sp">
+      <MagnifyingGlassIcon aria-hidden size={17} />
+      <TextField {...props} type="search" />
     </label>
   );
 }

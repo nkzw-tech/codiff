@@ -1,6 +1,6 @@
+import { Button } from '@nkzw/design';
 import { ArrowsClockwiseIcon } from '@phosphor-icons/react/ArrowsClockwise';
 import type { PullRequestSource } from '../../../lib/app-types.ts';
-import { Button } from '../Button.tsx';
 
 export type RequestIdentity = Pick<
   PullRequestSource,
@@ -53,12 +53,11 @@ export function RequestRefresh({
     <Button
       aria-label={label}
       disabled={disabled}
+      icon={<ArrowsClockwiseIcon />}
+      iconOnly
       onClick={onClick}
-      size="icon"
       title={label}
-      variant="ghost"
-    >
-      <ArrowsClockwiseIcon />
-    </Button>
+      variant="quiet"
+    />
   );
 }

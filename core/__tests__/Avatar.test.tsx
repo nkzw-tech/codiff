@@ -2,10 +2,10 @@
  * @vitest-environment jsdom
  */
 
+import { Avatar } from '@nkzw/design';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { expect, test } from 'vite-plus/test';
-import { Avatar } from '../app/components/Avatar.tsx';
 
 const reactActEnvironment = globalThis as typeof globalThis & {
   IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -24,7 +24,12 @@ test('Avatar falls back to initials when the image fails to load', async () => {
   await act(async () => {
     root = createRoot(container);
     root.render(
-      <Avatar name="Christoph Nakazawa" size="medium" url="https://example.com/avatar" />,
+      <Avatar
+        decorative
+        name="Christoph Nakazawa"
+        size="medium"
+        url="https://example.com/avatar"
+      />,
     );
   });
   const image = container.querySelector('img');
@@ -47,14 +52,18 @@ test('Avatar retries rendering when the avatar URL changes', async () => {
   };
   await act(async () => {
     root = createRoot(container);
-    root.render(<Avatar name="Reviewer" size="medium" url="https://example.com/first" />);
+    root.render(
+      <Avatar decorative name="Reviewer" size="medium" url="https://example.com/first" />,
+    );
   });
   await act(async () => {
     container.querySelector('img')?.dispatchEvent(new Event('error', { bubbles: true }));
   });
   expect(container.textContent).toBe('RE');
   await act(async () => {
-    root?.render(<Avatar name="Reviewer" size="medium" url="https://example.com/second" />);
+    root?.render(
+      <Avatar decorative name="Reviewer" size="medium" url="https://example.com/second" />,
+    );
   });
   expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.com/second');
 });
@@ -77,7 +86,7 @@ test('Avatar normalizes and limits initials by grapheme', async () => {
     ['नमस्ते कुमार', 'नकु'],
   ]) {
     await act(async () => {
-      root?.render(<Avatar name={name} size="medium" />);
+      root?.render(<Avatar decorative name={name} size="medium" />);
     });
     expect(container.textContent).toBe(initials);
   }

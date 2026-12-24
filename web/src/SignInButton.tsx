@@ -1,29 +1,16 @@
-import { Button } from '@nkzw/codiff-core/react';
+import { Button, type ButtonProps } from '@nkzw/design';
 import type { ReactNode } from 'react';
-import { auth } from 'void/client/react';
+import { signInWithGitHub } from './sharing/utils.ts';
 
 export default function SignInButton({
   children = 'Continue with GitHub',
-  size = 'sm',
-  variant = 'outline',
+  size = 'small',
 }: {
   children?: ReactNode;
-  size?: 'default' | 'lg' | 'sm';
-  variant?: 'default' | 'outline';
+  size?: ButtonProps['size'];
 }) {
   return (
-    <Button
-      action={() =>
-        auth.signIn.social({
-          callbackURL: window.location.pathname + window.location.search + window.location.hash,
-          errorCallbackURL:
-            window.location.pathname + window.location.search + window.location.hash,
-          provider: 'github',
-        })
-      }
-      size={size}
-      variant={variant}
-    >
+    <Button action={signInWithGitHub} size={size}>
       {children}
     </Button>
   );

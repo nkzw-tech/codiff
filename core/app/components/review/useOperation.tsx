@@ -78,6 +78,7 @@ export function useOperation() {
         {error}
       </p>
     ) : null,
+    errorMessage: error,
     run,
   };
 }

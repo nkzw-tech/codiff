@@ -41,10 +41,10 @@
     gap: 5px;
     padding: 10px;
   }
-  .merge-request-shell .ib-review > footer .codiff-button {
+  .merge-request-shell .ib-review > footer .nkzw-button {
     padding-inline: 7px;
   }
-  .merge-request-shell .ib-review > footer .codiff-button svg {
+  .merge-request-shell .ib-review > footer .nkzw-button svg {
     display: none;
   }
 }

@@ -1,30 +1,10 @@
-import { Menu } from '@base-ui/react/menu';
+import { Avatar, Button, DropdownMenu, useAction } from '@nkzw/design';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { Link } from '@void/react';
 import { useEffect, useState } from 'react';
 import { auth } from 'void/client/react';
 import icon from './assets/icon.webp';
 import SignInButton from './SignInButton.tsx';
-
-const getNameParts = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .map((part) => part.replaceAll(/[^\p{L}\p{N}]/gu, ''))
-    .filter(Boolean);
-
-const getInitial = (part: string) => Array.from(part)[0]?.toLocaleUpperCase() ?? '';
-
-const getAvatarInitials = (name: string) => {
-  const parts = getNameParts(name);
-  if (parts.length === 0) {
-    return '?';
-  }
-  if (parts.length === 1) {
-    return Array.from(parts[0]).slice(0, 2).join('').toLocaleUpperCase();
-  }
-  return `${getInitial(parts[0])}${getInitial(parts.at(-1) ?? '')}` || '?';
-};
 
 const useAvatarPreload = (url: null | string | undefined) => {
   useEffect(() => {
@@ -46,22 +26,15 @@ export default function Header() {
   const { data: session, isPending } = auth.useSession();
   useAvatarPreload(session?.user.image);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
-  const signOut = () => {
-    setIsSigningOut(true);
-    setSignOutError(null);
-    auth.signOut().then(
-      () => {
-        setIsSigningOut(false);
-        setAccountMenuOpen(false);
-      },
-      () => {
-        setIsSigningOut(false);
-        setSignOutError('Unable to sign out. Try again.');
-      },
-    );
-  };
+  const [signOutError, setSignOutError] = useState(false);
+  const { pending: isSigningOut, run: signOut } = useAction<void>(async () => {
+    try {
+      await auth.signOut();
+      setAccountMenuOpen(false);
+    } catch {
+      setSignOutError(true);
+    }
+  });
 
   return (
     <header className="codiff-web-header">
@@ -75,66 +48,53 @@ export default function Header() {
             <SignInButton />
           </div>
         ) : session?.user ? (
-          <Menu.Root
+          <DropdownMenu
+            align="end"
+            label={`Account menu for ${session.user.name}`}
             onOpenChange={(open) => {
               setAccountMenuOpen(open);
               if (open) {
-                setSignOutError(null);
+                setSignOutError(false);
               }
             }}
             open={accountMenuOpen}
-          >
-            <Menu.Trigger
-              aria-label={`Account menu for ${session.user.name}`}
-              className="codiff-web-user-menu-trigger"
-            >
-              {session.user.image ? (
-                <img
-                  alt=""
-                  className="codiff-web-user-avatar"
-                  draggable={false}
-                  src={session.user.image}
-                />
-              ) : (
-                <span
-                  aria-hidden
-                  className="codiff-web-user-avatar codiff-web-user-avatar-fallback"
-                >
-                  {getAvatarInitials(session.user.name)}
-                </span>
-              )}
-              <span className="codiff-web-user-name">{session.user.name}</span>
-              <CaretDown
-                aria-hidden
-                className="codiff-web-user-menu-chevron"
-                size={14}
-                weight="bold"
-              />
-            </Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Positioner
-                align="end"
-                className="codiff-web-user-menu-positioner"
-                sideOffset={8}
+            trigger={
+              <Button
+                aria-label={`Account menu for ${session.user.name}`}
+                className="codiff-web-user-menu-trigger"
+                variant="quiet"
               >
-                <Menu.Popup className="codiff-web-user-menu-popup">
-                  <Menu.Item
-                    className="codiff-web-user-menu-item"
-                    closeOnClick={false}
-                    disabled={isSigningOut}
-                    onClick={signOut}
-                  >
-                    {isSigningOut ? 'Signing out…' : 'Sign out'}
-                  </Menu.Item>
-                  {signOutError ? (
-                    <p className="codiff-web-user-menu-error" role="alert">
-                      {signOutError}
-                    </p>
-                  ) : null}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
+                <Avatar
+                  decorative
+                  name={session.user.name}
+                  size="small"
+                  url={session.user.image ?? undefined}
+                />
+                <span className="codiff-web-user-name">{session.user.name}</span>
+                <CaretDown
+                  aria-hidden
+                  className="codiff-web-user-menu-chevron"
+                  size={14}
+                  weight="bold"
+                />
+              </Button>
+            }
+          >
+            <DropdownMenu.Item
+              disabled={isSigningOut}
+              onClick={() => {
+                setSignOutError(false);
+                signOut();
+              }}
+            >
+              Sign out
+            </DropdownMenu.Item>
+            {signOutError && (
+              <p className="codiff-web-user-menu-error" role="alert">
+                Unable to sign out. Try again.
+              </p>
+            )}
+          </DropdownMenu>
         ) : (
           <SignInButton />
         )}

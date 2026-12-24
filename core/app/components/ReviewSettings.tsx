@@ -1,3 +1,4 @@
+import { Button, Dialog, Settings } from '@nkzw/design';
 import { GearIcon } from '@phosphor-icons/react/Gear';
 import {
   useCallback,
@@ -7,7 +8,6 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { defaultKeymap } from '../../config/defaults.ts';
 import { matchesShortcut } from '../../config/keymap.ts';
 import type { CodiffSettings } from '../../config/types.ts';
@@ -18,16 +18,14 @@ import {
   CODE_FONT_SIZE_DEFAULT,
   normalizeCodeFontSizePreference,
 } from '../hooks/useDocumentAppearance.ts';
-import { Button } from './Button.tsx';
 import { ShortcutList } from './KeyboardShortcutsHelp.tsx';
 import {
   AppearanceSettings,
   DiffSettings,
-  SettingsLayout,
   appearanceCategory,
   diffsCategory,
   shortcutsCategory,
-} from './SettingsLayout.tsx';
+} from './ReviewPreferences.tsx';
 
 const mobileReviewMediaQuery = '(max-width: 720px)';
 export const onlineCodiffPreferencesKey = 'codiff:web-review-preferences:v1';
@@ -207,7 +205,7 @@ export const useOnlineCodiffPreferences = (
 };
 
 const categories = [appearanceCategory, diffsCategory, shortcutsCategory] as const;
-type Section = (typeof categories)[number][0];
+type Section = (typeof categories)[number]['value'];
 
 export function SettingsButton({
   expanded = false,
@@ -222,13 +220,12 @@ export function SettingsButton({
       aria-haspopup="dialog"
       aria-label="Settings"
       disabled={!open}
+      icon={<GearIcon aria-hidden size={17} />}
+      iconOnly
       onClick={open}
-      size="icon"
       title="Settings"
-      variant="ghost"
-    >
-      <GearIcon aria-hidden size={17} />
-    </Button>
+      variant="quiet"
+    />
   );
 }
 
@@ -267,20 +264,24 @@ export function CodiffSettingsBar({
   return (
     <>
       <SettingsButton expanded={section !== null} open={() => select('appearance')} />
-      {section &&
-        createPortal(
-          <SettingsLayout
-            categories={categories}
-            close={() => select(null)}
-            onSelect={select}
-            section={section}
-          >
+      {section && (
+        <Dialog
+          className="ib ib-sheet ib-settings"
+          onOpenChange={(open) => {
+            if (!open) {
+              select(null);
+            }
+          }}
+          open
+          title="Settings"
+        >
+          <Settings<Section> onChange={select} sections={categories} value={section}>
             {section === 'appearance' && <AppearanceSettings preferences={preferences} set={set} />}
             {section === 'diffs' && <DiffSettings preferences={preferences} set={set} />}
             {section === 'shortcuts' && <ShortcutList keymap={defaultKeymap} web />}
-          </SettingsLayout>,
-          document.body,
-        )}
+          </Settings>
+        </Dialog>
+      )}
     </>
   );
 }

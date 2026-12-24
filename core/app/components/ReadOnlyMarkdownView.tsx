@@ -1,7 +1,7 @@
+import { CopyButton } from '@nkzw/design';
 import type { ComponentProps, ReactNode } from 'react';
 import { Suspense, useMemo } from 'react';
 import { renderInlineMarkdown } from '../../lib/markdown.tsx';
-import { CopyCodeButton } from './CopyCodeButton.tsx';
 import { MarkdownEditor } from './LazyMarkdownEditor.tsx';
 import type { MarkdownEditor as MarkdownEditorComponent } from './MarkdownEditor.tsx';
 
@@ -284,7 +284,18 @@ function MarkdownParts({
           <span className="codiff-markdown-details-summary-label">
             {renderInlineMarkdown(part.summary || 'Details')}
           </span>
-          {code ? <CopyCodeButton code={code} /> : null}
+          {code ? (
+            <CopyButton
+              className="codiff-copy-code-button"
+              copiedLabel="Code copied"
+              iconOnly
+              inline
+              text={code}
+              variant="quiet"
+            >
+              Copy code
+            </CopyButton>
+          ) : null}
         </summary>
         <MarkdownParts
           ariaLabel={`${ariaLabel} details`}

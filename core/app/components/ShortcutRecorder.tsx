@@ -1,3 +1,4 @@
+import { Button } from '@nkzw/design';
 import { BackspaceIcon } from '@phosphor-icons/react/Backspace';
 import { CheckIcon } from '@phosphor-icons/react/Check';
 import { PencilSimpleIcon } from '@phosphor-icons/react/PencilSimple';
@@ -5,7 +6,6 @@ import { XIcon } from '@phosphor-icons/react/X';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { formatActiveModifiers, formatShortcut, recordKeyCombo } from '../../config/keymap.ts';
 import type { KeyComboBinding } from '../../config/types.ts';
-import { Button } from './Button.tsx';
 
 function Keycaps({ value }: { value: KeyComboBinding }) {
   const combos = [value].flat().filter(Boolean);
@@ -144,37 +144,34 @@ export function ShortcutRecorder({
           <span className="ib-shortcut-actions" onMouseDown={(event) => event.preventDefault()}>
             <Button
               aria-label="Clear shortcut"
+              icon={<BackspaceIcon size={15} weight="bold" />}
+              iconOnly
               onClick={() => {
                 setDraft('');
                 setModifiers('');
                 (preview.current ?? input.current)?.focus();
               }}
-              size="icon"
               title="Clear shortcut"
-              variant="ghost"
-            >
-              <BackspaceIcon size={15} weight="bold" />
-            </Button>
+              variant="quiet"
+            />
             <Button
               aria-label="Cancel recording"
+              icon={<XIcon size={15} weight="bold" />}
+              iconOnly
               onClick={() => finish(false)}
-              size="icon"
               title="Cancel"
-              variant="ghost"
-            >
-              <XIcon size={15} weight="bold" />
-            </Button>
+              variant="quiet"
+            />
             <Button
               aria-label="Confirm shortcut"
               className="ib-shortcut-apply"
               disabled={draft == null}
+              icon={<CheckIcon size={15} weight="bold" />}
+              iconOnly
               onClick={() => finish(true)}
-              size="icon"
               title="Apply"
-              variant="ghost"
-            >
-              <CheckIcon size={15} weight="bold" />
-            </Button>
+              variant="quiet"
+            />
           </span>
         </div>
       ) : (
@@ -182,13 +179,12 @@ export function ShortcutRecorder({
           <Button
             aria-label={`Type shortcut for ${label}`}
             className="ib-shortcut-type"
+            icon={<PencilSimpleIcon size={15} weight="bold" />}
+            iconOnly
             onClick={() => start('type')}
-            size="icon"
             title="Type shortcut"
-            variant="ghost"
-          >
-            <PencilSimpleIcon size={15} weight="bold" />
-          </Button>
+            variant="quiet"
+          />
           <button
             aria-describedby={id + '-keys'}
             aria-label={`Record shortcut for ${label}`}

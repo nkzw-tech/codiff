@@ -1,3 +1,4 @@
+import { Button } from '@nkzw/design';
 import { ArrowsClockwiseIcon as ArrowsClockwise } from '@phosphor-icons/react/ArrowsClockwise';
 import { CheckIcon as Check } from '@phosphor-icons/react/Check';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/GitBranch';
@@ -17,7 +18,6 @@ import type {
   WalkthroughCommitRequest,
   WalkthroughCommitResult,
 } from '../../../types.ts';
-import { Button } from '../Button.tsx';
 import { MarkdownEditor } from '../LazyMarkdownEditor.tsx';
 import { ChapterIcon, WalkthroughLineCount } from './parts.tsx';
 
@@ -635,7 +635,7 @@ export function CommitView({
                 disabled={status !== 'idle' || updating || committed}
                 onClick={toggleAmend}
                 type="button"
-                variant="ghost"
+                variant="quiet"
               >
                 {amend ? 'Cancel' : 'Amend Previous Commit'}
               </Button>
@@ -644,8 +644,8 @@ export function CommitView({
               action={submit}
               className="wt-commit-btn"
               disabled={!canCommit}
+              tone="success"
               type="button"
-              variant="positive"
             >
               <GitBranch size={16} />
               <span>

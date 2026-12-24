@@ -37,6 +37,18 @@ export function useAppKeyboardShortcuts({
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
+        commandBarVisible &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        matchesShortcut(event, keymap, 'commandBar')
+      ) {
+        event.preventDefault();
+        if (!event.repeat) {
+          setCommandBarVisible(false);
+        }
+        return;
+      }
+      if (
         event.defaultPrevented ||
         event.isComposing ||
         (web &&

@@ -124,8 +124,8 @@ export const preloadCodeView = (highlighterOptions: CodeHighlighterOptions) => {
 
 export const codeViewUnsafeCSS = `
   :host {
-    border-radius: var(--codiff-diff-radius, 28px);
-    corner-shape: squircle;
+    border-radius: var(--codiff-diff-radius, calc(28px * var(--nkzw-radius-scale)));
+    corner-shape: var(--nkzw-shape);
     --codiff-selection-accent: var(--tree-selection-focus, var(--diffs-modified-base));
     --codiff-utility-size: calc(1lh - 4px);
     --diffs-font-family: var(--font-diff-mono, var(--font-mono));

@@ -1,3 +1,11 @@
+import {
+  Button,
+  Disclosure,
+  Notification,
+  Popover,
+  SearchField,
+  useCopiedState,
+} from '@nkzw/design';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { CaretUpIcon as CaretUp } from '@phosphor-icons/react/CaretUp';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
@@ -12,7 +20,6 @@ import { Copy as LucideCopy } from 'lucide-react';
 import {
   useCallback,
   useEffect,
-  useId,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -34,10 +41,8 @@ import type {
   PullRequestReviewStatus,
 } from '../../types.ts';
 import { useReviewSummaryDraft } from '../hooks/useReviewSummaryDraft.ts';
-import { Button, buttonVariants } from './Button.tsx';
 import { MarkdownEditor } from './LazyMarkdownEditor.tsx';
 import type { MarkdownEditorHandle } from './MarkdownEditor.tsx';
-import { useCopiedState } from './useCopiedState.ts';
 
 export function ReviewSourceLoading() {
   const [visible, setVisible] = useState(false);
@@ -67,52 +72,18 @@ export function RepositoryChangeBanner({
   if (!visible && dismissed) {
     setDismissed(false);
   }
-  return (
-    <ChangeBanner onDismiss={() => setDismissed(true)} tone="green" visible={visible && !dismissed}>
-      <span>Local changes detected,</span>
-      <button className="repository-change-reload" onClick={onRefresh} type="button">
-        refresh to see them.
-      </button>
-    </ChangeBanner>
-  );
-}
-
-export function ChangeBanner({
-  children,
-  className = '',
-  onDismiss,
-  role = 'status',
-  tone = 'neutral',
-  visible = true,
-}: {
-  children: ReactNode;
-  className?: string;
-  onDismiss?: () => void;
-  role?: 'status' | 'alert';
-  tone?: 'neutral' | 'green';
-  visible?: boolean;
-}) {
-  return (
-    <div
-      className={`repository-change-banner${visible ? ' visible' : ''} ${className}`.trim()}
-      data-tone={tone}
-      inert={!visible}
-      role={role}
+  return visible && !dismissed ? (
+    <Notification
+      action={onRefresh}
+      actionLabel="refresh to see them."
+      className="repository-change-banner"
+      dismissLabel="Dismiss update banner"
+      onDismiss={() => setDismissed(true)}
+      tone="success"
     >
-      <div className="repository-change-banner-content">{children}</div>
-      {onDismiss && (
-        <button
-          aria-label={role === 'alert' ? 'Dismiss error' : 'Dismiss update banner'}
-          className="repository-change-dismiss"
-          onClick={onDismiss}
-          title="Dismiss"
-          type="button"
-        >
-          <X aria-hidden className="diff-search-icon" size={15} weight="bold" />
-        </button>
-      )}
-    </div>
-  );
+      Local changes detected,
+    </Notification>
+  ) : null;
 }
 
 export type { CodiffUpdateStatus as UpdateStatus } from '../../types.ts';
@@ -167,8 +138,8 @@ export function UpdatePill({
           onApply();
         }}
         title={title}
+        tone={failed ? 'danger' : undefined}
         type="button"
-        variant={failed ? 'destructive' : 'default'}
       >
         {failed ? <WarningOctagon aria-hidden size={14} weight="bold" /> : null}
         <span>
@@ -202,29 +173,15 @@ export function WalkthroughOutdatedBanner({
   onDismiss: () => void;
   reason: string | null;
 }) {
-  const isVisible = reason != null;
-
-  return (
-    <div
-      aria-live="polite"
-      className={`walkthrough-outdated-banner${isVisible ? ' visible' : ''}`}
-      role="status"
+  return reason ? (
+    <Notification
+      className="walkthrough-outdated-banner"
+      dismissLabel="Dismiss walkthrough banner"
+      onDismiss={onDismiss}
     >
-      <span className="walkthrough-outdated-banner-content">
-        <strong>Walkthrough out of date.</strong>
-        <span>{reason ?? ''} Showing history instead.</span>
-      </span>
-      <button
-        aria-label="Dismiss walkthrough banner"
-        className="repository-change-dismiss"
-        onClick={onDismiss}
-        title="Dismiss"
-        type="button"
-      >
-        <X aria-hidden className="diff-search-icon" size={15} weight="bold" />
-      </button>
-    </div>
-  );
+      <strong>Walkthrough out of date.</strong> {reason} Showing history instead.
+    </Notification>
+  ) : null;
 }
 
 export function FirstRunPanel({
@@ -254,13 +211,13 @@ export function FirstRunPanel({
         open a Git repository.
       </p>
       <div className="empty-panel-actions">
-        <button disabled={installing} onClick={onInstallTerminalHelper} type="button">
+        <Button disabled={installing} onClick={onInstallTerminalHelper} type="button">
           Install Terminal Helper
-        </button>
+        </Button>
         {!agentSkillInstalled ? (
-          <button disabled={agentSkillInstalling} onClick={onInstallAgentSkill} type="button">
+          <Button disabled={agentSkillInstalling} onClick={onInstallAgentSkill} type="button">
             Install {agentSkillLabel}
-          </button>
+          </Button>
         ) : null}
       </div>
     </>
@@ -361,12 +318,12 @@ export function AgentUnavailablePanel({
           `Install ${agentLabel} and verify its CLI works in Terminal, then try the walkthrough again.`}
       </p>
       <div className="empty-panel-actions">
-        <button onClick={onRetry} type="button">
+        <Button onClick={onRetry} type="button">
           Retry Walkthrough
-        </button>
-        <button onClick={onShowFiles} type="button">
+        </Button>
+        <Button onClick={onShowFiles} type="button">
           Review Files
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -432,41 +389,47 @@ export function DiffSearchPanel({
 
   return (
     <div className={`diff-search-panel${visible ? ' visible' : ''}`}>
-      <input
-        aria-label="Search diffs"
+      <SearchField
         className="diff-search-input"
-        onChange={(event) => onChange(event.currentTarget.value)}
+        label="Search diffs"
+        onChange={onChange}
         onKeyDown={handleKeyDown}
         placeholder="Find in diffs"
         ref={inputRef}
-        spellCheck={false}
-        type="search"
         value={query}
       />
       <span className="diff-search-count">
         {query.trim() ? (matchCount > 0 ? `${activeIndex + 1}/${matchCount}` : '0/0') : ''}
       </span>
-      <button
+      <Button
         aria-label="Previous match"
         disabled={matchCount === 0}
+        icon={<CaretUp aria-hidden className="diff-search-icon" size={15} weight="bold" />}
+        iconOnly
         onClick={onPrevious}
         title="Previous match"
         type="button"
-      >
-        <CaretUp aria-hidden className="diff-search-icon" size={15} weight="bold" />
-      </button>
-      <button
+        variant="quiet"
+      />
+      <Button
         aria-label="Next match"
         disabled={matchCount === 0}
+        icon={<CaretDown aria-hidden className="diff-search-icon" size={15} weight="bold" />}
+        iconOnly
         onClick={onNext}
         title="Next match"
         type="button"
-      >
-        <CaretDown aria-hidden className="diff-search-icon" size={15} weight="bold" />
-      </button>
-      <button aria-label="Close search" onClick={onClose} title="Close" type="button">
-        <X aria-hidden className="diff-search-icon" size={15} weight="bold" />
-      </button>
+        variant="quiet"
+      />
+      <Button
+        aria-label="Close search"
+        icon={<X aria-hidden className="diff-search-icon" size={15} weight="bold" />}
+        iconOnly
+        onClick={onClose}
+        title="Close"
+        type="button"
+        variant="quiet"
+      />
     </div>
   );
 }
@@ -484,8 +447,10 @@ export function EarlierReviewDrafts({
     return null;
   }
   return (
-    <details className="earlier-review-drafts">
-      <summary>Drafts from an earlier revision ({comments.length})</summary>
+    <Disclosure
+      className="earlier-review-drafts"
+      title={'Drafts from an earlier revision (' + comments.length + ')'}
+    >
       <p>{description}</p>
       {comments.map((comment) => (
         <div key={comment.id}>
@@ -498,18 +463,18 @@ export function EarlierReviewDrafts({
           </strong>
           <p>{comment.body}</p>
           <Button
+            appearance="tinted"
             onClick={() => void navigator.clipboard.writeText(comment.body)}
-            size="sm"
-            variant="secondary"
+            size="small"
           >
             Copy
           </Button>{' '}
-          <Button onClick={() => onDiscard(comment.id)} size="sm" variant="outline">
+          <Button onClick={() => onDiscard(comment.id)} size="small">
             Discard
           </Button>
         </div>
       ))}
-    </details>
+    </Disclosure>
   );
 }
 
@@ -679,8 +644,8 @@ function PullRequestReviewAction({
     summary,
   } = useReviewSummaryDraft(draftScope, id, reviewedHead, reviewedBase);
   const { body = '', error: saveError } = summary;
-  const toggle = () => {
-    if (!open && draftScope) {
+  const changeOpen = (next: boolean) => {
+    if (next && draftScope) {
       try {
         reset(window.codiff?.readReviewSummary?.(draftScope, id));
       } catch (error) {
@@ -688,12 +653,10 @@ function PullRequestReviewAction({
         return;
       }
     }
-    setOpen(!open);
+    setOpen(next);
   };
   const [previousDisabled, setPreviousDisabled] = useState(disabled);
   const editorRef = useRef<MarkdownEditorHandle>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const popoverId = useId();
   const trimmedBody = body.trim();
   const isApprove = event === 'APPROVE';
   const isComment = event === 'COMMENT';
@@ -723,24 +686,7 @@ function PullRequestReviewAction({
     const frame = window.requestAnimationFrame(() => {
       editorRef.current?.focus({ defaultSelection: 'rootEnd', preventScroll: true });
     });
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    const handlePointerDown = (event: PointerEvent) => {
-      // oxlint-disable-next-line @nkzw/no-instanceof
-      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('pointerdown', handlePointerDown);
-    };
+    return () => window.cancelAnimationFrame(frame);
   }, [open]);
 
   if (disabled !== previousDisabled) {
@@ -795,89 +741,80 @@ function PullRequestReviewAction({
   );
 
   return (
-    <div className="review-submit-action" ref={rootRef}>
-      <div
-        className={buttonVariants({ className: `review-submit-button ${variant}` })}
-        data-disabled={disabled || undefined}
+    <div
+      className={`nkzw-button review-submit-button ${variant}`}
+      data-disabled={disabled || undefined}
+    >
+      <button
+        aria-label={actionLabel}
+        className="review-submit-primary"
+        disabled={primaryDisabled}
+        onClick={submitWithoutComment}
+        title={
+          isComment && !hasPendingComments
+            ? 'Add an inline comment or write a review comment from the menu'
+            : title
+        }
+        type="button"
       >
-        <button
-          aria-label={actionLabel}
-          className="review-submit-primary"
-          disabled={primaryDisabled}
-          onClick={submitWithoutComment}
-          title={
-            isComment && !hasPendingComments
-              ? 'Add an inline comment or write a review comment from the menu'
-              : title
-          }
-          type="button"
-        >
-          {icon}
-          <span>{label}</span>
-        </button>
-        <span aria-hidden className="review-submit-divider">
-          |
-        </span>
-        <button
-          aria-controls={popoverId}
-          aria-expanded={open}
-          aria-label={commentLabel}
-          className="review-submit-toggle"
-          disabled={disabled}
-          onClick={toggle}
-          title={commentLabel}
-          type="button"
-        >
-          <CaretDown
-            aria-hidden
-            className={`review-submit-chevron${open ? ' expanded' : ''}`}
-            size={13}
-            weight="bold"
-          />
-        </button>
-      </div>
-      {open ? (
-        <div
-          aria-label={`${label} with comment`}
-          className="review-submit-popover"
-          id={popoverId}
-          role="group"
-        >
-          <MarkdownEditor
-            ariaLabel={commentLabel}
-            autoFocus
-            className="review-comment-markdown-editor review-submit-popover-editor"
-            contentClassName="review-comment-input general-comment-input"
-            density="compact"
-            emojiShortcodes
-            onChange={changeBody}
-            onKeyDown={handleEditorKeyDown}
-            placeholder={placeholder}
-            readOnly={disabled}
-            ref={editorRef}
-            spellCheck
-            value={body}
-            variant="embedded"
-          />
-          {saveError && (
-            <div className="review-comment-error" role="alert">
-              {saveError}
-            </div>
-          )}
-          <div className="review-submit-popover-footer">
-            <Button
-              className={`review-submit-popover-submit ${variant}`}
-              disabled={disabled || !!saveError || !trimmedBody}
-              onClick={submitWithComment}
-              type="button"
-              variant={isApprove ? 'positive' : isComment ? 'default' : 'destructive'}
-            >
-              {icon}
-              <span>{label}</span>
-            </Button>
+        {icon}
+        <span>{label}</span>
+      </button>
+      <span aria-hidden className="review-submit-divider">
+        |
+      </span>
+      <Popover
+        align="end"
+        className="review-submit-popover"
+        disabled={disabled}
+        label={`${label} with comment`}
+        onOpenChange={changeOpen}
+        open={open}
+        trigger={
+          <button
+            aria-label={commentLabel}
+            className="review-submit-toggle"
+            title={commentLabel}
+            type="button"
+          >
+            <CaretDown aria-hidden className="review-submit-chevron" size={13} weight="bold" />
+          </button>
+        }
+      >
+        <MarkdownEditor
+          ariaLabel={commentLabel}
+          autoFocus
+          className="review-comment-markdown-editor review-submit-popover-editor"
+          contentClassName="review-comment-input general-comment-input"
+          density="compact"
+          emojiShortcodes
+          onChange={changeBody}
+          onKeyDown={handleEditorKeyDown}
+          placeholder={placeholder}
+          readOnly={disabled}
+          ref={editorRef}
+          spellCheck
+          value={body}
+          variant="embedded"
+        />
+        {saveError && (
+          <div className="review-comment-error" role="alert">
+            {saveError}
           </div>
+        )}
+        <div className="review-submit-popover-footer">
+          <Button
+            className={`review-submit-popover-submit ${variant}`}
+            disabled={disabled || !!saveError || !trimmedBody}
+            onClick={submitWithComment}
+            tone={isApprove ? 'success' : isComment ? undefined : 'danger'}
+            type="button"
+          >
+            {icon}
+            <span>{label}</span>
+          </Button>
         </div>
-      ) : null}
+      </Popover>
     </div>
   );
 }

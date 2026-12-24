@@ -1,4 +1,5 @@
-import { Typeahead, TypeaheadDataSource, TypeaheadDataSourceEntry } from '@nkzw/typeahead';
+import { Button, SearchField, Typeahead } from '@nkzw/design';
+import { TypeaheadDataSource, TypeaheadDataSourceEntry } from '@nkzw/typeahead';
 import { ArchiveIcon } from '@phosphor-icons/react/Archive';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ArrowLeft';
 import { CaretDownIcon } from '@phosphor-icons/react/CaretDown';
@@ -22,9 +23,8 @@ import {
   useInboxSubscriptions,
   usePullRequest,
 } from '../../data/inbox.ts';
-import { Button } from '../Button.tsx';
 import { ChangeSize } from '../ChangeSize.tsx';
-import { InboxEntry, InboxFolderHeading, InboxSearch, InboxSection } from '../InboxListParts.tsx';
+import { InboxEntry, InboxFolderHeading, InboxSection } from '../InboxListParts.tsx';
 import { Details } from './Activity.tsx';
 import {
   commentSnoozes,
@@ -97,7 +97,7 @@ function Filters({
       footer={
         !field && (
           <>
-            <Button onClick={() => edit(initialFilter)} variant="ghost">
+            <Button onClick={() => edit(initialFilter)} variant="quiet">
               Clear filters
             </Button>
             <Button onClick={show}>Show {filterItems(items, value).length}</Button>
@@ -109,13 +109,14 @@ function Filters({
       <div className="ib-pad ib-filters">
         {field ? (
           <>
-            <Button onClick={() => select(null)} size="sm" variant="ghost">
+            <Button onClick={() => select(null)} size="small" variant="quiet">
               <ArrowLeftIcon />
               {filterNames[field]}
             </Button>
             <Typeahead
               autoFocus
               autoHide={false}
+              clearable
               dataSource={source}
               emptyResult="No matches"
               emptySuggestions={entries}
@@ -129,16 +130,15 @@ function Filters({
           </>
         ) : (
           <>
-            <input
-              aria-label="Search pull requests"
+            <SearchField
               autoFocus
-              onChange={(e) => edit({ ...value, query: e.target.value })}
+              label="Search pull requests"
+              onChange={(query) => edit({ ...value, query })}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   show();
                 }
               }}
-              placeholder="Search pull requests"
               value={value.query}
             />
             {(Object.keys(filterNames) as Array<FilterField>).map((key) => (
@@ -605,10 +605,9 @@ export function InboxList({
             <div className="ib-split">
               <main className="ib-results">
                 <div className="ib-row ib-search-row">
-                  <InboxSearch
-                    aria-label="Search pull requests"
-                    onChange={(e) => setFilter({ ...active, query: e.target.value })}
-                    placeholder="Search pull requests"
+                  <SearchField
+                    label="Search pull requests"
+                    onChange={(query) => setFilter({ ...active, query })}
                     value={filter.query}
                   />
                   {sharedRepo && !active.repo && (
@@ -616,11 +615,11 @@ export function InboxList({
                       {sharedRepo}
                     </code>
                   )}
-                  <Button onClick={() => show({ page: 'filters' })} size="sm" variant="ghost">
+                  <Button onClick={() => show({ page: 'filters' })} size="small" variant="quiet">
                     <FunnelIcon />
                     Filter
                   </Button>
-                  <Button onClick={() => sort(!ascending)} size="sm" variant="ghost">
+                  <Button onClick={() => sort(!ascending)} size="small" variant="quiet">
                     {ascending ? 'Oldest' : 'Newest'}
                     <CaretDownIcon />
                   </Button>
@@ -628,7 +627,7 @@ export function InboxList({
                 {filterLabel && (
                   <div className="ib-row ib-sub">
                     <span className="ib-ellipsis">{filterLabel}</span>
-                    <Button onClick={() => setFilter(initialFilter)} size="sm" variant="ghost">
+                    <Button onClick={() => setFilter(initialFilter)} size="small" variant="quiet">
                       Clear filters
                     </Button>
                   </div>
@@ -663,7 +662,7 @@ export function InboxList({
                         {filterLabel || active.query ? 'No matches' : 'No pending reviews'}
                       </strong>
                       {(filterLabel || active.query) && (
-                        <Button onClick={() => setFilter(initialFilter)} variant="ghost">
+                        <Button onClick={() => setFilter(initialFilter)} variant="quiet">
                           Clear filters
                         </Button>
                       )}
@@ -684,7 +683,7 @@ export function InboxList({
                                 <Button
                                   action={() => queue(pending)}
                                   className="ib-batch"
-                                  size="sm"
+                                  size="small"
                                 >
                                   Review {pending.length} with {agent}
                                 </Button>
@@ -697,7 +696,7 @@ export function InboxList({
                               waiting.length > 5 && (
                                 <Button
                                   onClick={() => setFilter({ ...active, folder: 'waiting' })}
-                                  variant="ghost"
+                                  variant="quiet"
                                 >
                                   Show all {waiting.length}
                                 </Button>

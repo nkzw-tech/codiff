@@ -1,3 +1,4 @@
+import { Button } from '@nkzw/design';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { useState, type ReactNode } from 'react';
 
@@ -13,9 +14,15 @@ export function ThreadResolutionButton({
   // The thread toggles optimistically. Keep the action that was clicked until it succeeds.
   const wasResolved = resolving ? !resolved : resolved;
   return (
-    <button className="review-comment-action" disabled={resolving} onClick={onClick} type="button">
+    <Button
+      className="review-comment-action"
+      disabled={resolving}
+      onClick={onClick}
+      size="small"
+      type="button"
+    >
       {wasResolved ? 'Reopen' : 'Resolve'}
-    </button>
+    </Button>
   );
 }
 

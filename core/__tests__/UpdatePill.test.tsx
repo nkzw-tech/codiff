@@ -110,7 +110,7 @@ test('styles the pill like the shared buttons', async () => {
     <UpdatePill onApply={noop} status={status({ phase: 'available', version: '1.9.3' })} />,
   );
 
-  expect(pill(view)?.className).toContain('codiff-button');
+  expect(pill(view)?.className).toContain('nkzw-button');
 });
 
 test('applies the update with a single click', async () => {
@@ -201,7 +201,7 @@ test('retries a failed update with a single click', async () => {
     />,
   );
 
-  expect(pill(view)?.classList.contains('codiff-button-destructive')).toBe(true);
+  expect(pill(view)?.matches('[data-tone="danger"]')).toBe(true);
   expect(pill(view)?.textContent).toContain('Update failed');
   expect(pill(view)?.textContent).toContain('Try again');
   expect(pill(view)?.title).toContain('feed unreachable');

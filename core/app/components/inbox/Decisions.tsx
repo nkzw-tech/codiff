@@ -1,3 +1,4 @@
+import { Button, Select } from '@nkzw/design';
 import { lazy, Suspense, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import type { CodiffKeymap } from '../../../config/types.ts';
 import type { InboxItem } from '../../../inbox.ts';
@@ -11,14 +12,12 @@ import type {
 } from '../../../types.ts';
 import { useComposerDraft, useInboxActions, useInboxItems } from '../../data/inbox.ts';
 import { useReviewSummaryDraft } from '../../hooks/useReviewSummaryDraft.ts';
-import { Button } from '../Button.tsx';
 import { MergePanelView } from '../MergePanel.tsx';
 import { RequestHeading } from '../review/RequestHeading.tsx';
 import { nonDefaultTarget, MergeTargetWarning, RevisionNotice } from '../review/ReviewNotices.tsx';
 import { ReviewPanel } from '../review/ReviewPanel.tsx';
 import type { TimelineEntry } from '../review/ReviewTimeline.tsx';
 import { usePanelClose } from '../review/useOperation.tsx';
-import { Select } from '../Select.tsx';
 import { checkSummary, message, type Actions } from './model.ts';
 import { CheckList, Status, Title, useOperation } from './Parts.tsx';
 import type { useDiscussion } from './useDiscussion.ts';
@@ -454,9 +453,9 @@ export function MergePanel({
       item={item}
       method={
         <Select
-          className="ib-sp"
-          label="Merge method"
+          aria-label="Merge method"
           onChange={(value) => setMethod(value as typeof method)}
+          rootClassName="ib-sp"
           value={method}
         >
           <option value="squash">Squash and merge</option>
@@ -507,7 +506,7 @@ export function MergePanel({
       {loadError && (
         <p className="ib-error">
           {loadError}{' '}
-          <Button disabled={busy || checking} onClick={() => retry((v) => v + 1)} size="sm">
+          <Button disabled={busy || checking} onClick={() => retry((v) => v + 1)} size="small">
             Retry
           </Button>
         </p>

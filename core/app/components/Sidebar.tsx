@@ -1,3 +1,4 @@
+import { Button } from '@nkzw/design';
 import { ArrowDownIcon } from '@phosphor-icons/react/ArrowDown';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { matchesShortcut } from '../../config/keymap.ts';
@@ -5,7 +6,6 @@ import type { CodiffKeymap } from '../../config/types.ts';
 import type { SidebarMode, WalkthroughError } from '../../lib/app-types.ts';
 import { isNativeInputTarget } from '../../lib/keyboard.ts';
 import type { ChangedFile, HistoryEntry, NarrativeWalkthrough, ReviewSource } from '../../types.ts';
-import { Button } from './Button.tsx';
 import { DiffSummaryFooter } from './DiffSummaryFooter.tsx';
 import { ReviewFileTree } from './FileTree.tsx';
 import { HistorySidebar } from './HistorySidebar.tsx';
@@ -117,9 +117,9 @@ export function Sidebar({
         )
       ) : (
         <SidebarSearch
-          aria-label={mode === 'history' ? 'Filter history' : 'Filter changed files'}
           keymap={keymap}
-          onChange={(e) => onSearchQueryChange(e.currentTarget.value)}
+          label={mode === 'history' ? 'Filter history' : 'Filter changed files'}
+          onChange={onSearchQueryChange}
           onSort={mode === 'tree' ? onSort : undefined}
           placeholder={mode === 'history' ? 'Filter history' : 'Filter files'}
           productionFirst={productionFirst}
@@ -166,7 +166,7 @@ export function Sidebar({
               <strong>Walkthrough unavailable</strong>
               <span>{walkthroughError.reason}</span>
               {onRetryWalkthrough && (
-                <Button onClick={onRetryWalkthrough} size="sm" type="button">
+                <Button onClick={onRetryWalkthrough} size="small" type="button">
                   Retry Walkthrough
                 </Button>
               )}

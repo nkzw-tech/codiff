@@ -1,5 +1,6 @@
-import { Button, Thinking } from '@nkzw/codiff-core/react';
+import { Thinking } from '@nkzw/codiff-core/react';
 import type { UploadIntent } from '@nkzw/codiff-service/views';
+import { Button } from '@nkzw/design';
 import { useRouter } from '@void/react';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -140,9 +141,9 @@ export default function ConnectPage({ code }: { code: string }) {
     return (
       <Status
         action={
-          <button className="codiff-status-action" onClick={signInWithGitHub} type="button">
+          <Button action={signInWithGitHub} className="codiff-status-action" type="button">
             Sign in with GitHub
-          </button>
+          </Button>
         }
         detail="Sign in with GitHub to publish this share."
         title="Upload authorization required"

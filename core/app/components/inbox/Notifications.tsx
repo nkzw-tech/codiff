@@ -1,4 +1,13 @@
-import { Typeahead, TypeaheadDataSource, TypeaheadDataSourceEntry } from '@nkzw/typeahead';
+import {
+  Avatar,
+  Button,
+  Disclosure,
+  DropdownMenu,
+  SearchField,
+  Select,
+  Typeahead,
+} from '@nkzw/design';
+import { TypeaheadDataSource, TypeaheadDataSourceEntry } from '@nkzw/typeahead';
 import { ArrowBendUpLeftIcon } from '@phosphor-icons/react/ArrowBendUpLeft';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ArrowLeft';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/ArrowUpRight';
@@ -25,7 +34,6 @@ import {
   memo,
   useState,
   useEffect,
-  useLayoutEffect,
   useRef,
   useMemo,
   type Dispatch,
@@ -46,11 +54,8 @@ import {
   useInboxSettings,
   useInboxJobs,
 } from '../../data/inbox.ts';
-import { Avatar } from '../Avatar.tsx';
-import { Button } from '../Button.tsx';
-import { InboxEntry, InboxFolderHeading, InboxSearch, InboxSection } from '../InboxListParts.tsx';
+import { InboxEntry, InboxFolderHeading, InboxSection } from '../InboxListParts.tsx';
 import { MarkdownEditor, preloadMarkdownEditor, CommentMarkdown } from '../LazyMarkdownEditor.tsx';
-import { Select } from '../Select.tsx';
 import { type Actions, elapsed, labels, message, sectionFor } from './model.ts';
 import { RightPanel, Sheet, useOperation } from './Parts.tsx';
 
@@ -215,7 +220,7 @@ function Filters({
       footer={
         !key && (
           <>
-            <Button onClick={() => edit(initial)} variant="ghost">
+            <Button onClick={() => edit(initial)} variant="quiet">
               Reset all
             </Button>
             <Button onClick={() => apply(draft)}>
@@ -229,13 +234,14 @@ function Filters({
       <div className="ib-pad ib-filters">
         {key ? (
           <>
-            <Button onClick={() => pick(undefined)} size="sm" variant="ghost">
+            <Button onClick={() => pick(undefined)} size="small" variant="quiet">
               <ArrowLeftIcon />
               {fields[key]}
             </Button>
             <Typeahead
               autoFocus
               autoHide={false}
+              clearable
               dataSource={source}
               emptyResult="No matches"
               emptySuggestions={entries}
@@ -249,16 +255,15 @@ function Filters({
           </>
         ) : (
           <>
-            <input
-              aria-label="Search notifications"
+            <SearchField
               autoFocus
-              onChange={(e) => edit({ ...draft, query: e.target.value })}
+              label="Search notifications"
+              onChange={(query) => edit({ ...draft, query })}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   apply(draft);
                 }
               }}
-              placeholder="Search notifications"
               value={draft.query}
             />
             {(Object.keys(fields) as Array<Field>).map((field) => (
@@ -281,7 +286,7 @@ export function Description({ text }: { text: string }) {
       {text.split(/(?<![\w@])(@[\w-]+(?:\[bot\])?)/g).map((part, i) =>
         i % 2 ? (
           <span className="ib-mention" key={i}>
-            <Avatar name={part.slice(1)} size="small" />
+            <Avatar decorative name={part.slice(1)} size="small" />
             <strong>{part}</strong>
           </span>
         ) : (
@@ -305,12 +310,11 @@ function MoreButton({ more, n }: { more: More; n: Thread }) {
     <Button
       aria-label={'More actions for ' + n.title}
       className="ib-notice-more"
+      icon={<DotsThreeIcon weight="bold" />}
+      iconOnly
       onClick={(e) => more(n, e.currentTarget.getBoundingClientRect())}
-      size="icon"
-      variant="ghost"
-    >
-      <DotsThreeIcon weight="bold" />
-    </Button>
+      variant="quiet"
+    />
   );
 }
 type Act = (thread: Thread, action: NotificationAction, minutes?: number) => void;
@@ -326,41 +330,16 @@ function Menu({
   Actions,
   'close' | 'show'
 >) {
-  const ref = useRef<HTMLDivElement>(null);
   const [page, set] = useState<'snooze' | 'unsubscribe'>();
-  useLayoutEffect(() => {
-    const menu = ref.current!;
-    const position = () => {
-      menu.style.left =
-        Math.max(6, Math.min(anchor.right, window.innerWidth) - menu.offsetWidth - 6) + 'px';
-      menu.style.top =
-        Math.max(42, Math.min(anchor.bottom + 4, window.innerHeight - menu.offsetHeight - 6)) +
-        'px';
-    };
-    position();
-    window.addEventListener('resize', position);
-    return () => window.removeEventListener('resize', position);
-  }, [anchor, page]);
-  useEffect(() => {
-    const outside = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) {
-        close();
-      }
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        close();
-      }
-    };
-    window.addEventListener('pointerdown', outside);
-    window.addEventListener('keydown', esc);
-    return () => {
-      window.removeEventListener('pointerdown', outside);
-      window.removeEventListener('keydown', esc);
-    };
-  }, [close]);
   return (
-    <div className="ib ib-menu ib-notice-menu" inert={busy} ref={ref}>
+    <DropdownMenu
+      align="end"
+      anchor={anchor}
+      busy={busy}
+      className="ib ib-menu ib-notice-menu"
+      label="Notification actions"
+      onClose={close}
+    >
       {page === 'snooze' ? (
         (
           [
@@ -369,84 +348,90 @@ function Menu({
             ['One week', 10_080],
           ] as const
         ).map(([label, t]) => (
-          <button className="ib-nav" key={label} onClick={() => act(n, 'snooze', t)} type="button">
+          <DropdownMenu.Item className="ib-nav" key={label} onClick={() => act(n, 'snooze', t)}>
             {label}
-          </button>
+          </DropdownMenu.Item>
         ))
       ) : page === 'unsubscribe' ? (
         <>
           <p>Stop GitHub notifications for this conversation?</p>
-          <Button onClick={close} variant="ghost">
+          <DropdownMenu.Item className="ib-nav" onClick={close}>
             Cancel
-          </Button>
-          <Button onClick={() => act(n, 'unsubscribe')}>Unsubscribe</Button>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className="ib-nav" onClick={() => act(n, 'unsubscribe')}>
+            Unsubscribe
+          </DropdownMenu.Item>
         </>
       ) : (
         <>
-          <button className="ib-nav" onClick={() => act(n, 'done')} type="button">
+          <DropdownMenu.Item className="ib-nav" onClick={() => act(n, 'done')}>
             <CheckIcon />
             Done
-          </button>
+          </DropdownMenu.Item>
           {n.state === 'ignored' || n.state === 'snoozed' ? (
-            <button className="ib-nav" onClick={() => act(n, 'restore')} type="button">
+            <DropdownMenu.Item className="ib-nav" onClick={() => act(n, 'restore')}>
               Restore
-            </button>
+            </DropdownMenu.Item>
           ) : (
             <>
-              <button className="ib-nav" onClick={() => set('snooze')} type="button">
+              <DropdownMenu.Item className="ib-nav" onClick={() => set('snooze')}>
                 <ClockIcon />
                 Snooze
-              </button>
-              <button className="ib-nav" onClick={() => act(n, 'ignore')} type="button">
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className="ib-nav" onClick={() => act(n, 'ignore')}>
                 <BellSlashIcon />
                 Ignore conversation
-              </button>
+              </DropdownMenu.Item>
               {!n.hiddenBy && (
-                <button
+                <DropdownMenu.Item
                   className="ib-nav"
                   onClick={() => {
                     close();
                     show({ page: 'notifications', teach: 'repo:' + n.id });
                   }}
-                  type="button"
                 >
                   <BellSlashIcon />
                   <span>Ignore {n.repo}…</span>
-                </button>
+                </DropdownMenu.Item>
               )}
             </>
           )}
-          <button className="ib-nav" onClick={() => set('unsubscribe')} type="button">
+          <DropdownMenu.Item className="ib-nav" onClick={() => set('unsubscribe')}>
             <MinusCircleIcon />
             Unsubscribe on GitHub
-          </button>
+          </DropdownMenu.Item>
           <hr />
           {!n.hiddenBy && (
-            <button
+            <DropdownMenu.Item
               className="ib-nav"
               onClick={() => {
                 close();
                 show({ page: 'notifications', teach: n.id });
               }}
-              type="button"
             >
               <NotePencilIcon />
               Teach Codiff
-            </button>
+            </DropdownMenu.Item>
           )}
           {why && (
-            <button className="ib-nav" onClick={why} type="button">
+            <DropdownMenu.Item className="ib-nav" onClick={why}>
               <InfoIcon />
               Why am I seeing this?
-            </button>
+            </DropdownMenu.Item>
           )}
-          <a className="ib-nav" href={n.url} onClick={close} rel="noreferrer" target="_blank">
+          <DropdownMenu.Item
+            className="ib-nav"
+            href={n.url}
+            onClick={close}
+            rel="noreferrer"
+            target="_blank"
+          >
             Open on GitHub
             <ArrowUpRightIcon />
-          </a>
+          </DropdownMenu.Item>
         </>
       )}
-    </div>
+    </DropdownMenu>
   );
 }
 
@@ -460,7 +445,7 @@ function Comment({
   const [expanded, expand] = useState(false);
   const header = (
     <span className="ib-row">
-      <Avatar name={entry.author} size="small" />
+      <Avatar decorative name={entry.author} size="small" />
       <strong>{entry.author}</strong>
       <small>{elapsed(Date.parse(entry.time) / 1000)}</small>
     </span>
@@ -476,17 +461,17 @@ function Comment({
     </>
   );
   return entry.bot || entry.author.endsWith('[bot]') ? (
-    <details
+    <Disclosure
       className="ib-notice-comment"
       onToggle={(event) => {
         if (event.target === event.currentTarget) {
           expand(event.currentTarget.open);
         }
       }}
+      title={header}
     >
-      <summary>{header}</summary>
       {expanded && body}
-    </details>
+    </Disclosure>
   ) : (
     <article className="ib-notice-comment">
       {header}
@@ -538,7 +523,7 @@ const Timeline = memo(function Timeline({
       )}
       {error && <p className="ib-error">{error}</p>}
       {messages && messages.length > limit && (
-        <Button onClick={() => expand(limit + 50)} variant="ghost">
+        <Button onClick={() => expand(limit + 50)} variant="quiet">
           Earlier comments
         </Button>
       )}
@@ -624,9 +609,13 @@ function Conversation({
         <strong>Conversation</strong>
         <span className="ib-sp" />
         <MoreButton more={more} n={n} />
-        <Button aria-label="Close conversation" onClick={hide} size="icon" variant="ghost">
-          <XIcon />
-        </Button>
+        <Button
+          aria-label="Close conversation"
+          icon={<XIcon />}
+          iconOnly
+          onClick={hide}
+          variant="quiet"
+        />
       </header>
       <div className="ib-pad ib-notice-timeline">
         <div>
@@ -666,8 +655,8 @@ function Conversation({
             {!n.hiddenBy && (
               <Button
                 onClick={() => show({ page: 'notifications', teach: n.id })}
-                size="sm"
-                variant="ghost"
+                size="small"
+                variant="quiet"
               >
                 Teach Codiff
               </Button>
@@ -704,14 +693,14 @@ function Conversation({
             readOnly={pending}
             value={text}
           />
-          <Button disabled={pending || !text.trim()} onClick={() => void send()} size="sm">
+          <Button disabled={pending || !text.trim()} onClick={() => void send()} size="small">
             Reply
           </Button>
         </div>
       )}
       <footer className="ib-row">
         {pr && (
-          <Button onClick={() => show({ item: pr, page: 'agent' })} variant="ghost">
+          <Button onClick={() => show({ item: pr, page: 'agent' })} variant="quiet">
             Discuss
           </Button>
         )}
@@ -870,13 +859,12 @@ export function NotificationList({
         aria-label={title}
         className="ib-notice-done"
         disabled={busy || !count || !notificationAccount}
+        icon={<ChecksIcon weight="bold" />}
+        iconOnly
         onClick={() => void done(targets)}
-        size="icon"
         title={title}
-        variant="ghost"
-      >
-        <ChecksIcon weight="bold" />
-      </Button>
+        variant="quiet"
+      />
     );
   };
   const act: Act = async (n, action, minutes) => {
@@ -919,10 +907,9 @@ export function NotificationList({
     <div className="ib-split">
       <main className="ib-results">
         <div className="ib-row ib-search-row">
-          <InboxSearch
-            aria-label="Search notifications"
-            onChange={(e) => edit({ ...filter, query: e.target.value })}
-            placeholder="Search notifications"
+          <SearchField
+            label="Search notifications"
+            onChange={(query) => edit({ ...filter, query })}
             value={filter.query}
           />
           {(all.some((n) => n.hiddenBy) || owners.length > 1 || view) && (
@@ -931,7 +918,7 @@ export function NotificationList({
               title="Temporary view. Device settings stay unchanged."
             >
               <LaptopIcon />
-              <Select label="Temporary notification view" onChange={changeView} value={view}>
+              <Select aria-label="Temporary notification view" onChange={changeView} value={view}>
                 <option value="">This device</option>
                 <option value="*">All organizations</option>
                 {[...new Set([...owners, ...(view && view !== '*' ? [view] : [])])].map((owner) => (
@@ -942,11 +929,11 @@ export function NotificationList({
               </Select>
             </label>
           )}
-          <Button onClick={() => show({ page: 'filters' })} size="sm" variant="ghost">
+          <Button onClick={() => show({ page: 'filters' })} size="small" variant="quiet">
             <FunnelIcon />
             Filter
           </Button>
-          <Button onClick={() => sort(!ascending)} size="sm" variant="ghost">
+          <Button onClick={() => sort(!ascending)} size="small" variant="quiet">
             {ascending ? 'Oldest' : 'Newest'}
             <CaretDownIcon />
           </Button>
@@ -955,7 +942,7 @@ export function NotificationList({
         {view && (
           <div className="ib-row ib-sub">
             <span className="ib-sp">Temporary view</span>
-            <Button onClick={() => changeView('')} size="sm" variant="ghost">
+            <Button onClick={() => changeView('')} size="small" variant="quiet">
               Back to device view
             </Button>
           </div>
@@ -963,7 +950,7 @@ export function NotificationList({
         {label && (
           <div className="ib-row ib-sub">
             <span className="ib-ellipsis">{label}</span>
-            <Button onClick={() => edit(initial)} size="sm" variant="ghost">
+            <Button onClick={() => edit(initial)} size="small" variant="quiet">
               Reset all
             </Button>
           </div>
@@ -977,8 +964,8 @@ export function NotificationList({
               onClick={() =>
                 void invoke({ verb: 'notification-sync' }).catch((error) => notify(message(error)))
               }
-              size="sm"
-              variant="ghost"
+              size="small"
+              variant="quiet"
             >
               Retry
             </Button>
@@ -1022,7 +1009,7 @@ export function NotificationList({
                           {folder === 'Ignored' && <code>{n.repo}</code>}
                           {n.author && (
                             <>
-                              <Avatar name={n.author} size="small" />
+                              <Avatar decorative name={n.author} size="small" />
                               {n.author} ·{' '}
                             </>
                           )}
@@ -1063,14 +1050,13 @@ export function NotificationList({
                               aria-label={'Mark ' + n.title + ' done'}
                               className="ib-notice-done"
                               disabled={busy || !notificationAccount}
+                              icon={<CheckIcon weight="bold" />}
+                              iconOnly
                               onClick={() => void done([n])}
                               onPointerEnter={cancel}
-                              size="icon"
                               title={notificationDone ? 'Done on GitHub' : 'Done'}
-                              variant="ghost"
-                            >
-                              <CheckIcon weight="bold" />
-                            </Button>
+                              variant="quiet"
+                            />
                           )}
                           <MoreButton more={more} n={n} />
                         </div>
@@ -1145,14 +1131,13 @@ export function NotificationDecision({
         <span className="ib-sp" />
         <Button
           aria-label="More actions"
+          icon={<DotsThreeIcon weight="bold" />}
+          iconOnly
           onClick={(event) =>
             show({ anchor: event.currentTarget.getBoundingClientRect(), item, page: 'menu' })
           }
-          size="icon"
-          variant="ghost"
-        >
-          <DotsThreeIcon weight="bold" />
-        </Button>
+          variant="quiet"
+        />
       </header>
       <div className="ib-pad">
         <div>
@@ -1163,7 +1148,7 @@ export function NotificationDecision({
         </div>
         <hr />
         <div className="ib-row">
-          <Avatar name={n.author} size="small" />
+          <Avatar decorative name={n.author} size="small" />
           <strong>{n.author}</strong>
           <small>{elapsed(Date.parse(n.version) / 1000)}</small>
         </div>
@@ -1175,10 +1160,9 @@ export function NotificationDecision({
           </p>
         </div>
         {prior && (
-          <details>
-            <summary>Previous review · Ready to merge</summary>
+          <Disclosure title="Previous review · Ready to merge">
             <p>{prior}</p>
-          </details>
+          </Disclosure>
         )}
         {error}
       </div>

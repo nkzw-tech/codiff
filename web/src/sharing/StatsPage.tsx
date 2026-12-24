@@ -1,5 +1,5 @@
-import { Button } from '@nkzw/codiff-core/react';
 import type { ShareStats, ShareStatsDay } from '@nkzw/codiff-service/views';
+import { Button } from '@nkzw/design';
 import { Suspense } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { type ViewRef, useFateClient, useRequest, useView, view } from 'react-fate';

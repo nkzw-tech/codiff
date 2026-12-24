@@ -1,15 +1,7 @@
-import { XIcon } from '@phosphor-icons/react/X';
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { Dialog, SideSheet } from '@nkzw/design';
+import { createContext, useContext, useEffect, type CSSProperties, type ReactNode } from 'react';
 import { clampSidebarWidth } from '../../lib/sidebar-width.ts';
 import { useResizableSidebar } from '../hooks/useResizableSidebar.ts';
-import { Button } from './Button.tsx';
 
 // Reserve the widest label using the same font, including the configured agent name.
 export function StatusLabel({ children, reserve }: { children: string; reserve: string }) {
@@ -54,28 +46,30 @@ export function RightPanelProvider({ children }: { children: ReactNode }) {
   return <PanelContext value={{ docked, floating }}>{children}</PanelContext>;
 }
 
+function usePanelLayout(expanded: boolean) {
+  const widths = useContext(PanelContext);
+  const { resizeSidebar, sidebarWidth } = (expanded ? widths?.floating : widths?.docked) ?? {};
+  return {
+    resizer: resizeSidebar && (
+      <div aria-hidden className="sidebar-resizer" onPointerDown={resizeSidebar} />
+    ),
+    style: sidebarWidth ? ({ '--panel-width': sidebarWidth + 'px' } as CSSProperties) : undefined,
+  };
+}
+
 export function RightPanel({
   children,
   className,
-  expanded = false,
   title,
 }: {
   children: ReactNode;
   className: string;
-  expanded?: boolean;
   title: string;
 }) {
-  const widths = useContext(PanelContext);
-  const { resizeSidebar, sidebarWidth } = (expanded ? widths?.floating : widths?.docked) ?? {};
+  const { resizer, style } = usePanelLayout(false);
   return (
-    <aside
-      aria-label={title}
-      className={className}
-      style={sidebarWidth ? ({ '--panel-width': sidebarWidth + 'px' } as CSSProperties) : undefined}
-    >
-      {resizeSidebar && (
-        <div aria-hidden className="sidebar-resizer" onPointerDown={resizeSidebar} />
-      )}
+    <aside aria-label={title} className={className} style={style}>
+      {resizer}
       {children}
     </aside>
   );
@@ -102,72 +96,47 @@ export function Sheet({
   side?: boolean;
   title: string;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (side || !dialog) {
-      return;
-    }
-    dialog.showModal();
-    return () => dialog.close();
-  }, [side]);
+  const { resizer, style } = usePanelLayout(expanded);
   useEffect(() => {
     if (!side || busy) {
       return;
     }
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
+
+    const key = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !document.querySelector('[aria-modal="true"],dialog[open]')
+      ) {
+        event.preventDefault();
         close();
       }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [side, busy, close]);
-  const content = (
-    <>
-      <header className="ib-row">
-        <strong>{title}</strong>
-        <span className="ib-sp" />
-        {headerActions}
-        <Button aria-label="Close" disabled={busy} onClick={close} size="icon" variant="ghost">
-          <XIcon size={16} />
-        </Button>
-      </header>
+
+  const shared = {
+    busy,
+    headerActions,
+    onOpenChange: (open: boolean) => {
+      if (!open) {
+        close();
+      }
+    },
+    open: true,
+    title,
+  };
+  // Both panel widths keep the review interactive while composing a response.
+  return side ? (
+    <SideSheet {...shared} className={'ib ib-sheet ib-side ' + kind} mode="docked" style={style}>
+      {resizer}
       {children}
       {footer && <footer className="ib-row">{footer}</footer>}
-    </>
-  );
-  return side ? (
-    <RightPanel className={'ib ib-sheet ib-side ' + kind} expanded={expanded} title={title}>
-      {content}
-    </RightPanel>
+    </SideSheet>
   ) : (
-    <dialog
-      aria-label={title}
-      className={'ib ib-sheet ' + kind}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) {
-          close();
-        }
-      }}
-      onClick={(e) => {
-        if (!busy && e.target === e.currentTarget) {
-          const r = e.currentTarget.getBoundingClientRect();
-          if (
-            e.clientX < r.left ||
-            e.clientX > r.right ||
-            e.clientY < r.top ||
-            e.clientY > r.bottom
-          ) {
-            close();
-          }
-        }
-      }}
-      ref={ref}
-    >
-      {content}
-    </dialog>
+    <Dialog {...shared} className={'ib ib-sheet ' + kind} footer={footer}>
+      {children}
+    </Dialog>
   );
 }

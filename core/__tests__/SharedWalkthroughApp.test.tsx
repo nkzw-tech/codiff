@@ -677,7 +677,7 @@ test('shared walkthroughs switch between walkthrough and tree review modes', asy
   expect(searchInput?.placeholder).toBe('Filter files');
   const setInputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   const tablist = container.querySelector('[role="tablist"]');
-  expect(tablist?.classList.contains('review-mode-control')).toBe(true);
+  expect(!!tablist?.closest('.review-mode-control')).toBe(true);
   const topBar = tablist?.closest('.review-top-bar');
   expect(topBar).not.toBeNull();
   expect(topBar?.textContent).not.toContain('Review shared walkthrough');
@@ -1126,7 +1126,7 @@ test('hosts can offer a refresh for local changes and mark a comparison as loadi
       snapshot={sharedWalkthroughSnapshot}
     />,
   );
-  const visibleBanner = () => view.container.querySelector('.repository-change-banner.visible');
+  const visibleBanner = () => view.container.querySelector('.nkzw-notification');
   expect(visibleBanner()).toBeNull();
 
   await view.rerender(
@@ -1137,7 +1137,7 @@ test('hosts can offer a refresh for local changes and mark a comparison as loadi
     />,
   );
   await act(async () =>
-    visibleBanner()?.querySelector<HTMLButtonElement>('.repository-change-reload')?.click(),
+    visibleBanner()?.querySelector<HTMLButtonElement>('.nkzw-notification-action')?.click(),
   );
   expect(onRefresh).toHaveBeenCalledOnce();
 
@@ -1334,9 +1334,7 @@ test('web review shares the command bar, diff search and file shortcuts without 
   expect(await press('Escape')).toBe(true);
   expect(await press('v')).toBe(true);
   await waitFor(() =>
-    expect(container.querySelector('.codiff-viewed-button')?.getAttribute('aria-pressed')).toBe(
-      'true',
-    ),
+    expect(container.querySelector<HTMLInputElement>('.codiff-viewed')?.checked).toBe(true),
   );
   expect(await press('j')).toBe(true);
   expect(await press('k')).toBe(true);

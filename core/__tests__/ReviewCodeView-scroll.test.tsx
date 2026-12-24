@@ -631,7 +631,7 @@ test('switching edited Markdown back to a diff flushes and refreshes it first', 
     ({ textContent }) => textContent === 'View as Diff',
   );
   expect(diffButton).not.toBeUndefined();
-  expect(diffButton?.classList.contains('codiff-button')).toBe(true);
+  expect(diffButton?.classList.contains('nkzw-button')).toBe(true);
   await act(async () => {
     diffButton?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1525,16 +1525,14 @@ test('walkthrough hunk viewed state is keyed independently from file path', asyn
     root = createRoot(container);
     root.render(<Harness />);
   });
-  const viewedButtons = () => [
-    ...container.querySelectorAll<HTMLButtonElement>('.codiff-viewed-button'),
-  ];
+  const viewedButtons = () => [...container.querySelectorAll<HTMLInputElement>('.codiff-viewed')];
   expect(viewedButtons()).toHaveLength(2);
   await act(async () => {
     viewedButtons()[0].click();
   });
   await waitFor(() => {
-    expect(viewedButtons()[0].getAttribute('aria-pressed')).toBe('true');
-    expect(viewedButtons()[1].getAttribute('aria-pressed')).toBe('false');
+    expect(viewedButtons()[0].checked).toBe(true);
+    expect(viewedButtons()[1].checked).toBe(false);
   });
 });
 
@@ -1564,9 +1562,9 @@ test('read-only walkthroughs can opt into the viewed control', async () => {
       />,
     );
   });
-  const viewedButton = container.querySelector<HTMLButtonElement>('.codiff-viewed-button');
+  const viewedButton = container.querySelector<HTMLInputElement>('.codiff-viewed');
   expect(viewedButton).not.toBeNull();
-  expect([...container.querySelectorAll('.codiff-button')]).toEqual([viewedButton]);
+  expect(container.querySelector('.codiff-file-details .nkzw-button')).toBeNull();
   await act(async () => {
     viewedButton?.click();
   });
@@ -2682,7 +2680,7 @@ test('file comments can be created for GitLab merge requests but not GitHub pull
     '.codiff-file-comment-button',
   );
   expect(fileCommentButton).not.toBeNull();
-  expect(fileCommentButton?.classList.contains('codiff-button')).toBe(true);
+  expect(fileCommentButton?.classList.contains('nkzw-button')).toBe(true);
   await act(async () => fileCommentButton?.click());
   expect(onCreateComment).toHaveBeenCalledWith({
     anchor: 'file',
@@ -3804,13 +3802,11 @@ test('viewed state and collapse synchronize when switching between tree and walk
     );
   }
   await using view = await renderReact(<Harness />);
-  const buttons = () => [
-    ...view.container.querySelectorAll<HTMLButtonElement>('.codiff-viewed-button'),
-  ];
+  const buttons = () => [...view.container.querySelectorAll<HTMLInputElement>('.codiff-viewed')];
   const collapsedCount = () => view.container.querySelectorAll('[aria-label="Expand file"]').length;
   await act(async () => buttons()[0].click());
   await view.rerender(<Harness walkthrough />);
-  expect(buttons().map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'true']);
+  expect(buttons().map((button) => button.checked)).toEqual([true, true]);
   expect(collapsedCount()).toBe(2);
   // A viewed block can still be opened explicitly.
   await act(async () =>
@@ -3819,20 +3815,17 @@ test('viewed state and collapse synchronize when switching between tree and walk
   expect(collapsedCount()).toBe(1);
   await act(async () => buttons()[0].click());
   await view.rerender(<Harness />);
-  expect(buttons()[0].getAttribute('aria-pressed')).toBe('false');
+  expect(buttons()[0].checked).toBe(false);
   expect(collapsedCount()).toBe(0);
   await view.rerender(<Harness walkthrough />);
-  expect(buttons().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+  expect(buttons().map((button) => button.checked)).toEqual([false, true]);
   await act(async () => buttons()[0].click());
   await view.rerender(<Harness />);
-  expect(buttons()[0].getAttribute('aria-pressed')).toBe('true');
+  expect(buttons()[0].checked).toBe(true);
   expect(collapsedCount()).toBe(1);
   await act(async () => buttons()[0].click());
   await view.rerender(<Harness walkthrough />);
-  expect(buttons().map((button) => button.getAttribute('aria-pressed'))).toEqual([
-    'false',
-    'false',
-  ]);
+  expect(buttons().map((button) => button.checked)).toEqual([false, false]);
   expect(collapsedCount()).toBe(0);
 });
 

@@ -1,3 +1,4 @@
+import { CopyButton } from '@nkzw/design';
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from '@phosphor-icons/react/ArrowCounterClockwise';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { CaretLeftIcon as CaretLeft } from '@phosphor-icons/react/CaretLeft';
@@ -26,7 +27,6 @@ import {
   renderMermaidDiagram,
   zoomMermaidView,
 } from '../../lib/mermaid.ts';
-import { CopyCodeButton } from './CopyCodeButton.tsx';
 
 const panStep = 100;
 const zoomStep = 1.25;
@@ -96,7 +96,16 @@ function MermaidActions({
           <Code aria-hidden size={16} weight="bold" />
         )}
       </ControlButton>
-      <CopyCodeButton className="codiff-mermaid-control" code={code} />
+      <CopyButton
+        className="codiff-copy-code-button codiff-mermaid-control"
+        copiedLabel="Code copied"
+        iconOnly
+        inline
+        text={code}
+        variant="quiet"
+      >
+        Copy code
+      </CopyButton>
     </div>
   );
 }

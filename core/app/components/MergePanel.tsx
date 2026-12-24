@@ -1,37 +1,32 @@
+import { Button, Checkbox, Popover } from '@nkzw/design';
 import { CaretUpIcon } from '@phosphor-icons/react/CaretUp';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { GitMergeIcon } from '@phosphor-icons/react/GitMerge';
 import { useState, type ReactNode } from 'react';
 import type { PullRequestSource } from '../../lib/app-types.ts';
 import type { PullRequestMergeOptions, PullRequestMergeState } from '../../types.ts';
-import { Button } from './Button.tsx';
 import { MergeChecks } from './review/MergeChecks.tsx';
 import { RequestHeading, RequestRefresh, type RequestIdentity } from './review/RequestHeading.tsx';
 import { MergeTargetWarning, RevisionNotice } from './review/ReviewNotices.tsx';
-import { useFooterPopover } from './review/useFooterPopover.ts';
 import { useOperation, usePanelClose } from './review/useOperation.tsx';
 import { Sheet, StatusLabel } from './Sheet.tsx';
 
 function MergeOptions({ children }: { children: ReactNode }) {
-  const { id, open, root, setOpen } = useFooterPopover();
   return (
-    <div ref={root}>
-      <Button
-        aria-controls={open ? id : undefined}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
-        variant="ghost"
-      >
-        Options
-        <CaretUpIcon />
-      </Button>
-      {open && (
-        <div aria-label="Merge options" className="ib-stack ib-merge-options" id={id} role="dialog">
-          {children}
-        </div>
-      )}
-    </div>
+    <Popover
+      align="end"
+      className="ib ib-stack ib-merge-options"
+      label="Merge options"
+      side="top"
+      trigger={
+        <Button variant="quiet">
+          Options
+          <CaretUpIcon />
+        </Button>
+      }
+    >
+      {children}
+    </Popover>
   );
 }
 
@@ -102,12 +97,12 @@ export function MergePanelView({
               aria-busy={busy || undefined}
               disabled={busy || !onMerge}
               onClick={onMerge}
-              variant="destructive"
+              tone="danger"
             >
               Override and merge
             </Button>
           ) : (
-            <Button disabled={busy || !onMerge} onClick={onMerge} variant="positive">
+            <Button disabled={busy || !onMerge} onClick={onMerge} tone="success">
               <GitMergeIcon />
               Merge now
             </Button>
@@ -139,15 +134,12 @@ export function MergePanelView({
             {method}
             <MergeOptions>
               {options}
-              <label className="ib-row">
-                <input
-                  checked={deleteBranch}
-                  disabled={forceDeleteBranch}
-                  onChange={(e) => onDeleteBranchChange(e.target.checked)}
-                  type="checkbox"
-                />
-                {deleteBranchLabel}
-              </label>
+              <Checkbox
+                checked={deleteBranch}
+                disabled={forceDeleteBranch}
+                label={deleteBranchLabel}
+                onChange={onDeleteBranchChange}
+              />
             </MergeOptions>
           </>
         )}
@@ -229,14 +221,13 @@ function PullRequestMergeController({
       forceDeleteBranch={state.forceRemoveSourceBranch}
       item={{ ...source, headSha: source.headSha ?? state.sha }}
       method={
-        <label className="ib-row ib-sp">
-          <input
+        <div className="ib-sp">
+          <Checkbox
             checked={squash}
-            onChange={(event) => select({ ...options, squash: event.target.checked })}
-            type="checkbox"
+            label="Squash commits"
+            onChange={(squash) => select({ ...options, squash })}
           />
-          Squash commits
-        </label>
+        </div>
       }
       onDeleteBranchChange={(removeSourceBranch) => select({ ...options, removeSourceBranch })}
       onMerge={canSubmit && state.canMerge ? () => merge(false) : undefined}
@@ -287,7 +278,7 @@ function PullRequestMergeController({
                 })
               }
               title={closeStatus.reason}
-              variant="destructive"
+              tone="danger"
             >
               {source.provider === 'gitlab' ? 'Close merge request' : 'Close pull request'}
             </Button>

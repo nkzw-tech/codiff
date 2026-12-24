@@ -1,9 +1,8 @@
+import { Popover, Tooltip } from '@nkzw/design';
 import { ArrowSquareOutIcon as ArrowSquareOut } from '@phosphor-icons/react/ArrowSquareOut';
 import { CrosshairSimpleIcon as CrosshairSimple } from '@phosphor-icons/react/CrosshairSimple';
 import { ProhibitIcon as Prohibit } from '@phosphor-icons/react/Prohibit';
 import { XIcon as X } from '@phosphor-icons/react/X';
-import { useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import type { DefinitionCandidate, DefinitionSearchResult } from '../../types.ts';
 
 export function DefinitionPopover({
@@ -21,36 +20,17 @@ export function DefinitionPopover({
   onOpen: (candidate: DefinitionCandidate) => void;
   result: DefinitionSearchResult | null;
 }) {
-  const popoverRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    const closeOutside = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (target && !popoverRef.current?.contains(target)) {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', closeOnEscape);
-    document.addEventListener('pointerdown', closeOutside);
-    return () => {
-      document.removeEventListener('keydown', closeOnEscape);
-      document.removeEventListener('pointerdown', closeOutside);
-    };
-  }, [onClose]);
-
-  const left = Math.min(anchor.x, Math.max(12, window.innerWidth - 432));
-  const top = Math.min(anchor.y + 10, Math.max(12, window.innerHeight - 320));
-  return createPortal(
-    <div
-      aria-label={`Definitions for ${identifier}`}
+  return (
+    <Popover
+      anchor={new DOMRect(anchor.x, anchor.y)}
       className="definition-popover"
-      ref={popoverRef}
-      role="dialog"
-      style={{ left, top }}
+      label={`Definitions for ${identifier}`}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      open
     >
       <div className="definition-popover-header">
         <span>
@@ -88,20 +68,21 @@ export function DefinitionPopover({
                   {candidate.path}:{candidate.lineNumber}
                   <span className="definition-popover-meta">
                     <span>{candidate.kind}</span>
-                    <span
-                      aria-label={destinationLabel}
-                      className="definition-popover-destination"
-                      role="img"
-                      title={destinationLabel}
-                    >
-                      {destination === 'diff' ? (
-                        <CrosshairSimple aria-hidden="true" size={13} />
-                      ) : destination === 'editor' ? (
-                        <ArrowSquareOut aria-hidden="true" size={13} />
-                      ) : (
-                        <Prohibit aria-hidden="true" size={13} />
-                      )}
-                    </span>
+                    <Tooltip content={destinationLabel}>
+                      <span
+                        aria-label={destinationLabel}
+                        className="definition-popover-destination"
+                        role="img"
+                      >
+                        {destination === 'diff' ? (
+                          <CrosshairSimple aria-hidden="true" size={13} />
+                        ) : destination === 'editor' ? (
+                          <ArrowSquareOut aria-hidden="true" size={13} />
+                        ) : (
+                          <Prohibit aria-hidden="true" size={13} />
+                        )}
+                      </span>
+                    </Tooltip>
                   </span>
                 </span>
                 <code>{candidate.line}</code>
@@ -110,7 +91,6 @@ export function DefinitionPopover({
           })}
         </div>
       )}
-    </div>,
-    document.body,
+    </Popover>
   );
 }

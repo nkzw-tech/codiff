@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 export const renderReact = async (element: ReactNode) => {
   const container = document.createElement('div');
+  container.dataset.nkzw = 'auto';
   document.body.append(container);
   const root = createRoot(container);
 

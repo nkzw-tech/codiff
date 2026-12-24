@@ -1,6 +1,6 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { Button, Dialog, TextField } from '@nkzw/design';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
 import type { OpenReviewSourceKind } from '../../types.ts';
-import { Button } from './Button.tsx';
 
 const dialogCopy: Record<
   OpenReviewSourceKind,
@@ -32,6 +32,7 @@ export function OpenReviewSourceDialog({
   onClose: () => void;
   onOpen: (value: string) => Promise<void>;
 }) {
+  const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [value, setValue] = useState('');
@@ -62,36 +63,23 @@ export function OpenReviewSourceDialog({
   );
 
   return (
-    <div
-      className="open-review-source-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !submitting) {
+    <Dialog
+      busy={submitting}
+      initialFocus={input}
+      onOpenChange={(open) => {
+        if (!open) {
           onClose();
         }
       }}
+      open
+      title={copy.title}
     >
-      <form
-        aria-labelledby="open-review-source-title"
-        aria-modal="true"
-        className="open-review-source-dialog"
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && !submitting) {
-            event.preventDefault();
-            onClose();
-          }
-        }}
-        onSubmit={handleSubmit}
-        role="dialog"
-      >
-        <div className="open-review-source-heading">
-          <h2 id="open-review-source-title">{copy.title}</h2>
-        </div>
+      <form className="open-review-source-dialog" onSubmit={handleSubmit}>
         <div className="open-review-source-field">
-          <input
+          <TextField
             aria-describedby={error ? 'open-review-source-error' : undefined}
+            aria-invalid={error ? true : undefined}
             aria-label={copy.label}
-            autoFocus
-            className="open-review-source-input"
             disabled={submitting}
             id="open-review-source-input"
             onChange={(event) => {
@@ -99,15 +87,15 @@ export function OpenReviewSourceDialog({
               setError(null);
             }}
             placeholder={copy.placeholder}
+            ref={input}
             spellCheck={false}
             type="text"
             value={value}
+            variant="filled"
           />
-          {error ? (
-            <p className="open-review-source-error" id="open-review-source-error" role="alert">
-              {error}
-            </p>
-          ) : null}
+          <p className="open-review-source-error" id="open-review-source-error" role="alert">
+            {error}
+          </p>
         </div>
         <div className="open-review-source-actions">
           <Button disabled={submitting} onClick={onClose} type="button">
@@ -118,6 +106,6 @@ export function OpenReviewSourceDialog({
           </Button>
         </div>
       </form>
-    </div>
+    </Dialog>
   );
 }

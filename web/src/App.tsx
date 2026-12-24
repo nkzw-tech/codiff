@@ -1,4 +1,3 @@
-import { Button } from '@nkzw/codiff-core/react';
 import { GithubLogoIcon as GithubLogo } from '@phosphor-icons/react/GithubLogo';
 import Header from './Header.tsx';
 import HomeGuide from './HomeGuide.tsx';
@@ -152,12 +151,16 @@ export default function App() {
               </a>
             </p>
           </div>
-          <Button asChild className="codiff-web-footer-github" size="sm" variant="outline">
-            <a href="https://github.com/nkzw-tech/codiff" rel="noreferrer" target="_blank">
-              <GithubLogo aria-hidden size={18} weight="regular" />
-              Star on GitHub
-            </a>
-          </Button>
+          <a
+            className="nkzw-button codiff-web-footer-github"
+            data-size="small"
+            href="https://github.com/nkzw-tech/codiff"
+            rel="noreferrer"
+            target="_blank"
+          >
+            <GithubLogo aria-hidden size={18} weight="regular" />
+            Star on GitHub
+          </a>
         </div>
       </footer>
     </div>

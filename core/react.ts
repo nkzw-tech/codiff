@@ -1,5 +1,5 @@
 export { InboxEntry, InboxSearch, InboxSection } from './app/components/InboxListParts.tsx';
-export { Button, buttonVariants, type ButtonProps } from './app/components/Button.tsx';
+export { Button, buttonVariants, type ButtonProps } from './LegacyButton.tsx';
 export {
   MarkdownImageSourceProvider,
   type ResolveMarkdownImageSource,

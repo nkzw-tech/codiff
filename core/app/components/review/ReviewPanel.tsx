@@ -1,3 +1,4 @@
+import { Button, DropdownMenu } from '@nkzw/design';
 import { ArrowsInSimpleIcon } from '@phosphor-icons/react/ArrowsInSimple';
 import { ArrowsOutSimpleIcon } from '@phosphor-icons/react/ArrowsOutSimple';
 import { CaretDownIcon } from '@phosphor-icons/react/CaretDown';
@@ -14,14 +15,12 @@ import type {
   PullRequestReviewStatus,
 } from '../../../types.ts';
 import { usePendingReviewDraft } from '../../hooks/usePendingReviewDraft.ts';
-import { Button } from '../Button.tsx';
 import { MarkdownEditor } from '../LazyMarkdownEditor.tsx';
 import type { MarkdownEditorHandle } from '../MarkdownEditor.tsx';
 import { Sheet } from '../Sheet.tsx';
 import { RequestRefresh } from './RequestHeading.tsx';
 import { RevisionNotice } from './ReviewNotices.tsx';
 import { ReviewTimeline, type TimelineData, type TimelineEdit } from './ReviewTimeline.tsx';
-import { useFooterPopover } from './useFooterPopover.ts';
 import { submitShortcut, useOperation } from './useOperation.tsx';
 
 const reviewEvents = ['COMMENT', 'REQUEST_CHANGES', 'APPROVE'] as const;
@@ -63,25 +62,13 @@ function ReviewActions({
   send: (event: PullRequestReviewEvent) => void;
   status: Record<PullRequestReviewEvent, PullRequestReviewActionStatus | undefined>;
 }) {
-  const { id, open, root, setOpen } = useFooterPopover();
-  useLayoutEffect(() => {
-    if (open) {
-      const menu = root.current?.querySelector('[role="menu"]');
-      const current = menu?.querySelector<HTMLButtonElement>('[aria-checked="true"]:enabled');
-      (current ?? menu?.querySelector<HTMLButtonElement>('button:enabled'))?.focus({
-        preventScroll: true,
-      });
-    }
-  }, [open, root]);
   const button = (event: PullRequestReviewEvent) => (
     <Button
       className={event === 'APPROVE' ? 'ib-approve' : undefined}
       disabled={disabled(event)}
       onClick={() => send(event)}
       title={status[event]?.reason}
-      variant={
-        event === 'REQUEST_CHANGES' ? 'destructive' : event === 'APPROVE' ? 'positive' : 'default'
-      }
+      tone={event === 'REQUEST_CHANGES' ? 'danger' : event === 'APPROVE' ? 'success' : undefined}
     >
       <ReviewAction event={event} />
       {action && (
@@ -102,67 +89,38 @@ function ReviewActions({
     );
   }
   return (
-    <div className="ib-review-action" data-action={action} ref={root}>
+    <div className="ib-review-action" data-action={action}>
       {button(action)}
-      <Button
-        aria-controls={open ? id : undefined}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        aria-label="Choose review action"
+      <DropdownMenu
+        action={select}
+        align="end"
+        className="ib ib-menu ib-review-menu"
         disabled={blocked}
-        onClick={() => setOpen(!open)}
-        title="Choose review action"
-      >
-        <CaretDownIcon />
-      </Button>
-      {open && (
-        <div
-          aria-label="Review action"
-          className="ib-menu"
-          id={id}
-          onKeyDown={(event) => {
-            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-              return;
-            }
-            event.preventDefault();
-            const buttons = [
-              ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'),
-            ];
-            const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-            const next =
-              event.key === 'Home'
-                ? 0
-                : event.key === 'End'
-                  ? buttons.length - 1
-                  : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) %
-                    buttons.length;
-            buttons[next]?.focus();
-          }}
-          role="menu"
-        >
-          {reviewEvents.map((event) => (
-            <button
-              aria-checked={action === event}
-              className="ib-nav"
-              data-action={event}
-              disabled={blocked || status[event]?.disabled}
-              key={event}
-              onClick={() => {
-                select(event);
-                setOpen(false);
-              }}
-              role="menuitemradio"
-              tabIndex={-1}
-              title={status[event]?.reason}
-              type="button"
-            >
-              <ReviewAction event={event} />
-              <span className="ib-sp" />
-              {action === event && <CheckIcon weight="bold" />}
-            </button>
-          ))}
-        </div>
-      )}
+        items={reviewEvents.map((event) => {
+          const Icon = reviewIcons[event];
+          return {
+            disabled: status[event]?.disabled,
+            icon: (
+              <Icon
+                aria-hidden
+                data-action={event}
+                weight={event === 'APPROVE' ? 'bold' : 'regular'}
+              />
+            ),
+            label: reviewLabels[event],
+            title: status[event]?.reason,
+            value: event,
+          };
+        })}
+        label="Review action"
+        side="top"
+        trigger={
+          <Button aria-label="Choose review action" title="Choose review action">
+            <CaretDownIcon />
+          </Button>
+        }
+        value={action}
+      />
     </div>
   );
 }
@@ -317,7 +275,7 @@ export function ReviewPanel({
       footer={
         editing ? (
           <>
-            <Button disabled={busy} onClick={() => begin(undefined)} variant="ghost">
+            <Button disabled={busy} onClick={() => begin(undefined)} variant="quiet">
               Cancel
             </Button>
             <Button disabled={saveBlocked || !response.trim()} onClick={() => void save()}>
@@ -347,13 +305,12 @@ export function ReviewPanel({
             )}
             <Button
               aria-label={expanded ? 'Dock review' : 'Pop out review'}
+              icon={<>{expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}</>}
+              iconOnly
               onClick={() => expand(!expanded)}
-              size="icon"
               title={expanded ? 'Dock review' : 'Pop out review'}
-              variant="ghost"
-            >
-              {expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}
-            </Button>
+              variant="quiet"
+            />
           </>
         )
       }

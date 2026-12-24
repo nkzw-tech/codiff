@@ -1,3 +1,13 @@
+import {
+  Avatar,
+  Button,
+  Disclosure,
+  Field,
+  SearchField,
+  Select,
+  Switch,
+  Textarea,
+} from '@nkzw/design';
 import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react/ArrowCounterClockwise';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ArrowLeft';
 import { ArrowRightIcon } from '@phosphor-icons/react/ArrowRight';
@@ -18,10 +28,6 @@ import {
   useInboxSettings,
   useNotifications,
 } from '../../data/inbox.ts';
-import { Avatar } from '../Avatar.tsx';
-import { Button } from '../Button.tsx';
-import { Select } from '../Select.tsx';
-import { Toggle } from '../SettingsLayout.tsx';
 import { type Actions, elapsed, message } from './model.ts';
 import { Description, notificationKey } from './Notifications.tsx';
 import { OwnerList, useAvailableRepositories } from './OwnerList.tsx';
@@ -30,16 +36,19 @@ import { Status, useOperation } from './Parts.tsx';
 type ScopeValue = InboxSettings['notificationScope'];
 export function NotificationScope({
   activity,
+  id,
   set,
   value,
 }: {
   activity?: boolean;
+  id?: string;
   set: (scope: ScopeValue) => void;
   value: ScopeValue;
 }) {
   return (
     <Select
-      label="Import from GitHub"
+      aria-label="Import from GitHub"
+      id={id}
       onChange={(v) => set((v || null) as InboxSettings['notificationScope'])}
       value={value ?? ''}
     >
@@ -73,15 +82,14 @@ function EmailFilters({ notify }: Pick<Actions, 'notify'>) {
           ? ' cc:review_requested@noreply.github.com'
           : ' -cc:security_alert@noreply.github.com');
   return (
-    <details className="ib-triage-card ib-email-filters">
-      <summary>Email filters</summary>
+    <Disclosure className="ib-email-filters" title="Email filters">
       <div className="ib-row">
-        <Select label="Email filter repository" onChange={select} value={repo}>
+        <Select aria-label="Email filter repository" onChange={select} value={repo}>
           {repos.map((r) => (
             <option key={r}>{r}</option>
           ))}
         </Select>
-        <Select label="Email filter type" onChange={change} value={format}>
+        <Select aria-label="Email filter type" onChange={change} value={format}>
           <option value="reviews">Gmail · Review requests</option>
           <option value="repo">Gmail · Repository</option>
           <option value="outlook">Outlook · List-ID</option>
@@ -101,13 +109,12 @@ function EmailFilters({ notify }: Pick<Actions, 'notify'>) {
               (error) => notify(message(error)),
             )
           }
-          size="sm"
-          variant="ghost"
+          variant="quiet"
         >
           {format === 'outlook' ? 'Copy header' : 'Copy search'}
         </Button>
       </div>
-    </details>
+    </Disclosure>
   );
 }
 
@@ -171,25 +178,20 @@ function Organizations({
           {all ? 'All organizations' : selected.size + ' selected'}
         </span>
         <span className="ib-sp" />
-        <Button
-          onClick={() => change({ notificationOwners: all ? [] : null })}
-          size="sm"
-          variant="ghost"
-        >
+        <Button onClick={() => change({ notificationOwners: all ? [] : null })} variant="quiet">
           {all ? 'Clear all' : 'Select all'}
         </Button>
       </div>
-      <input
-        aria-label="Find an organization or account"
-        onChange={(e) => search(e.target.value)}
+      <SearchField
+        label="Find an organization or account"
+        onChange={search}
         placeholder="Find an organization or account"
-        type="search"
         value={query}
       />
       {error && (
         <div className="ib-row ib-error">
           {error}
-          <Button disabled={busy} onClick={retry} size="sm">
+          <Button disabled={busy} onClick={retry}>
             Retry
           </Button>
         </div>
@@ -323,12 +325,11 @@ export function NotificationSettings({
         <div className="ib-row ib-device-page">
           <Button
             aria-label="Back to notifications"
+            icon={<ArrowLeftIcon />}
+            iconOnly
             onClick={() => open(undefined)}
-            size="icon"
-            variant="ghost"
-          >
-            <ArrowLeftIcon />
-          </Button>
+            variant="quiet"
+          />
           <strong>{page}</strong>
         </div>
         {page === 'Organizations' ? (
@@ -342,15 +343,15 @@ export function NotificationSettings({
               device.
             </small>
             {exceptions.map(([key, label]) => (
-              <Toggle
+              <Switch
+                checked={always.includes(key)}
                 key={key}
                 label={label}
-                set={(on) =>
+                onChange={(on) =>
                   void change({
                     notificationAlways: on ? [...always, key] : always.filter((k) => k !== key),
                   })
                 }
-                value={always.includes(key)}
               />
             ))}
             <small className="ib-sub">
@@ -376,9 +377,8 @@ export function NotificationSettings({
             <Button
               aria-label="Retry notification sync"
               onClick={() => void change({ notificationScope: settings.notificationScope })}
-              size="sm"
               title={job.error}
-              variant="ghost"
+              variant="quiet"
             >
               Retry
             </Button>
@@ -396,14 +396,16 @@ export function NotificationSettings({
           </span>
           <CaretRightIcon />
         </button>
-        <div className="ib-row ib-setting">
-          Activity
-          <NotificationScope
-            activity
-            set={(notificationScope) => void change({ notificationScope })}
-            value={settings.notificationScope}
-          />
-        </div>
+        <Field label="Activity" layout="inline">
+          {(control) => (
+            <NotificationScope
+              {...control}
+              activity
+              set={(notificationScope) => void change({ notificationScope })}
+              value={settings.notificationScope}
+            />
+          )}
+        </Field>
         <button className="ib-nav" onClick={() => open('Always include')} type="button">
           Always include
           <span className="ib-sp" />
@@ -426,20 +428,22 @@ export function NotificationSettings({
           <RobotIcon />
           <strong>Triage</strong>
         </div>
-        <div className="ib-row ib-setting">
-          Agent
-          <Select
-            label="Classify with"
-            onChange={(v) =>
-              void change({ notificationAgent: v as InboxSettings['notificationAgent'] })
-            }
-            value={settings.notificationAgent ?? 'light'}
-          >
-            <option value="light">Codex · Light</option>
-            <option value="codex">Codex</option>
-            <option value="rules">Rules only</option>
-          </Select>
-        </div>
+        <Field label="Agent" layout="inline">
+          {(control) => (
+            <Select
+              {...control}
+              aria-label="Classify with"
+              onChange={(v) =>
+                void change({ notificationAgent: v as InboxSettings['notificationAgent'] })
+              }
+              value={settings.notificationAgent ?? 'light'}
+            >
+              <option value="light">Codex · Light</option>
+              <option value="codex">Codex</option>
+              <option value="rules">Rules only</option>
+            </Select>
+          )}
+        </Field>
         <button className="ib-nav" onClick={() => teach('')} type="button">
           Edit rules
           <span className="ib-sp" />
@@ -461,45 +465,47 @@ export function NotificationSettings({
           <GithubLogoIcon />
           <strong>GitHub sync</strong>
         </div>
-        <Toggle
+        <Switch
+          checked={!!settings.notificationRead}
           label="Mark as read when opened"
-          set={(v) => void change({ notificationRead: v })}
-          value={!!settings.notificationRead}
+          onChange={(v) => void change({ notificationRead: v })}
         />
-        <Toggle
+        <Switch
+          checked={!!settings.notificationDone}
           label="Mark as done on GitHub"
-          set={(v) => void change({ notificationDone: v })}
-          value={!!settings.notificationDone}
+          onChange={(v) => void change({ notificationDone: v })}
         />
         <small className="ib-sub">These actions also update GitHub and other synced devices.</small>
       </section>
-      <div className="ib-row ib-setting">
-        Desktop alerts
-        <Select
-          label="Desktop notifications"
-          onChange={(value) =>
-            void change({
-              notificationDesktop: value === 'all',
-              notificationSecurity: value === 'security',
-            })
-          }
-          value={
-            settings.notificationDesktop
-              ? 'all'
-              : settings.notificationSecurity
-                ? 'security'
-                : 'off'
-          }
-        >
-          <option value="off">Off</option>
-          <option value="security">Security alerts only</option>
-          <option value="all">All</option>
-        </Select>
-      </div>
-      <Toggle
+      <Field label="Desktop alerts" layout="inline">
+        {(control) => (
+          <Select
+            {...control}
+            aria-label="Desktop notifications"
+            onChange={(value) =>
+              void change({
+                notificationDesktop: value === 'all',
+                notificationSecurity: value === 'security',
+              })
+            }
+            value={
+              settings.notificationDesktop
+                ? 'all'
+                : settings.notificationSecurity
+                  ? 'security'
+                  : 'off'
+            }
+          >
+            <option value="off">Off</option>
+            <option value="security">Security alerts only</option>
+            <option value="all">All</option>
+          </Select>
+        )}
+      </Field>
+      <Switch
+        checked={!!settings.hideCollapsedCounts}
         label="Hide counts on collapsed sections"
-        set={(v) => void change({ hideCollapsedCounts: v })}
-        value={!!settings.hideCollapsedCounts}
+        onChange={(v) => void change({ hideCollapsedCounts: v })}
       />
       {enabled && preview}
       <EmailFilters notify={notify} />
@@ -673,12 +679,11 @@ export function Teach({
         <Button
           aria-label="Back to notifications"
           disabled={busy}
+          icon={<ArrowLeftIcon />}
+          iconOnly
           onClick={back}
-          size="icon"
-          variant="ghost"
-        >
-          <ArrowLeftIcon />
-        </Button>
+          variant="quiet"
+        />
         <strong>Triage rules</strong>
       </div>
       <div className={'ib-teach-grid' + (!samples.length ? ' ib-prompt-only' : '')} inert={busy}>
@@ -704,7 +709,7 @@ export function Teach({
                   type="button"
                 >
                   <span className="ib-row">
-                    <Avatar name={s.author || s.repo} size="small" />
+                    <Avatar decorative name={s.author || s.repo} size="small" />
                     <span className="ib-sp ib-ellipsis">
                       {s.number ? '#' + s.number + ': ' : ''}
                       {s.title}
@@ -729,7 +734,7 @@ export function Teach({
         {writing || !n ? (
           <div className="ib-triage-prompt">
             <strong>What should reach you?</strong>
-            <textarea
+            <Textarea
               aria-label="Triage prompt"
               autoFocus
               onChange={(e) => edit({ index: draft.index, prompt: e.target.value })}
@@ -768,7 +773,7 @@ export function Teach({
             </div>
             <strong className="ib-title">{n.title}</strong>
             <div className="ib-row">
-              <Avatar name={n.author || n.repo} size="small" />
+              <Avatar decorative name={n.author || n.repo} size="small" />
               <strong>{n.author || n.repo}</strong>
               <small>{elapsed(Date.parse(n.version) / 1000)}</small>
             </div>
@@ -820,7 +825,7 @@ export function Teach({
       <div className="ib-row">
         {samples.length > 0 && (
           <>
-            <Button onClick={() => write(!writing)} variant="ghost">
+            <Button onClick={() => write(!writing)} variant="quiet">
               {writing ? 'Examples' : 'Edit prompt'}
             </Button>
             <Button disabled={busy || !!checked} onClick={() => void submit(false)}>
@@ -840,7 +845,7 @@ export function Teach({
               push(undo.slice(0, -1));
             }
           }}
-          variant="ghost"
+          variant="quiet"
         >
           <ArrowCounterClockwiseIcon />
           Undo

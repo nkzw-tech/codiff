@@ -1,4 +1,5 @@
-import { Button, Thinking } from '@nkzw/codiff-core/react';
+import { Thinking } from '@nkzw/codiff-core/react';
+import { Button } from '@nkzw/design';
 import { useState } from 'react';
 import { auth } from 'void/client/react';
 import { sessionUsername, signInWithGitHub, usePageTitle } from '../../src/sharing/utils.ts';

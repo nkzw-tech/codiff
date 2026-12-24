@@ -179,8 +179,8 @@
   min-width: min(218px, 90vw);
   max-width: min(340px, 94vw);
   border: 1px solid var(--sidebar-border);
-  border-radius: 18px;
-  corner-shape: squircle;
+  border-radius: calc(18px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
   box-shadow: 0 10px 30px #0002;
   background: var(--code-bg);
   color: var(--text);
@@ -192,8 +192,8 @@
   gap: 9px;
   cursor: pointer;
   padding: 5px 9px;
-  border-radius: 13px;
-  corner-shape: squircle;
+  border-radius: calc(13px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
   overflow-wrap: anywhere;
 }
 .codiff-emoji-menu [aria-selected='true'] {

@@ -25,56 +25,17 @@
 }
 
 .open-review-source-menu-list {
+  -webkit-app-region: no-drag;
   backdrop-filter: blur(28px) saturate(1.4);
-  background: color-mix(in srgb, var(--code-bg) 92%, transparent);
-  border: 1px solid var(--file-border);
-  border-radius: 14px;
-  box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.08) inset,
-    0 12px 32px -18px rgb(0 0 0 / 0.6),
-    0 4px 12px -8px rgb(0 0 0 / 0.5);
-  corner-shape: squircle;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 176px;
-  padding: 4px;
-  position: fixed;
-  z-index: 60;
 }
 
-.open-review-source-menu-item {
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 10px;
-  color: var(--text);
-  corner-shape: squircle;
-  cursor: pointer;
-  display: flex;
+.open-review-source-menu-list .nkzw-menu-item {
   font: 600 12px/1 var(--font-sans);
-  gap: 8px;
-  padding: 7px 9px;
-  text-align: left;
-  white-space: nowrap;
 }
 
-.open-review-source-menu-item:hover,
-.open-review-source-menu-item:focus {
-  background: rgb(127 127 127 / 0.14);
-  outline: none;
-}
-
-.open-review-source-menu-item svg {
+.open-review-source-menu-list svg {
   color: var(--muted);
   flex: none;
-}
-
-.open-review-source-menu-separator {
-  background: var(--file-border);
-  flex: none;
-  height: 1px;
-  margin: 3px 6px;
 }
 
 /* The update pill is desktop-only chrome, so its styles live here instead of
@@ -123,27 +84,27 @@
   color: var(--text);
 }
 
-.update-pill.codiff-button {
+.update-pill.nkzw-button {
   animation: update-pill-in 360ms cubic-bezier(0.2, 0.82, 0.22, 1) both;
   max-width: 100%;
   white-space: normal;
 }
 
-.update-pill.codiff-button-default {
+.update-pill.nkzw-button:not([data-tone], [data-variant]) {
   background: var(--update-accent);
   border-color: color-mix(in srgb, var(--update-accent) 60%, var(--text) 14%);
   color: var(--update-accent-contrast);
 }
 
-.update-pill.codiff-button-default:hover:not(:disabled) {
+.update-pill.nkzw-button:not([data-tone], [data-variant]):hover:not(:disabled) {
   background: color-mix(in srgb, var(--update-accent) 90%, #000000);
 }
 
-.update-pill.codiff-button-default:disabled {
+.update-pill.nkzw-button:not([data-tone], [data-variant]):disabled {
   color: var(--update-accent-contrast);
 }
 
-.update-pill.codiff-button.available {
+.update-pill.nkzw-button.available {
   animation:
     update-pill-in 360ms cubic-bezier(0.2, 0.82, 0.22, 1) both,
     update-pill-glow 2.6s ease-in-out 460ms 3;
@@ -163,8 +124,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .update-pill.codiff-button,
-  .update-pill.codiff-button.available {
+  .update-pill.nkzw-button,
+  .update-pill.nkzw-button.available {
     animation: none;
   }
 }

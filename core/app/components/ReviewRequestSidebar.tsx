@@ -1,3 +1,4 @@
+import { Button, Select } from '@nkzw/design';
 import { ArrowsClockwiseIcon as ArrowsClockwise } from '@phosphor-icons/react/ArrowsClockwise';
 import { CircleDashedIcon as CircleDashed } from '@phosphor-icons/react/CircleDashed';
 import { GitMergeIcon as GitMerge } from '@phosphor-icons/react/GitMerge';
@@ -16,9 +17,7 @@ import type {
 import { useActiveReviews, useInboxRow, useMergedPullRequests } from '../data/inbox.ts';
 import type { useReviewProjects } from '../hooks/useReviewProjects.ts';
 import { useReviewRequests } from '../hooks/useReviewRequests.ts';
-import { Button } from './Button.tsx';
 import { sectionFor } from './inbox/model.ts';
-import { Select } from './Select.tsx';
 import { SidebarSearch } from './SidebarSearch.tsx';
 
 const filters = { all: 'All states', closed: 'Closed', merged: 'Merged', open: 'Open' };
@@ -116,9 +115,9 @@ export function ReviewRequestSidebar({
   return (
     <div className="review-requests-sidebar" hidden={!active}>
       <SidebarSearch
-        aria-label={`Search ${noun}`}
         keymap={keymap}
-        onChange={(e) => setSearch(e.currentTarget.value)}
+        label={`Search ${noun}`}
+        onChange={setSearch}
         placeholder={`Search ${noun}…`}
         ref={inputRef}
         value={search}
@@ -133,7 +132,11 @@ export function ReviewRequestSidebar({
           project={project}
           projectPicker={
             projects.length > 1 ? (
-              <Select label="Review repository" onChange={reviewProjects.select} value={project.id}>
+              <Select
+                aria-label="Review repository"
+                onChange={reviewProjects.select}
+                value={project.id}
+              >
                 {projects.map(({ host, id, path, remote }) => (
                   <option key={id} title={`${host}/${path}`} value={id}>
                     {path} ({remote})
@@ -153,11 +156,11 @@ export function ReviewRequestSidebar({
               <strong>Could not read Git remotes</strong>
               <span>{reviewProjects.error}</span>
               <Button
+                appearance="tinted"
                 disabled={reviewProjects.loading}
                 onClick={reviewProjects.retry}
-                size="sm"
+                size="small"
                 type="button"
-                variant="secondary"
               >
                 Retry
               </Button>
@@ -242,18 +245,17 @@ function ReviewRequestList({
             aria-label={`Refresh ${noun}`}
             className="review-requests-refresh"
             disabled={searching || loading}
+            icon={<ArrowsClockwise aria-hidden size={14} weight="bold" />}
+            iconOnly
             onClick={() => load()}
-            size="icon"
             title={`Refresh ${noun}`}
             type="button"
-            variant="ghost"
-          >
-            <ArrowsClockwise aria-hidden size={14} weight="bold" />
-          </Button>
+            variant="quiet"
+          />
         </div>
         <div className="review-requests-filters">
           <Select
-            label="Review state"
+            aria-label="Review state"
             onChange={(value) => changeOptions({ filter: value as ReviewRequestFilter, sort })}
             value={filter}
           >
@@ -264,7 +266,7 @@ function ReviewRequestList({
             ))}
           </Select>
           <Select
-            label="Sort reviews"
+            aria-label="Sort reviews"
             onChange={(value) => changeOptions({ filter, sort: value as ReviewRequestSort })}
             value={sort}
           >
@@ -342,11 +344,11 @@ function ReviewRequestList({
             <strong>Could not load {noun}</strong>
             <span>{error.replace(/^Error invoking remote method '[^']+': Error: /, '')}</span>
             <Button
+              appearance="tinted"
               disabled={loading || searching}
               onClick={retry}
-              size="sm"
+              size="small"
               type="button"
-              variant="secondary"
             >
               Retry
             </Button>
@@ -365,9 +367,9 @@ function ReviewRequestList({
             className="review-requests-more"
             disabled={loading || searching}
             onClick={() => load(page.nextCursor)}
-            size="sm"
+            size="small"
             type="button"
-            variant="ghost"
+            variant="quiet"
           >
             Load more
           </Button>

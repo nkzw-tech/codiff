@@ -1,4 +1,4 @@
-import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
+import { Disclosure } from '@nkzw/design';
 import { ChatCircleDotsIcon } from '@phosphor-icons/react/ChatCircleDots';
 import { CheckCircleIcon } from '@phosphor-icons/react/CheckCircle';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
@@ -26,22 +26,6 @@ export function Status({ status }: { status: keyof typeof icons }) {
   );
 }
 
-export function DisclosureSummary({
-  children,
-  preview,
-}: {
-  children: ReactNode;
-  preview?: string;
-}) {
-  return (
-    <summary>
-      <CaretRightIcon aria-hidden size={14} />
-      {children}
-      {preview && <small className="ib-ellipsis">{preview}</small>}
-    </summary>
-  );
-}
-
 export function MergeChecks({
   checks,
   expanded,
@@ -55,8 +39,7 @@ export function MergeChecks({
     return <div className="ib-checks">{header}</div>;
   }
   return (
-    <details className="ib-checks" open={expanded}>
-      <DisclosureSummary>{header}</DisclosureSummary>
+    <Disclosure className="ib-checks" defaultOpen={expanded} title={header}>
       {checks.map((c, i) => (
         <div className="ib-row" key={i} title={c.detail}>
           <Status
@@ -73,6 +56,6 @@ export function MergeChecks({
           )}
         </div>
       ))}
-    </details>
+    </Disclosure>
   );
 }

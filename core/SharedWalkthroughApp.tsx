@@ -1,3 +1,4 @@
+import { Button } from '@nkzw/design';
 import { ArrowSquareOutIcon as ArrowSquareOut } from '@phosphor-icons/react/ArrowSquareOut';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from '@phosphor-icons/react/ClockCounterClockwise';
@@ -6,7 +7,6 @@ import { TreeStructureIcon as TreeStructure } from '@phosphor-icons/react/TreeSt
 import { Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { countHumanComments } from './app/components/BotComments.tsx';
-import { Button } from './app/components/Button.tsx';
 import { CommandBar } from './app/components/CommandBar.tsx';
 import { DiffSummaryFooter } from './app/components/DiffSummaryFooter.tsx';
 import { ReviewFileTree } from './app/components/FileTree.tsx';
@@ -1269,13 +1269,12 @@ export function ReviewSurface({
             aria-busy={deletingShare || undefined}
             aria-label="Delete shared walkthrough"
             disabled={deletingShare}
-            size="icon"
+            icon={<Trash2 aria-hidden size={16} />}
+            iconOnly
             title="Delete shared walkthrough"
+            tone="danger"
             type="button"
-            variant="destructive"
-          >
-            <Trash2 aria-hidden size={16} />
-          </Button>
+          />
         ) : null}
         {settingsBar ? (
           <ReviewSettingsSlot request={!!request}>{settingsBar}</ReviewSettingsSlot>
@@ -1288,6 +1287,8 @@ export function ReviewSurface({
       className={`app-shell share-shell${interactive ? ' merge-request-shell' : ''}${
         sidebarCollapsed ? ' sidebar-collapsed' : ''
       }`}
+      data-density="compact"
+      data-nkzw={snapshot.preferences.theme === 'system' ? 'auto' : snapshot.preferences.theme}
       data-theme={shellTheme}
       style={sidebarCollapsed ? undefined : { gridTemplateColumns }}
     >
@@ -1419,13 +1420,9 @@ export function ReviewSurface({
           />
         )}
         <SidebarSearch
-          aria-label="Filter changed files"
           keymap={keymap}
-          onChange={(event) =>
-            (sidebarMode === 'history' ? setHistorySearchQuery : setFileSearchQuery)(
-              event.currentTarget.value,
-            )
-          }
+          label={sidebarMode === 'history' ? 'Filter history' : 'Filter changed files'}
+          onChange={sidebarMode === 'history' ? setHistorySearchQuery : setFileSearchQuery}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault();
@@ -1575,9 +1572,9 @@ export function ReviewSurface({
                           <strong>{walkthroughStatusTitle}</strong>
                           <p>{walkthroughStatusDescription}</p>
                           <div className="empty-panel-actions">
-                            <button onClick={requestWalkthrough} type="button">
+                            <Button onClick={requestWalkthrough} type="button">
                               Try again
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       </div>

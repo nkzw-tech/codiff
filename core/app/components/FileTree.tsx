@@ -146,8 +146,8 @@ function Tree({
 
       button[data-type='item'] {
         background-color: transparent;
-        border-radius: 14px;
-        corner-shape: squircle;
+        border-radius: calc(14px * var(--nkzw-radius-scale));
+        corner-shape: var(--nkzw-shape);
       }
 
       [data-item-section='decoration']:not(:empty) {

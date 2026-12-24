@@ -37,7 +37,9 @@ test('shows changed and net lines with a production breakdown above the commit a
     '−1',
   ]);
   await act(async () => (summary as HTMLElement).focus());
-  const tooltip = document.querySelector('[role="tooltip"]')!;
+  // Base UI keeps the popup mounted during the exit transition.
+  const openTooltip = '[role="tooltip"][data-open]';
+  const tooltip = document.querySelector(openTooltip)!;
   expect([...tooltip.querySelectorAll('code')].map((n) => n.textContent)).toEqual(['src/app.ts']);
   expect([...tooltip.querySelectorAll('b')].map((n) => n.textContent)).toEqual([
     '9',
@@ -51,9 +53,9 @@ test('shows changed and net lines with a production breakdown above the commit a
     '3',
   ]);
   await act(async () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    summary.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
   });
-  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  expect(document.querySelector(openTooltip)).toBeNull();
   expect(summary.querySelector('.codiff-line-count-added')?.textContent).toBe('+1');
   expect(summary.querySelector('.codiff-line-count-deleted')?.textContent).toBe('−1');
   expect(app.container.querySelector('button')?.textContent).toBe('Commit');

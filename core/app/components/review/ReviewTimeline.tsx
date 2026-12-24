@@ -1,3 +1,4 @@
+import { Avatar, Button } from '@nkzw/design';
 import { ArrowBendUpLeftIcon } from '@phosphor-icons/react/ArrowBendUpLeft';
 import { PencilSimpleIcon } from '@phosphor-icons/react/PencilSimple';
 import { TrashIcon } from '@phosphor-icons/react/Trash';
@@ -5,9 +6,7 @@ import { memo, useEffect, useRef } from 'react';
 import type { ReviewComment } from '../../../lib/app-types.ts';
 import { isDraftFromEarlierRevision } from '../../../lib/review-comments.ts';
 import type { PullRequestDiscussionEntry, PullRequestGeneralComment } from '../../../types.ts';
-import { Avatar } from '../Avatar.tsx';
 import { renderComments } from '../BotComments.tsx';
-import { Button } from '../Button.tsx';
 import { ReadOnlyMarkdownView } from '../ReadOnlyMarkdownView.tsx';
 import { elapsed } from './format.ts';
 
@@ -94,7 +93,7 @@ export function ReviewTimeline({
         <div className="ib-row ib-error" role="alert">
           {error}
           {reload && (
-            <Button disabled={busy} onClick={reload} size="sm">
+            <Button disabled={busy} onClick={reload} size="small">
               Retry
             </Button>
           )}
@@ -123,7 +122,7 @@ export function ReviewTimeline({
             tabIndex={selected ? -1 : undefined}
           >
             <div className="ib-row">
-              <Avatar name={author.login} size="small" url={author.avatarUrl} />
+              <Avatar decorative name={author.login} size="small" url={author.avatarUrl} />
               <strong>{author.login}</strong>
               {review && (
                 <span
@@ -207,22 +206,20 @@ export function ReviewTimeline({
                     <Button
                       aria-label="Edit pending comment"
                       disabled={busy}
+                      icon={<PencilSimpleIcon />}
+                      iconOnly
                       onClick={() => edit({ comment, kind: 'edit' })}
-                      size="icon"
-                      variant="ghost"
-                    >
-                      <PencilSimpleIcon />
-                    </Button>
+                      variant="quiet"
+                    />
                   )}
                   <Button
                     aria-label="Discard pending comment"
                     disabled={busy}
+                    icon={<TrashIcon />}
+                    iconOnly
                     onClick={() => discard(comment.id)}
-                    size="icon"
-                    variant="ghost"
-                  >
-                    <TrashIcon />
-                  </Button>
+                    variant="quiet"
+                  />
                 </div>
                 {earlier && <span className="ib-error">Earlier revision</span>}
                 <Body author="you" body={comment.body} />

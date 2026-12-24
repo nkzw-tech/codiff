@@ -157,13 +157,13 @@ test('switches the homepage preview between desktop and terminal in both themes'
   await act(async () => root.render(<App />));
 
   const preview = container.querySelector('aside[aria-label="Codiff preview"]')!;
-  const [desktop, terminal] = preview.querySelectorAll('button');
+  const [desktop, terminal] = preview.querySelectorAll<HTMLInputElement>('input[type="radio"]');
   for (const [button, filename] of [
     [terminal, 'codiff-tui'],
     [desktop, 'codiff'],
   ] as const) {
     await click(button);
-    expect(preview.querySelector('[aria-pressed="true"]')).toBe(button);
+    expect(preview.querySelector(':checked')).toBe(button);
     expect(preview.querySelector('img')?.src).toContain(filename + '-light.webp');
     expect(
       preview.querySelector('source[media="(prefers-color-scheme: dark)"]')?.getAttribute('srcset'),
@@ -186,9 +186,9 @@ test('shows the matching authenticated account menu and signs out', async () => 
 
   expect(container.textContent).not.toContain('Continue with GitHub');
   expect(container.querySelector('.codiff-web-user-name')?.textContent).toBe('Ada Lovelace');
-  expect(container.querySelector<HTMLImageElement>('.codiff-web-user-avatar')?.src).toBe(
-    'https://example.com/avatar.png',
-  );
+  expect(
+    container.querySelector<HTMLImageElement>('.codiff-web-user-menu-trigger img.nkzw-avatar')?.src,
+  ).toBe('https://example.com/avatar.png');
   const trigger = container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');
   expect(trigger?.getAttribute('aria-label')).toBe('Account menu for Ada Lovelace');
 
@@ -202,7 +202,8 @@ test('shows the matching authenticated account menu and signs out', async () => 
 });
 
 test('keeps the account menu open when GitHub sign-out fails', async () => {
-  auth.signOut.mockRejectedValue(new Error('Network unavailable.'));
+  const request = Promise.withResolvers<void>();
+  auth.signOut.mockReturnValueOnce(request.promise);
   auth.useSession.mockReturnValue({
     data: {
       user: {
@@ -214,13 +215,26 @@ test('keeps the account menu open when GitHub sign-out fails', async () => {
   });
 
   await act(async () => root.render(<App />));
-  expect(container.querySelector('.codiff-web-user-avatar-fallback')?.textContent).toBe('AL');
+  expect(
+    container.querySelector('.codiff-web-user-menu-trigger .nkzw-avatar[data-fallback]')
+      ?.textContent,
+  ).toBe('AL');
 
   await click(container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!);
-  await click(document.body.querySelector<HTMLElement>('[role="menuitem"]')!);
+  const signOut = document.body.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+  await click(signOut);
+  expect(signOut.textContent).toBe('Sign out');
+  expect(signOut.hasAttribute('data-disabled')).toBe(true);
+  await click(signOut);
+  expect(auth.signOut).toHaveBeenCalledOnce();
 
-  expect(document.body.querySelector('[role="menuitem"]')?.textContent).toBe('Sign out');
+  await act(async () => request.reject(new Error('Network unavailable.')));
+  expect(signOut.hasAttribute('data-disabled')).toBe(false);
   expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(
     'Unable to sign out. Try again.',
   );
+
+  await click(signOut);
+  expect(auth.signOut).toHaveBeenCalledTimes(2);
+  expect(document.body.querySelector('[role="menu"]')).toBeNull();
 });

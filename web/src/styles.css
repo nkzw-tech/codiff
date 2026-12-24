@@ -45,68 +45,75 @@
   }
 }
 
-*,
-*::before,
-*::after {
-  border: 0 solid;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
+@layer base {
+  *,
+  *::before,
+  *::after {
+    border: 0 solid;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
 
-html {
-  -webkit-text-size-adjust: 100%;
-  background: var(--app-bg);
-  line-height: 1.5;
-  tab-size: 4;
-}
+  html {
+    -webkit-text-size-adjust: 100%;
+    background: var(--app-bg);
+    line-height: 1.5;
+    tab-size: 4;
+  }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
-  font-size: inherit;
-  font-weight: inherit;
-}
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
 
-a {
-  color: inherit;
-  text-decoration: inherit;
-}
+  a {
+    color: inherit;
+    text-decoration: inherit;
+  }
 
-code,
-kbd,
-samp,
-pre {
-  font-family: var(--font-mono);
-  font-feature-settings: normal;
-  font-variation-settings: normal;
-  font-size: 1em;
-}
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+    font-feature-settings: normal;
+    font-variation-settings: normal;
+    font-size: 1em;
+  }
 
-img {
-  display: block;
-  height: auto;
-  max-width: 100%;
-  vertical-align: middle;
-}
+  img {
+    display: block;
+    height: auto;
+    max-width: 100%;
+    vertical-align: middle;
+  }
 
-html,
-body,
-#root {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    -webkit-font-smoothing: antialiased;
+    background: var(--app-bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    margin: 0;
+    min-width: 320px;
+    overflow: hidden;
+  }
+}
+.codiff-web-root {
+  --nkzw-font: var(--font-sans);
+  --nkzw-mono: var(--font-mono);
   height: 100%;
-}
-
-body {
-  -webkit-font-smoothing: antialiased;
-  background: var(--app-bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-  margin: 0;
-  min-width: 320px;
-  overflow: hidden;
 }
 
 .codiff-web-page-thinking {
@@ -142,13 +149,7 @@ body {
 }
 
 .codiff-status-action {
-  background: var(--text);
-  border-radius: 6px;
-  color: var(--app-bg);
-  cursor: pointer;
-  font: 600 14px/1 var(--font-sans);
   justify-self: center;
-  padding: 11px 16px;
 }
 
 .codiff-web-viewer-error {
@@ -184,7 +185,7 @@ body {
 .codiff-web-stats-chart-card {
   background: var(--file-bg);
   border: 1px solid var(--file-border);
-  border-radius: 26px;
+  border-radius: calc(26px * var(--nkzw-radius-scale));
 }
 
 .codiff-web-stats-totals section {
@@ -245,6 +246,7 @@ body {
 .codiff-web-stats-legend span::before {
   background: var(--stats-walkthroughs, #28a57a);
   border-radius: 50%;
+  corner-shape: round;
   content: '';
   height: 8px;
   width: 8px;
@@ -296,7 +298,7 @@ body {
   animation: codiff-dashboard-pulse 1.4s ease-in-out infinite alternate;
   background: var(--file-bg);
   border: 1px solid var(--file-border);
-  border-radius: 26px;
+  border-radius: calc(26px * var(--nkzw-radius-scale));
   height: 420px;
 }
 
@@ -313,7 +315,7 @@ body {
 .codiff-web-stats-error {
   background: var(--file-bg);
   border: 1px solid var(--file-border);
-  border-radius: 26px;
+  border-radius: calc(26px * var(--nkzw-radius-scale));
   color: var(--muted);
   padding: 28px;
 }
@@ -323,10 +325,6 @@ body {
   color: var(--text);
   height: 100dvh;
   overflow: auto;
-}
-
-.codiff-web-shell * {
-  corner-shape: squircle;
 }
 
 .codiff-web-header {
@@ -362,7 +360,7 @@ body {
 }
 
 .codiff-web-brand-icon {
-  border-radius: 9px;
+  border-radius: calc(9px * var(--nkzw-radius-scale));
   display: block;
   height: 28px;
   object-fit: contain;
@@ -372,25 +370,6 @@ body {
 .codiff-web-header-spacer {
   display: flex;
   visibility: hidden;
-}
-
-.codiff-web-user-avatar {
-  border-radius: 50%;
-  flex: none;
-  height: 28px;
-  object-fit: cover;
-  width: 28px;
-}
-
-.codiff-web-user-avatar-fallback {
-  align-items: center;
-  background: var(--code-bg);
-  border: 1px solid var(--file-border);
-  color: var(--text);
-  display: inline-flex;
-  font-size: 12px;
-  font-weight: 700;
-  justify-content: center;
 }
 
 .codiff-web-user-name {
@@ -404,85 +383,32 @@ body {
 }
 
 .codiff-web-user-menu-trigger {
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 18px;
-  cursor: pointer;
-  display: inline-flex;
-  font: inherit;
-  gap: 8px;
   margin-right: -8px;
   min-width: 0;
-  padding: 4px 8px;
+  padding-inline: 8px;
 }
 
-.codiff-web-user-menu-trigger:hover,
 .codiff-web-user-menu-trigger[data-popup-open] {
-  background: var(--hover-wash);
-}
-
-.codiff-web-user-menu-trigger:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text) 45%, transparent);
-  outline-offset: 2px;
+  background: var(--nkzw-hover);
 }
 
 .codiff-web-user-menu-chevron {
-  color: var(--muted);
+  color: var(--nkzw-muted);
   flex: none;
-  transition: transform 120ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .codiff-web-user-menu-chevron {
+    transition: transform var(--nkzw-duration-fast) var(--nkzw-ease);
+  }
 }
 
 .codiff-web-user-menu-trigger[data-popup-open] .codiff-web-user-menu-chevron {
   transform: rotate(180deg);
 }
 
-.codiff-web-user-menu-positioner {
-  z-index: 100;
-}
-
-.codiff-web-user-menu-popup {
-  background: var(--file-bg);
-  border: 1px solid var(--file-border);
-  border-radius: 12px;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.16);
-  min-width: 140px;
-  outline: none;
-  padding: 5px;
-  transform-origin: var(--transform-origin);
-  transition:
-    opacity 120ms ease,
-    transform 120ms ease;
-}
-
-.codiff-web-user-menu-popup[data-starting-style],
-.codiff-web-user-menu-popup[data-ending-style] {
-  opacity: 0;
-  transform: scale(0.96);
-}
-
-.codiff-web-user-menu-item {
-  border-radius: 8px;
-  color: var(--text);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-  outline: none;
-  padding: 8px 10px;
-  user-select: none;
-}
-
-.codiff-web-user-menu-item[data-highlighted] {
-  background: var(--hover-wash);
-}
-
-.codiff-web-user-menu-item[data-disabled] {
-  cursor: wait;
-  opacity: 0.65;
-}
-
 .codiff-web-user-menu-error {
-  color: var(--danger);
+  color: var(--nkzw-danger);
   font-size: 12px;
   line-height: 1.35;
   margin: 4px 10px 6px;
@@ -526,47 +452,9 @@ body {
   width: 100%;
 }
 
-.codiff-web-guide-preview .codiff-web-segmented {
-  background: var(--code-bg);
-  border: 1px solid var(--file-border);
-  border-radius: 24px;
-  corner-shape: squircle;
-  display: grid;
-  gap: 2px;
-  grid-template-columns: repeat(2, 1fr);
-  margin-bottom: 16px;
-  padding: 2px;
-}
-
-.codiff-web-guide-preview button {
-  align-items: center;
-  background: transparent;
-  border-radius: 18px;
-  color: var(--sidebar-text);
-  corner-shape: squircle;
-  cursor: pointer;
-  display: flex;
-  font: 700 12px/1 var(--font-sans);
-  gap: 7px;
-  justify-content: center;
-  min-height: 36px;
-  padding: 0 14px;
-  white-space: nowrap;
-}
-
-.codiff-web-guide-preview button:hover,
-.codiff-web-guide-preview button[aria-pressed='true'] {
-  background: var(--hover-wash);
-  color: var(--text);
-}
-
-.codiff-web-guide-preview button[aria-pressed='true'] {
-  box-shadow: 0 0 0 1px var(--file-border);
-}
-
-.codiff-web-guide-preview button:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+.codiff-web-guide-preview .nkzw-segments {
+  margin-bottom: var(--nkzw-space-16);
+  --nkzw-height: 40px;
 }
 
 .codiff-web-guide-intro {
@@ -600,7 +488,7 @@ body {
 }
 
 .codiff-web-hero-icon {
-  border-radius: 22px;
+  border-radius: calc(22px * var(--nkzw-radius-scale));
   display: block;
   height: 76px;
   margin-bottom: 28px;
@@ -611,8 +499,7 @@ body {
 .codiff-web-cli {
   background: var(--file-bg);
   border: 1px solid var(--file-border);
-  border-radius: 28px;
-  corner-shape: squircle;
+  border-radius: calc(28px * var(--nkzw-radius-scale));
   padding: 28px;
 }
 
@@ -627,6 +514,7 @@ body {
   background: var(--code-bg);
   border: 1px solid var(--file-border);
   border-radius: 50%;
+  corner-shape: round;
   color: var(--text);
   display: flex;
   font: 700 14px/1 var(--font-mono);
@@ -655,9 +543,8 @@ body {
 .codiff-web-guide-content p code {
   -webkit-box-decoration-break: clone;
   background: var(--inline-code-bg);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--nkzw-radius-scale));
   box-decoration-break: clone;
-  corner-shape: squircle;
   padding: 2px 4px;
 }
 
@@ -669,7 +556,7 @@ body {
 .codiff-web-command {
   background: var(--code-bg);
   border: 1px solid var(--file-border);
-  border-radius: 18px;
+  border-radius: calc(18px * var(--nkzw-radius-scale));
   color: var(--text);
   margin: 18px 0 0;
   overflow-x: auto;
@@ -690,7 +577,7 @@ body {
   align-items: baseline;
   background: var(--code-bg);
   border: 1px solid var(--file-border);
-  border-radius: 18px;
+  border-radius: calc(18px * var(--nkzw-radius-scale));
   display: grid;
   gap: 16px;
   grid-template-columns: minmax(220px, 0.75fr) minmax(0, 1.25fr);

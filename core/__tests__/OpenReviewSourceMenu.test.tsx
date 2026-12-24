@@ -5,7 +5,7 @@
 import { act } from 'react';
 import { expect, test, vi } from 'vite-plus/test';
 import { OpenReviewSourceMenu } from '../app/components/OpenReviewSourceMenu.tsx';
-import { renderReact } from './helpers/react.tsx';
+import { renderReact, waitFor } from './helpers/react.tsx';
 
 test('opens the menu from the trigger and moves focus to the first action', async () => {
   await using view = await renderReact(
@@ -29,7 +29,7 @@ test('opens the menu from the trigger and moves focus to the first action', asyn
     'Open Commit',
     'Open Folder',
   ]);
-  expect(document.activeElement).toBe(items[0]);
+  await waitFor(() => expect(document.activeElement).toBe(items[0]));
 });
 
 test('renders the open menu outside the top bar so stacking contexts cannot trap it', async () => {
@@ -41,8 +41,8 @@ test('renders the open menu outside the top bar so stacking contexts cannot trap
 
   const menu = queryMenu();
   expect(menu).not.toBeNull();
-  expect(view.container.contains(menu)).toBe(false);
-  expect(menu?.parentElement).toBe(document.body);
+  expect(menu?.closest('.open-review-source-menu')).toBeNull();
+  expect(menu?.closest('.nkzw-portal')?.parentElement).toBe(view.container);
 });
 
 test('selecting an action reports its kind and closes the menu', async () => {
@@ -72,19 +72,19 @@ test('arrow keys move through the actions and wrap around', async () => {
   const [pullRequest, branch, commit, folder] = getMenuItems();
 
   await pressKey('ArrowDown');
-  expect(document.activeElement).toBe(branch);
+  await waitFor(() => expect(document.activeElement).toBe(branch));
   await pressKey('ArrowDown');
-  expect(document.activeElement).toBe(commit);
+  await waitFor(() => expect(document.activeElement).toBe(commit));
   await pressKey('ArrowDown');
-  expect(document.activeElement).toBe(folder);
+  await waitFor(() => expect(document.activeElement).toBe(folder));
   await pressKey('ArrowDown');
-  expect(document.activeElement).toBe(pullRequest);
+  await waitFor(() => expect(document.activeElement).toBe(pullRequest));
   await pressKey('ArrowUp');
-  expect(document.activeElement).toBe(folder);
+  await waitFor(() => expect(document.activeElement).toBe(folder));
   await pressKey('Home');
-  expect(document.activeElement).toBe(pullRequest);
+  await waitFor(() => expect(document.activeElement).toBe(pullRequest));
   await pressKey('End');
-  expect(document.activeElement).toBe(folder);
+  await waitFor(() => expect(document.activeElement).toBe(folder));
 });
 
 test('Escape closes the menu and returns focus to the trigger', async () => {
@@ -97,7 +97,7 @@ test('Escape closes the menu and returns focus to the trigger', async () => {
   await pressKey('Escape');
 
   expect(queryMenu()).toBeNull();
-  expect(document.activeElement).toBe(trigger);
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
 test('opens the folder picker from a separated menu action', async () => {
@@ -119,23 +119,38 @@ test('opens the folder picker from a separated menu action', async () => {
   expect(queryMenu()).toBeNull();
 });
 
-test('Tab hands focus back to the trigger so traversal continues from the top bar', async () => {
+test('Tab continues after the trigger and Shift+Tab returns to it', async () => {
   await using view = await renderReact(
-    <OpenReviewSourceMenu onOpen={() => {}} onOpenFolder={() => {}} />,
+    <>
+      <OpenReviewSourceMenu onOpen={() => {}} onOpenFolder={() => {}} />
+      <button type="button">Next</button>
+    </>,
   );
   const trigger = getTrigger(view.container);
+  const next = trigger.parentElement!.nextElementSibling;
 
-  await click(trigger);
-  await pressKey('Tab');
-
-  expect(queryMenu()).toBeNull();
-  expect(document.activeElement).toBe(trigger);
-
-  await click(trigger);
-  await pressKey('Tab', { shiftKey: true });
-
-  expect(queryMenu()).toBeNull();
-  expect(document.activeElement).toBe(trigger);
+  for (const shiftKey of [false, true]) {
+    trigger.focus();
+    await click(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(getMenuItems()[0]));
+    const tab = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'Tab',
+      shiftKey,
+    });
+    await act(async () => {
+      // jsdom does not perform native Tab traversal into the popup's focus guards.
+      if (document.activeElement?.dispatchEvent(tab)) {
+        const guards = view.container.querySelectorAll<HTMLElement>(
+          '[data-base-ui-focus-guard][data-type="inside"]',
+        );
+        guards[shiftKey ? 0 : 1].focus();
+      }
+    });
+    await waitFor(() => expect(queryMenu()).toBeNull());
+    expect(document.activeElement).toBe(shiftKey ? trigger : next);
+  }
 });
 
 test('clicking outside dismisses the menu without opening anything', async () => {
@@ -178,7 +193,7 @@ async function click(element: HTMLElement) {
 async function pressKey(key: string, { shiftKey = false } = {}) {
   await act(async () => {
     document.activeElement?.dispatchEvent(
-      new KeyboardEvent('keydown', { bubbles: true, key, shiftKey }),
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, shiftKey }),
     );
   });
 }

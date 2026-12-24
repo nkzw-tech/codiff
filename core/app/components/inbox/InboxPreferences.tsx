@@ -1,3 +1,16 @@
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Field,
+  Notification,
+  RadioGroup,
+  SearchField,
+  Select,
+  Settings,
+  Switch,
+  TextField,
+} from '@nkzw/design';
 import { BellIcon } from '@phosphor-icons/react/Bell';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { ChatTextIcon } from '@phosphor-icons/react/ChatText';
@@ -11,43 +24,42 @@ import type { CodiffConfig, CodiffKeymap, CodiffSettings } from '../../../config
 import type { InboxRepository, InboxSettings, ReviewThread } from '../../../inbox.ts';
 import { getAgentLabel } from '../../../lib/app-constants.ts';
 import { useInboxActions, useInboxSettings, useInboxSubscriptions } from '../../data/inbox.ts';
-import { Button } from '../Button.tsx';
 import { MarkdownEditor } from '../LazyMarkdownEditor.tsx';
-import { ChangeBanner } from '../Panels.tsx';
-import { Select } from '../Select.tsx';
 import {
-  SettingsLayout,
-  Toggle,
   SettingChoice,
   AppearanceSettings,
   DiffSettings,
   appearanceCategory,
   diffsCategory,
   shortcutsCategory,
-} from '../SettingsLayout.tsx';
+} from '../ReviewPreferences.tsx';
 import { ShortcutRecorder } from '../ShortcutRecorder.tsx';
 import { message, type Actions } from './model.ts';
 import { NotificationScope, NotificationSettings, Teach } from './NotificationSettings.tsx';
 import { OwnerList, useAvailableRepositories } from './OwnerList.tsx';
-import { Sheet, useOperation } from './Parts.tsx';
+import { useOperation } from './Parts.tsx';
 import { RepositorySync, ThreadCard, ThreadPicker } from './ReviewThreads.tsx';
 const categories = [
-  ['settings', 'General', GearIcon],
+  { icon: <GearIcon />, label: 'General', value: 'settings' },
   appearanceCategory,
   diffsCategory,
-  ['comments', 'Comments', ChatTextIcon],
-  ['agents', 'Agents', RobotIcon],
+  { icon: <ChatTextIcon />, label: 'Comments', value: 'comments' },
+  { icon: <RobotIcon />, label: 'Agents', value: 'agents' },
   shortcutsCategory,
-  ['inbox', 'Inbox', TrayIcon],
-  ['notifications', 'Notifications', BellIcon],
-  ['rules', 'Automation', SlidersHorizontalIcon],
+  { icon: <TrayIcon />, label: 'Inbox', value: 'inbox' },
+  { icon: <BellIcon />, label: 'Notifications', value: 'notifications' },
+  { icon: <SlidersHorizontalIcon />, label: 'Automation', value: 'rules' },
 ] as const;
-type Section = (typeof categories)[number][0];
+type Section = (typeof categories)[number]['value'];
 const agents = ['codex', 'claude', 'opencode', 'pi', 'agy'] as const;
 const policy = [
-  ['monitor', 'Monitor', 'Track pull requests and checks.'],
-  ['review', 'Review', 'Review revisions and prepare feedback.'],
-  ['automate', 'Automate', 'Start a discussion for actionable findings.'],
+  { description: 'Track pull requests and checks.', label: 'Monitor', value: 'monitor' },
+  { description: 'Review revisions and prepare feedback.', label: 'Review', value: 'review' },
+  {
+    description: 'Start a discussion for actionable findings.',
+    label: 'Automate',
+    value: 'automate',
+  },
 ] as const;
 
 function RepositoryPicker({
@@ -101,17 +113,16 @@ function RepositoryPicker({
           {selected.length} selected
         </span>
       </div>
-      <input
-        aria-label="Search repositories"
-        onChange={(e) => search(e.target.value)}
+      <SearchField
+        label="Search repositories"
+        onChange={search}
         placeholder="Find a repository or enter owner/repository"
-        type="search"
         value={query}
       />
       {error && (
         <p className="ib-error">
           {error}{' '}
-          <Button disabled={busy} onClick={retry} size="sm">
+          <Button disabled={busy} onClick={retry}>
             Retry
           </Button>
         </p>
@@ -125,20 +136,23 @@ function RepositoryPicker({
           />
           <div aria-label={current} key={current} role="group">
             {groups.get(current)?.map((r) => (
-              <label className="ib-row ib-choice" key={r.repo.toLowerCase()}>
-                <input
+              <div className="ib-choice" key={r.repo.toLowerCase()}>
+                <Checkbox
                   aria-label={r.repo}
                   checked={checked.has(r.repo.toLowerCase())}
-                  onChange={(event) => change(r, event.target.checked)}
-                  type="checkbox"
+                  label={
+                    <>
+                      <span className="ib-ellipsis" title={r.repo}>
+                        {r.repo.split('/')[1]}
+                      </span>
+                      {r.webhooks !== undefined && checked.has(r.repo.toLowerCase()) && (
+                        <RepositorySync webhooks={r.webhooks} />
+                      )}
+                    </>
+                  }
+                  onChange={(checked) => change(r, checked)}
                 />
-                <span className="ib-ellipsis" title={r.repo}>
-                  {r.repo.split('/')[1]}
-                </span>
-                {r.webhooks !== undefined && checked.has(r.repo.toLowerCase()) && (
-                  <RepositorySync webhooks={r.webhooks} />
-                )}
-              </label>
+              </div>
             ))}
           </div>
         </div>
@@ -170,9 +184,9 @@ function WebhookDialog({ close, current }: { close: () => void; current: InboxSe
       setPairing('');
     });
   return (
-    <Sheet
+    <Dialog
       busy={busy}
-      close={close}
+      className="ib ib-sheet ib-webhooks"
       footer={
         <>
           <Button
@@ -182,14 +196,14 @@ function WebhookDialog({ close, current }: { close: () => void; current: InboxSe
                 await invoke({ slug: slug.trim() || undefined, verb: 'install' });
               })
             }
-            variant="ghost"
+            variant="quiet"
           >
             <GithubLogoIcon size={16} />
             Install GitHub App
           </Button>
           <span className="ib-sp" />
           {(current.connected || current.relayUrl) && (
-            <Button disabled={busy} onClick={() => void disconnect()} variant="ghost">
+            <Button disabled={busy} onClick={() => void disconnect()} variant="quiet">
               Disconnect
             </Button>
           )}
@@ -200,7 +214,12 @@ function WebhookDialog({ close, current }: { close: () => void; current: InboxSe
           )}
         </>
       }
-      kind="ib-webhooks"
+      onOpenChange={(open) => {
+        if (!open) {
+          close();
+        }
+      }}
+      open
       title="GitHub webhooks"
     >
       <div className="ib-pad">
@@ -214,28 +233,32 @@ function WebhookDialog({ close, current }: { close: () => void; current: InboxSe
         ) : (
           <p>Install the GitHub App on your selected repositories, then connect this device.</p>
         )}
-        <label className="ib-row ib-setting">
-          Relay URL
-          <input
-            disabled={busy || !!current.relayUrl}
-            onChange={(e) => setRelay(e.target.value)}
-            placeholder="https://codiff.dev"
-            type="url"
-            value={relayUrl}
-          />
-        </label>
-        <label className="ib-row ib-setting">
-          GitHub App slug
-          <input
-            disabled={busy}
-            onChange={(e) => setSlug(e.target.value)}
-            placeholder="codiff-app"
-            value={slug}
-          />
-        </label>
+        <Field label="Relay URL" layout="inline">
+          {(control) => (
+            <TextField
+              {...control}
+              disabled={busy || !!current.relayUrl}
+              onChange={(e) => setRelay(e.target.value)}
+              placeholder="https://codiff.dev"
+              type="url"
+              value={relayUrl}
+            />
+          )}
+        </Field>
+        <Field label="GitHub App slug" layout="inline">
+          {(control) => (
+            <TextField
+              {...control}
+              disabled={busy}
+              onChange={(e) => setSlug(e.target.value)}
+              placeholder="codiff-app"
+              value={slug}
+            />
+          )}
+        </Field>
         {error}
       </div>
-    </Sheet>
+    </Dialog>
   );
 }
 
@@ -303,7 +326,7 @@ function usePreferenceEdits(notify: Actions['notify']) {
   return { clearFailure: () => report(''), draft, failure, finishTyping, persist, save, type };
 }
 
-export function Settings({
+export function InboxPreferences({
   close,
   config,
   initial,
@@ -380,7 +403,7 @@ export function Settings({
     update(next);
   };
 
-  const { busy, clearError, error, run } = useOperation();
+  const { busy, clearError, error, errorMessage, run } = useOperation();
   const dirtyRepos = edits.size > 0;
   const set = <K extends keyof CodiffSettings>(key: K, value: CodiffSettings[K]) =>
     void save({ settings: { [key]: value } });
@@ -395,14 +418,16 @@ export function Settings({
     />
   );
   const text = (key: keyof CodiffSettings, label: string, hint = '') => (
-    <label className="ib-row ib-setting">
-      {label}
-      <input
-        onChange={(e) => input(key, e.target.value)}
-        placeholder={hint}
-        value={String(settings[key] ?? '')}
-      />
-    </label>
+    <Field label={label} layout="inline">
+      {(control) => (
+        <TextField
+          {...control}
+          onChange={(e) => input(key, e.target.value)}
+          placeholder={hint}
+          value={String(settings[key] ?? '')}
+        />
+      )}
+    </Field>
   );
   const markdown = (
     key: 'walkthroughPrompt' | 'reviewCommentsPrefix',
@@ -422,15 +447,16 @@ export function Settings({
     </div>
   );
   const toggle = (key: keyof CodiffSettings, label: string) => (
-    <Toggle label={label} set={(v) => set(key, v)} value={!!settings[key]} />
+    <Switch checked={!!settings[key]} label={label} onChange={(v) => set(key, v)} />
   );
   const preference = (
     key: 'runAtLogin' | 'notifications' | 'prepareFeedback' | 'reviewNewRevisions',
     label: string,
   ) => (
-    <Toggle
+    <Switch
+      checked={!!inbox[key]}
       label={label}
-      set={(value) => {
+      onChange={(value) => {
         if (onboarding || key === 'prepareFeedback' || key === 'reviewNewRevisions') {
           stage(key, value);
         } else if (key === 'runAtLogin') {
@@ -441,7 +467,6 @@ export function Settings({
           void persist(() => invoke({ notifications: value, verb: 'settings' }));
         }
       }}
-      value={!!inbox[key]}
     />
   );
   const agent = onboarding || section === 'rules' ? inbox.agent : settings.agentBackend;
@@ -497,39 +522,42 @@ export function Settings({
         editThreads(next);
         back();
       }}
+      key={picking.repo}
       repo={picking.repo}
       reserved={reserved}
       selected={currentThread(picking)?.id}
     />
   );
   const agentChoice = (
-    <label className="ib-row ib-setting">
-      Agent
-      <Select
-        onChange={(value) => {
-          if (onboarding || section === 'rules') {
-            stage('agent', value as typeof agent);
-          } else {
-            stage('agent', saved.agent);
-            set('agentBackend', value as typeof agent);
-          }
-        }}
-        value={agent}
-      >
-        {agents.map((id) => (
-          <option key={id} value={id}>
-            {getAgentLabel(id)}
-          </option>
-        ))}
-      </Select>
-    </label>
+    <Field label="Agent" layout="inline">
+      {(control) => (
+        <Select
+          {...control}
+          onChange={(value) => {
+            if (onboarding || section === 'rules') {
+              stage('agent', value as typeof agent);
+            } else {
+              stage('agent', saved.agent);
+              set('agentBackend', value as typeof agent);
+            }
+          }}
+          value={agent}
+        >
+          {agents.map((id) => (
+            <option key={id} value={id}>
+              {getAgentLabel(id)}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
   );
   const connection = (
     <Button
       aria-haspopup="dialog"
       disabled={busy}
       onClick={() => showWebhooks(true)}
-      variant="ghost"
+      variant="quiet"
     >
       <GithubLogoIcon size={16} />
       GitHub webhooks
@@ -636,18 +664,19 @@ export function Settings({
   const controls = (
     <>
       {reviewNote}
-      <label className="ib-row ib-setting">
-        Initial reviews
-        <Select
-          label="Initial reviews"
-          onChange={(value) => stage('initialReview', value as InboxSettings['initialReview'])}
-          value={inbox.initialReview ?? 'new'}
-        >
-          <option value="new">New activity only</option>
-          <option value="24h">Last 24 hours</option>
-          <option value="all">All open PRs</option>
-        </Select>
-      </label>
+      <Field label="Initial reviews" layout="inline">
+        {(control) => (
+          <Select
+            {...control}
+            onChange={(value) => stage('initialReview', value as InboxSettings['initialReview'])}
+            value={inbox.initialReview ?? 'new'}
+          >
+            <option value="new">New activity only</option>
+            <option value="24h">Last 24 hours</option>
+            <option value="all">All open PRs</option>
+          </Select>
+        )}
+      </Field>
       {preference('reviewNewRevisions', 'Review new revisions')}
       {preference('prepareFeedback', 'Prepare feedback')}
     </>
@@ -668,9 +697,10 @@ export function Settings({
     ),
     appearance: (
       <AppearanceSettings input={input} preferences={settings} set={set}>
-        <Toggle
+        <Switch
+          checked={typeof theme !== 'string'}
           label="Separate light and dark code themes"
-          set={(split) =>
+          onChange={(split) =>
             set(
               'codeTheme',
               split
@@ -680,18 +710,23 @@ export function Settings({
                   : (theme.light ?? ''),
             )
           }
-          value={typeof theme !== 'string'}
         />
         {typeof theme === 'string'
           ? text('codeTheme', 'Code theme', 'Built in')
           : (['light', 'dark'] as const).map((k) => (
-              <label className="ib-row ib-setting" key={k}>
-                {k === 'light' ? 'Light' : 'Dark'} code theme
-                <input
-                  onChange={(e) => input('codeTheme', { ...theme, [k]: e.target.value })}
-                  value={theme[k] || ''}
-                />
-              </label>
+              <Field
+                key={k}
+                label={k === 'light' ? 'Light code theme' : 'Dark code theme'}
+                layout="inline"
+              >
+                {(control) => (
+                  <TextField
+                    {...control}
+                    onChange={(e) => input('codeTheme', { ...theme, [k]: e.target.value })}
+                    value={theme[k] || ''}
+                  />
+                )}
+              </Field>
             ))}
       </AppearanceSettings>
     ),
@@ -719,21 +754,13 @@ export function Settings({
     rules: (
       <>
         {agentChoice}
-        {policy.map(([value, label, detail]) => (
-          <button
-            aria-pressed={inbox.automation === value}
-            className="ib-policy ib-row"
-            key={value}
-            onClick={() => stage('automation', value)}
-            type="button"
-          >
-            <span className="ib-sp">
-              <strong>{label}</strong>
-              <span className="ib-sub">{detail}</span>
-            </span>
-            <span className="ib-radio" />
-          </button>
-        ))}
+        <RadioGroup
+          label="Review policy"
+          name="automation"
+          onChange={(value) => stage('automation', value as (typeof policy)[number]['value'])}
+          options={policy}
+          value={inbox.automation}
+        />
         {controls}
       </>
     ),
@@ -784,17 +811,25 @@ export function Settings({
     section === 'inbox'
       ? dirtyRepos || (codex && threadEdits.size > 0)
       : section === 'rules' && Object.keys(patch).length > 0;
+  const detail =
+    section === 'notifications' && teaching !== undefined ? (
+      <Teach back={() => educate(undefined)} notify={notify} target={teaching} />
+    ) : (
+      picker
+    );
   const form = onboarding ? (
     <section className="ib-setup">
       <div className="ib-stack ib-setup-form">
         {reposView}
-        <label className="ib-row ib-setting">
-          GitHub notifications
-          <NotificationScope
-            set={(scope) => stage('notificationScope', scope)}
-            value={inbox.notificationScope}
-          />
-        </label>
+        <Field label="GitHub notifications" layout="inline">
+          {(control) => (
+            <NotificationScope
+              {...control}
+              set={(scope) => stage('notificationScope', scope)}
+              value={inbox.notificationScope}
+            />
+          )}
+        </Field>
         {agentChoice}
         {cards}
         {controls}
@@ -813,69 +848,83 @@ export function Settings({
       </div>
     </section>
   ) : (
-    <SettingsLayout
-      actions={
-        <>
-          {section === 'inbox' && codex && subscriptions.length > 0 && !(editingRepos && dirty) && (
-            <Button
-              aria-expanded={editingRepos}
-              onClick={() => editRepos(!editingRepos)}
-              size="sm"
-              variant="ghost"
-            >
-              {editingRepos ? 'Done' : 'Edit repositories'}
-            </Button>
-          )}
-          {dirty && (
-            <Button disabled={busy} onClick={() => void apply()} size="sm">
-              Apply
-            </Button>
-          )}
-        </>
-      }
+    <Dialog
       busy={busy}
-      categories={categories}
-      close={close}
-      customPage={
-        section === 'notifications' && teaching !== undefined ? (
-          <Teach back={() => educate(undefined)} notify={notify} target={teaching} />
-        ) : (
-          picker
-        )
-      }
-      notice={
-        (failure || error) && (
-          <ChangeBanner
-            className="ib-change-banner ib-settings-notice"
-            onDismiss={() => {
-              clearFailure();
-              clearError();
-            }}
-            role="alert"
-          >
-            {failure ? <p>{failure}</p> : error}
-          </ChangeBanner>
-        )
-      }
-      onBlur={finishTyping}
-      onSelect={(id) => {
-        back();
-        educate(undefined);
-        pick(id);
+      className="ib ib-sheet ib-settings"
+      onOpenChange={(open) => {
+        if (!open) {
+          close();
+        }
       }}
-      pageKey={picking?.repo}
-      section={section}
+      open
+      title="Settings"
     >
-      {pages[section]}
-    </SettingsLayout>
+      <Settings<Section>
+        actions={
+          <>
+            {section === 'inbox' &&
+              codex &&
+              subscriptions.length > 0 &&
+              !(editingRepos && dirty) && (
+                <Button
+                  aria-expanded={editingRepos}
+                  onClick={() => editRepos(!editingRepos)}
+                  variant="quiet"
+                >
+                  {editingRepos ? 'Done' : 'Edit repositories'}
+                </Button>
+              )}
+            {dirty && (
+              <Button disabled={busy} onClick={() => void apply()}>
+                Apply
+              </Button>
+            )}
+          </>
+        }
+        heading={detail ? null : undefined}
+        inert={busy}
+        onBlur={finishTyping}
+        onChange={(id) => {
+          back();
+          educate(undefined);
+          pick(id);
+        }}
+        sections={categories}
+        value={section}
+      >
+        {detail ?? pages[section]}
+      </Settings>
+      {(failure || errorMessage) && (
+        <Notification
+          className="ib-change-banner ib-settings-notice"
+          dismissLabel="Dismiss error"
+          onDismiss={() => {
+            clearFailure();
+            clearError();
+          }}
+          role="alert"
+        >
+          {failure || errorMessage}
+        </Notification>
+      )}
+    </Dialog>
   );
   return (
     <>
       {form}
       {onboarding && picking && (
-        <Sheet close={back} title={picking.repo}>
+        <Dialog
+          className="ib ib-sheet"
+          onOpenChange={(open) => {
+            if (!open) {
+              back();
+            }
+          }}
+          open
+          title={picking.repo}
+        >
           <div className="ib-pad">{picker}</div>
-        </Sheet>
+        </Dialog>
       )}
       {webhooks && <WebhookDialog close={() => showWebhooks(false)} current={current} />}
     </>

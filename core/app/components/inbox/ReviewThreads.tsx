@@ -1,16 +1,15 @@
+import { Button, SearchField } from '@nkzw/design';
 import { ArrowsClockwiseIcon } from '@phosphor-icons/react/ArrowsClockwise';
 import { ArrowSquareOutIcon } from '@phosphor-icons/react/ArrowSquareOut';
 import { CaretLeftIcon } from '@phosphor-icons/react/CaretLeft';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { ChatTextIcon } from '@phosphor-icons/react/ChatText';
 import { CheckIcon } from '@phosphor-icons/react/Check';
-import { MagnifyingGlassIcon } from '@phosphor-icons/react/MagnifyingGlass';
 import { PlusIcon } from '@phosphor-icons/react/Plus';
 import { WebhooksLogoIcon } from '@phosphor-icons/react/WebhooksLogo';
 import { useEffect, useState } from 'react';
 import type { InboxRepository, ReviewThread, ReviewThreadOption } from '../../../inbox.ts';
 import { useInboxActions } from '../../data/inbox.ts';
-import { Button } from '../Button.tsx';
 import { elapsed, message, type Actions } from './model.ts';
 
 export function ThreadLink({
@@ -218,7 +217,7 @@ function ThreadResults({
             setBusy(true);
             load({ cursor });
           }}
-          size="sm"
+          size="small"
         >
           {error ? 'Retry' : 'Load more'}
         </Button>
@@ -243,23 +242,17 @@ export function ThreadPicker({ back, ...props }: ThreadChoice & { back?: () => v
     <>
       {back && (
         <div className="ib-row">
-          <Button aria-label="Back to Inbox settings" onClick={back} size="icon" variant="ghost">
-            <CaretLeftIcon />
-          </Button>
+          <Button
+            aria-label="Back to Inbox settings"
+            icon={<CaretLeftIcon />}
+            iconOnly
+            onClick={back}
+            variant="quiet"
+          />
           <strong className="ib-ellipsis">{props.repo}</strong>
         </div>
       )}
-      <label className="ib-search">
-        <MagnifyingGlassIcon />
-        <input
-          aria-label="Search Codex threads"
-          autoFocus
-          onChange={(event) => search(event.target.value)}
-          placeholder="Search Codex threads"
-          type="search"
-          value={query}
-        />
-      </label>
+      <SearchField autoFocus label="Search Codex threads" onChange={search} value={query} />
       <ThreadResults {...props} key={query.trim()} query={query.trim()} />
     </>
   );
