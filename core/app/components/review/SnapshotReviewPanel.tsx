@@ -229,6 +229,7 @@ export function SnapshotReviewPanel(props: Props) {
           defaultBranch={source.defaultBranch}
         />
       }
+      terminal={closed}
       timeline={{
         discard,
         edit,

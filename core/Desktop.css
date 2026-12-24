@@ -1,3 +1,33 @@
+/* Apollo mounts dialogs alongside the root. Keep sticky content and banners below them. */
+#root {
+  isolation: isolate;
+}
+
+/* Electron's backdrop filter leaves sharp text on transparent window regions.
+   Give it an opaque surface while a modal covers the macOS title bar and sidebar. */
+html[data-codiff-platform='darwin'] body:has(> .nkzw-portal > .nkzw-backdrop) > #root {
+  background: var(--app-bg);
+}
+
+/* Blur the workspace once, behind the frontmost dialog. */
+.nkzw-backdrop {
+  --nkzw-backdrop-blur: 4px;
+}
+.nkzw-dialog {
+  background: var(--nkzw-surface);
+  backdrop-filter: none;
+}
+.nkzw-portal:has(~ .nkzw-portal > .nkzw-backdrop) > .nkzw-backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+/* Draw the next backdrop above the previous popup without fading from clear. */
+.nkzw-portal:has(> .nkzw-backdrop) ~ .nkzw-portal > .nkzw-backdrop {
+  z-index: 91;
+  opacity: 1;
+  transition: none;
+}
+
 /* Keep the native title bar draggable before the app's toolbar is available.
    Attach this to the root so loading animations and transforms cannot move it. */
 #root:empty::before,

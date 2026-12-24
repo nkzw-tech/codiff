@@ -5520,13 +5520,23 @@ test('Settings writes individual preferences immediately and flushes typing on c
   await waitFor(() => expect(query('.ib-workspace .ib-activity')).toBeTruthy());
   expect(query('.ib-workspace .ib-activity').textContent).toBe('');
   await click('.ib-workspace [aria-label="Settings"]');
-  expect(query('.ib-settings footer')).toBeNull();
+  expect(query('.ib-settings footer button')).toBeNull();
+  expect(
+    [...app.container.querySelectorAll<HTMLAnchorElement>('.ib-settings footer a')].map((link) => [
+      link.getAttribute('aria-label'),
+      link.href,
+    ]),
+  ).toEqual([
+    ['fate', 'https://fate.technology/'],
+    ['Apollo', 'https://design.nakazawa.tech/'],
+    ['Nakazawa Tech', 'https://nakazawa.tech/'],
+  ]);
   await click('.ib-settings [role="switch"]');
   expect(inbox).toHaveBeenCalledWith({
     settings: { checkForUpdates: !config.settings.checkForUpdates },
     verb: 'preferences',
   });
-  await click('.ib-settings label:last-child [role="switch"]');
+  await click('.ib-settings label:last-of-type [role="switch"]');
   expect(inbox).toHaveBeenCalledWith({ notifications: true, verb: 'settings' });
   const editor = app.container.querySelector<HTMLInputElement>('.ib-settings input')!;
   await setInputValue(editor, 'ze');
@@ -6758,6 +6768,7 @@ test('Inbox setup subscribes only checked repositories, starts the daemon and fi
   expect(setup.querySelector('h2')?.textContent).toBe('Choose repositories');
   expect(setup.querySelector('details')).toBeNull();
   expect(app.container.querySelector('.ib-workspace .sidebar-toggle-button')).toBeNull();
+  expect(app.container.querySelector('.ib-workspace .review-mode-count')).toBeNull();
   expect(
     app.container.querySelector('.ib-workspace > .review-top-bar .review-mode-control'),
   ).toBeTruthy();
@@ -6882,9 +6893,10 @@ test.each(['tracked', 'untracked', 'stale response', 'overlapping sync', 'new he
     await act(async () => changed?.());
     expect(merge()).toBeUndefined();
     expect(query('.ib-pr-head [data-status="merged"]')).toBeTruthy();
-    const discussion = query('.ib-pr-head [aria-label="Discussion"]');
-    expect(discussion.textContent).toBe('Discussion');
+    const discussion = query('.ib-pr-head [aria-label="Discuss"]');
+    expect(discussion.textContent).toBe('Discuss');
     await act(async () => discussion.click());
+    expect(query('.ib-review header strong').textContent).toBe('Discuss');
     expect(query('.ib-review .ib-timeline')).toBeTruthy();
     expect(query('.ib-review .ib-approve').disabled).toBe(true);
     expect(query('.review-source-title .ib-title').textContent).toContain(inboxPR.title);
@@ -7354,7 +7366,7 @@ test('Inbox restores the row and badge if an optimistic removal fails', async ()
   });
   await using app = await renderReact(<App />);
   const row = () => app.container.querySelector('.ib-item');
-  const badge = () => app.container.querySelector('.ib-workspace .review-mode-count')?.textContent;
+  const badge = () => app.container.querySelector('.ib-workspace .review-mode-count');
   await waitFor(() => expect(row()).toBeTruthy());
   await act(async () =>
     app.container.querySelector<HTMLButtonElement>('[aria-label="More actions for #9"]')!.click(),
@@ -7364,10 +7376,10 @@ test('Inbox restores the row and badge if an optimistic removal fails', async ()
   )!;
   await act(async () => remove.click());
   await waitFor(() => expect(row()).toBeNull());
-  expect(badge()).toBe('');
+  expect(badge()).toBeNull();
   await act(async () => pending.reject(new Error('Storage unavailable')));
   await waitFor(() => expect(row()).toBeTruthy());
-  expect(badge()).toBe('1');
+  expect(badge()?.textContent).toBe('1');
   expect(app.container.querySelector('.ib-menu [role="alert"]')?.textContent).toContain(
     'Storage unavailable',
   );

@@ -295,7 +295,7 @@ export function currentPR(source: ReviewSource | undefined): InboxItem | null {
     id,
     number,
     repo,
-    status: source.merged ? 'merged' : 'waiting',
+    status: source.merged || source.mergeState?.status === 'merged' ? 'merged' : 'waiting',
     title: source.title || 'Pull request',
     updatedAt: 0,
     url: source.url,

@@ -231,13 +231,13 @@ export function ReviewComposer({
   };
   const { failure, reload, value } = data;
   const target = latest ?? item;
+  const terminal =
+    item.closed || item.status === 'merged' || target.closed || target.status === 'merged';
   return (
     <ReviewPanel
       action={action}
       base={item.baseSha}
-      blocked={
-        item.closed || item.status === 'merged' || target.closed || target.status === 'merged'
-      }
+      blocked={terminal}
       body={body}
       close={close}
       discussion={discussion}
@@ -265,6 +265,7 @@ export function ReviewComposer({
           defaultBranch={target.defaultBranch}
         />
       }
+      terminal={terminal}
       timeline={
         timeline
           ? {

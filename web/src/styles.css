@@ -45,7 +45,8 @@
   }
 }
 
-@layer base {
+/* Match the reset layer in core/App.css regardless of stylesheet order. */
+@layer nkzw.base {
   *,
   *::before,
   *::after {

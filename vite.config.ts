@@ -68,7 +68,8 @@ export default defineConfig({
   },
   pack: {
     copy: [
-      { from: 'fonts', to: 'dist' },
+      // The bundled Apollo stylesheet references ./fonts/FiraCode-*.woff2.
+      { from: 'fonts/firacode', rename: 'fonts', to: 'dist' },
       { from: 'App.css.d.ts', rename: 'styles.css.d.ts', to: 'dist' },
     ],
     deps: {

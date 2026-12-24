@@ -260,7 +260,7 @@ function NotificationPreview({ groups }: { groups: ReturnType<typeof breakdown> 
       </div>
       <small className="ib-sub">
         {group === 'Hidden'
-          ? 'Hidden threads skip triage on this device.'
+          ? 'Hidden threads stay on GitHub and skip triage on this device.'
           : group === 'Ignored'
             ? 'Triage rules and conversations you ignored.'
             : 'Based on the latest sync. Previewing keeps threads unread.'}
@@ -367,7 +367,7 @@ export function NotificationSettings({
   }
   return (
     <>
-      <section className="ib-triage-card ib-device-card">
+      <section className="ib-device-card">
         <div aria-busy={enabled && job?.status === 'running'} className="ib-row">
           <LaptopIcon />
           <strong>On this device</strong>
@@ -417,13 +417,41 @@ export function NotificationSettings({
           </span>
           <CaretRightIcon />
         </button>
-        <small className="ib-sub">
-          {enabled
-            ? 'Hidden threads stay on GitHub and skip triage.'
-            : 'Choose an activity level to turn on notifications.'}
-        </small>
+        <Field label="Desktop alerts" layout="inline">
+          {(control) => (
+            <Select
+              {...control}
+              aria-label="Desktop notifications"
+              onChange={(value) =>
+                void change({
+                  notificationDesktop: value === 'all',
+                  notificationSecurity: value === 'security',
+                })
+              }
+              value={
+                settings.notificationDesktop
+                  ? 'all'
+                  : settings.notificationSecurity
+                    ? 'security'
+                    : 'off'
+              }
+            >
+              <option value="off">Off</option>
+              <option value="security">Security alerts only</option>
+              <option value="all">All</option>
+            </Select>
+          )}
+        </Field>
+        <Switch
+          checked={!!settings.hideCollapsedCounts}
+          label="Hide counts on collapsed sections"
+          onChange={(v) => void change({ hideCollapsedCounts: v })}
+        />
+        {!enabled && (
+          <small className="ib-sub">Choose an activity level to turn on notifications.</small>
+        )}
       </section>
-      <section className="ib-triage-card ib-device-card">
+      <section className="ib-device-card">
         <div className="ib-row">
           <RobotIcon />
           <strong>Triage</strong>
@@ -456,11 +484,8 @@ export function NotificationSettings({
           </span>
           <CaretRightIcon />
         </button>
-        <small className="ib-sub">
-          Rules can ignore threads or move pull requests to Your decision on this device.
-        </small>
       </section>
-      <section className="ib-triage-card ib-device-card">
+      <section className="ib-device-card">
         <div className="ib-row">
           <GithubLogoIcon />
           <strong>GitHub sync</strong>
@@ -475,38 +500,7 @@ export function NotificationSettings({
           label="Mark as done on GitHub"
           onChange={(v) => void change({ notificationDone: v })}
         />
-        <small className="ib-sub">These actions also update GitHub and other synced devices.</small>
       </section>
-      <Field label="Desktop alerts" layout="inline">
-        {(control) => (
-          <Select
-            {...control}
-            aria-label="Desktop notifications"
-            onChange={(value) =>
-              void change({
-                notificationDesktop: value === 'all',
-                notificationSecurity: value === 'security',
-              })
-            }
-            value={
-              settings.notificationDesktop
-                ? 'all'
-                : settings.notificationSecurity
-                  ? 'security'
-                  : 'off'
-            }
-          >
-            <option value="off">Off</option>
-            <option value="security">Security alerts only</option>
-            <option value="all">All</option>
-          </Select>
-        )}
-      </Field>
-      <Switch
-        checked={!!settings.hideCollapsedCounts}
-        label="Hide counts on collapsed sections"
-        onChange={(v) => void change({ hideCollapsedCounts: v })}
-      />
       {enabled && preview}
       <EmailFilters notify={notify} />
     </>

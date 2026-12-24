@@ -14,7 +14,7 @@ import { StatusLabel } from './Sheet.tsx';
 
 type WorkspaceMode = 'inbox' | 'review';
 
-function CountBadge({ count }: { count: number }) {
+function DiscussionCount({ count }: { count: number }) {
   return (
     <span
       aria-hidden
@@ -44,7 +44,11 @@ export function WorkspaceControls({
         {
           ariaLabel: 'Inbox',
           icon: <TrayIcon size={14} weight="bold" />,
-          indicator: count == null ? undefined : <CountBadge count={count} />,
+          indicator: count ? (
+            <span aria-hidden className="review-mode-count ib-inbox-count">
+              {count}
+            </span>
+          ) : undefined,
           label: 'Inbox',
           title: keymap ? `Inbox (${getShortcutLabel(keymap, 'switchToInbox')})` : undefined,
           value: 'inbox',
@@ -77,7 +81,7 @@ export function ReviewActions({
   queued?: boolean;
   terminal?: 'merged' | 'closed';
 }) {
-  const discussionLabel = terminal ? 'Discussion' : 'Review & discuss';
+  const discussionLabel = terminal ? 'Discuss' : 'Review & discuss';
   const description = commentCount
     ? `${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}`
     : undefined;
@@ -93,7 +97,7 @@ export function ReviewActions({
       >
         <ChatsIcon />
         <span className="ib-discussion-label">{discussionLabel}</span>
-        <CountBadge count={commentCount} />
+        <DiscussionCount count={commentCount} />
       </Button>
       {terminal ? (
         <PullRequestMergeStatusBadge

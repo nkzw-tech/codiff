@@ -1,25 +1,9 @@
-@layer base, nkzw;
 @import '@nkzw/design/apollo.css';
 @import './MarkdownEditor.css';
 @import './walkthrough.css';
 
-@layer base {
-  @font-face {
-    font-display: swap;
-    font-family: 'Fira Code';
-    font-style: normal;
-    font-weight: 400;
-    src: url('./fonts/firacode/FiraCode-Regular.woff2') format('woff2');
-  }
-
-  @font-face {
-    font-display: swap;
-    font-family: 'Fira Code';
-    font-style: normal;
-    font-weight: 600;
-    src: url('./fonts/firacode/FiraCode-SemiBold.woff2') format('woff2');
-  }
-
+/* Keep resets below Apollo's rules even when Vite emits its stylesheet first. */
+@layer nkzw.base {
   :root,
   .share-shell {
     --app-bg: #f8f8f6;
@@ -38,11 +22,9 @@
     --hover-wash: rgb(127 127 127 / 0.1);
     --copy-icon: rgb(17 17 17 / 0.62);
     --muted: rgb(17 17 17 / 0.48);
-    --sidebar-bg: rgb(255 255 255 / 0.58);
     --sidebar-border: rgb(17 17 17 / 0.1);
     --sidebar-ref: #c56e0e;
     --sidebar-text: rgb(17 17 17 / 0.76);
-    --sidebar-vibrancy-tint: rgb(255 255 255 / 0.34);
     --text: #111111;
     --tree-selection-bg: #c2e8ff50;
     --tree-selection-focus: #3d87f5;
@@ -68,11 +50,9 @@
       --hover-wash: rgb(127 127 127 / 0.14);
       --copy-icon: rgb(230 230 230 / 0.68);
       --muted: rgb(230 230 230 / 0.48);
-      --sidebar-bg: rgb(38 38 38 / 0.58);
       --sidebar-border: rgb(230 230 230 / 0.1);
       --sidebar-ref: #eb9a3d;
       --sidebar-text: rgb(230 230 230 / 0.78);
-      --sidebar-vibrancy-tint: rgb(255 255 255 / 0.06);
       --text: rgb(230 230 230);
       --tree-selection-bg: #a5a5a540;
       --tree-selection-focus: #3d87f5;
@@ -96,11 +76,9 @@
     --hover-wash: rgb(127 127 127 / 0.1);
     --copy-icon: rgb(17 17 17 / 0.62);
     --muted: rgb(17 17 17 / 0.48);
-    --sidebar-bg: rgb(255 255 255 / 0.58);
     --sidebar-border: rgb(17 17 17 / 0.1);
     --sidebar-ref: #c56e0e;
     --sidebar-text: rgb(17 17 17 / 0.76);
-    --sidebar-vibrancy-tint: rgb(255 255 255 / 0.34);
     --text: #111111;
     --tree-selection-bg: #c2e8ff50;
     --tree-selection-focus: #3d87f5;
@@ -123,11 +101,9 @@
     --hover-wash: rgb(127 127 127 / 0.14);
     --copy-icon: rgb(230 230 230 / 0.68);
     --muted: rgb(230 230 230 / 0.48);
-    --sidebar-bg: rgb(38 38 38 / 0.58);
     --sidebar-border: rgb(230 230 230 / 0.1);
     --sidebar-ref: #eb9a3d;
     --sidebar-text: rgb(230 230 230 / 0.78);
-    --sidebar-vibrancy-tint: rgb(255 255 255 / 0.06);
     --text: rgb(230 230 230);
     --tree-selection-bg: #a5a5a540;
     --tree-selection-focus: #3d87f5;
@@ -245,6 +221,10 @@
   corner-shape: var(--nkzw-shape);
 }
 
+.share-shell .repository-change-banner {
+  z-index: 80;
+}
+
 .app-shell {
   display: grid;
   grid-template-columns: 292px 0 minmax(0, 1fr);
@@ -277,6 +257,7 @@
 
 .review-top-bar {
   -webkit-app-region: drag;
+  background: var(--app-bg);
   display: grid;
   gap: 12px;
   grid-column: 1 / -1;
@@ -285,6 +266,14 @@
   min-width: 0;
   padding: 0 14px 0 78px;
   position: relative;
+}
+
+.review-top-bar::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-bottom: 0.5px solid var(--sidebar-border);
+  pointer-events: none;
 }
 
 .share-shell .review-top-bar {
@@ -449,6 +438,20 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   white-space: nowrap;
 }
 
+.review-top-bar,
+.sidebar-search-row {
+  --nkzw-button-fill: transparent;
+  --nkzw-button-hover: var(--nkzw-hover);
+}
+
+:where(.app-shell, .ib, .nkzw-dialog)
+  :is(input.nkzw-field-outline, textarea.nkzw-input, .nkzw-search .nkzw-typeahead__input):not(
+    [aria-invalid='true']
+  ) {
+  background: var(--hover-wash);
+  border-color: transparent;
+}
+
 .codiff-button-size-icon {
   width: var(--nkzw-height);
   padding: 0;
@@ -466,8 +469,15 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 }
 
 .review-mode-control .nkzw-segments {
+  --nkzw-active-segment: light-dark(rgb(17 17 17 / 0.075), var(--hover-wash));
+  background: light-dark(rgb(255 255 255 / 0.54), rgb(127 127 127 / 0.08));
+  border-color: var(--sidebar-border);
   display: flex;
   min-width: 0;
+}
+
+.review-mode-control .nkzw-button[aria-selected='true'] {
+  box-shadow: none;
 }
 
 .review-mode-control button {
@@ -489,7 +499,7 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 }
 
 .review-mode-count {
-  background: rgb(127 127 127 / 0.16);
+  background: light-dark(rgb(17 17 17 / 0.06), rgb(127 127 127 / 0.16));
   border-radius: 999px;
   color: inherit;
   flex: none;
@@ -637,9 +647,16 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   box-shadow: 0 0 0 1px rgb(255 142 36 / 0.4);
 }
 
+.sidebar,
+.ib {
+  --codiff-wash: light-dark(
+    color-mix(in srgb, var(--nkzw-canvas), var(--nkzw-surface) 60%),
+    color-mix(in srgb, var(--app-bg), var(--text) 3%)
+  );
+}
+
 .sidebar {
-  backdrop-filter: blur(28px) saturate(1.3);
-  background: var(--sidebar-bg);
+  background: var(--codiff-wash);
   border: 0;
   border-radius: 0;
   container: sidebar / inline-size;
@@ -650,11 +667,6 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   min-height: 0;
   overflow: hidden;
   position: relative;
-}
-
-html[data-codiff-platform='darwin'] .sidebar {
-  backdrop-filter: none;
-  background: var(--sidebar-vibrancy-tint);
 }
 
 .merge-request-walkthrough-status {
@@ -693,8 +705,9 @@ html[data-codiff-platform='darwin'] .sidebar {
 
 .sidebar-search-field .sidebar-search {
   -webkit-app-region: no-drag;
-  --nkzw-height: 30px;
-  height: 30px;
+  min-height: var(--nkzw-height);
+  height: var(--nkzw-height);
+  padding-block: 0;
   color: var(--sidebar-text);
 }
 
@@ -1141,6 +1154,7 @@ html[data-codiff-platform='darwin'] .sidebar {
   width: 7px;
   background: var(--muted);
   border-radius: 50%;
+  corner-shape: round;
 }
 .history-entry.with-metadata.selected::after {
   background: var(--tree-selection-focus);
@@ -1575,15 +1589,16 @@ html[data-codiff-platform='darwin'] .sidebar {
   justify-content: flex-end;
 }
 
-.pull-request-merge-status-badge {
+.codiff-status-badge.pull-request-merge-status-badge {
   align-items: center;
-  background: transparent;
+  background: var(--nkzw-button-fill);
+  border-radius: var(--nkzw-radius);
   border: 1px solid rgb(127 127 127 / 0.18);
   display: inline-flex;
   flex: none;
   gap: 6px;
-  min-height: 30px;
-  padding: 0 11px;
+  min-height: var(--nkzw-height);
+  padding: 0 10px;
 }
 
 .pull-request-merge-status-badge[data-status='merged'] {
@@ -3754,8 +3769,7 @@ diffs-container .review-comment-thread {
 }
 
 .shortcuts-help {
-  backdrop-filter: blur(28px) saturate(1.4);
-  background: color-mix(in srgb, var(--code-bg) 88%, transparent);
+  background: var(--code-bg);
   border: 1px solid var(--file-border);
   border-radius: calc(28px * var(--nkzw-radius-scale));
   box-shadow:

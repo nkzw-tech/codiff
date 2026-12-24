@@ -155,6 +155,7 @@ export function ReviewPanel({
   submit,
   submitting,
   targetWarning,
+  terminal = false,
   timeline,
   update,
 }: {
@@ -181,6 +182,7 @@ export function ReviewPanel({
   submit: (event: PullRequestReviewEvent, text?: string) => Promise<void>;
   submitting?: boolean;
   targetWarning?: ReactNode;
+  terminal?: boolean;
   timeline?: PanelDiscussion;
   update: (body: string) => void;
 }) {
@@ -316,7 +318,7 @@ export function ReviewPanel({
       }
       kind={expanded ? 'ib-review ib-review-expanded' : 'ib-review'}
       side={side}
-      title={side ? 'Review & discuss' : 'Review'}
+      title={terminal ? 'Discuss' : side ? 'Review & discuss' : 'Review'}
     >
       {stale && (
         <RevisionNotice

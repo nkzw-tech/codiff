@@ -1241,7 +1241,7 @@ export function ReviewSurface({
           {
             execute: () => setPanel('review'),
             id: 'review',
-            title: terminal ? 'Discussion' : 'Review & discuss',
+            title: terminal ? 'Discuss' : 'Review & discuss',
           },
         ]
       : []),

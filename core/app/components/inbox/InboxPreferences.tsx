@@ -39,6 +39,7 @@ import { NotificationScope, NotificationSettings, Teach } from './NotificationSe
 import { OwnerList, useAvailableRepositories } from './OwnerList.tsx';
 import { useOperation } from './Parts.tsx';
 import { RepositorySync, ThreadCard, ThreadPicker } from './ReviewThreads.tsx';
+import { SettingsCredits } from './SettingsCredits.tsx';
 const categories = [
   { icon: <GearIcon />, label: 'General', value: 'settings' },
   appearanceCategory,
@@ -435,10 +436,11 @@ export function InboxPreferences({
     hint = '',
   ) => (
     <div className="ib-stack">
-      {label}
+      <span className="nkzw-label">{label}</span>
       <MarkdownEditor
         ariaLabel={label}
         contentClassName="ib-editor"
+        density="compact"
         key={key}
         onChange={(value) => input(key, value)}
         placeholder={hint}
@@ -774,6 +776,7 @@ export function InboxPreferences({
         {toggle('checkForUpdates', 'Check for updates')}
         {inbox.enabled && mac && preference('runAtLogin', 'Run at login')}
         {inbox.enabled && preference('notifications', 'Desktop notifications')}
+        <SettingsCredits />
       </>
     ),
     shortcuts: (

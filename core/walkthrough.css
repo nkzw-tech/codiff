@@ -120,6 +120,7 @@
   background: var(--wt-toc-node-bg);
   border: 2px solid var(--wt-toc-rail);
   border-radius: 50%;
+  corner-shape: round;
   display: inline-flex;
   height: var(--wt-toc-node-size);
   justify-content: center;
@@ -139,6 +140,7 @@
 .wt-toc-node-pulse {
   background: var(--tree-selection-focus);
   border-radius: 50%;
+  corner-shape: round;
   height: 5px;
   width: 5px;
 }
@@ -480,6 +482,7 @@
   background: var(--code-bg);
   border: 2px solid var(--file-border);
   border-radius: 50%;
+  corner-shape: round;
   color: var(--muted);
   cursor: pointer;
   display: inline-flex;
@@ -712,6 +715,7 @@
   background: var(--viewed);
   border: 2px solid var(--viewed);
   border-radius: 50%;
+  corner-shape: round;
   color: #fff;
   display: inline-flex;
   flex: none;
@@ -990,6 +994,7 @@
   animation: wt-commit-log-pulse 1.1s ease-in-out infinite;
   background: var(--viewed);
   border-radius: 50%;
+  corner-shape: round;
   flex: none;
   height: 6px;
   width: 6px;

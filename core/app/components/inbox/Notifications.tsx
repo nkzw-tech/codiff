@@ -994,6 +994,7 @@ export function NotificationList({
               >
                 {group.map((n) => {
                   const Icon = folders[n.kind];
+                  const summary = n.summary || n.explanation;
                   return (
                     <InboxEntry
                       key={n.id}
@@ -1030,12 +1031,14 @@ export function NotificationList({
                       }}
                       onPointerLeave={cancel}
                       summary={
-                        <span className="ib-summary ib-ellipsis">
-                          <Description text={n.summary || n.explanation} />
-                        </span>
+                        summary && (
+                          <span className="ib-summary ib-ellipsis">
+                            <Description text={summary} />
+                          </span>
+                        )
                       }
                       title={
-                        <div className="ib-row">
+                        <div className="ib-row ib-notice-title">
                           <button
                             aria-current={detail?.id === n.id}
                             className="ib-item ib-sp"
@@ -1045,20 +1048,22 @@ export function NotificationList({
                           >
                             <Title n={n} />
                           </button>
-                          {active && (
-                            <Button
-                              aria-label={'Mark ' + n.title + ' done'}
-                              className="ib-notice-done"
-                              disabled={busy || !notificationAccount}
-                              icon={<CheckIcon weight="bold" />}
-                              iconOnly
-                              onClick={() => void done([n])}
-                              onPointerEnter={cancel}
-                              title={notificationDone ? 'Done on GitHub' : 'Done'}
-                              variant="quiet"
-                            />
-                          )}
-                          <MoreButton more={more} n={n} />
+                          <div className="ib-row ib-notice-actions">
+                            {active && (
+                              <Button
+                                aria-label={'Mark ' + n.title + ' done'}
+                                className="ib-notice-done"
+                                disabled={busy || !notificationAccount}
+                                icon={<CheckIcon weight="bold" />}
+                                iconOnly
+                                onClick={() => void done([n])}
+                                onPointerEnter={cancel}
+                                title={notificationDone ? 'Done on GitHub' : 'Done'}
+                                variant="quiet"
+                              />
+                            )}
+                            <MoreButton more={more} n={n} />
+                          </div>
                         </div>
                       }
                     />

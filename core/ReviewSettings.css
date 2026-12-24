@@ -1,11 +1,3 @@
-.share-shell > .review-top-bar::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  border-bottom: 0.5px solid var(--sidebar-border);
-  pointer-events: none;
-}
-
 .ib-settings .shortcuts-help-grid {
   grid-template-columns: 1fr;
   gap: 20px;

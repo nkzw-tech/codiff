@@ -53,6 +53,27 @@ test('A personal review keeps blockers out of the agent review batch', () => {
   expect(needsAgentReview({ ...blocked, viewerReview: undefined })).toBe(true);
 });
 
+test('A merged source takes precedence over an open Inbox revision', () => {
+  const source = currentPR({
+    headSha: item.headSha,
+    mergeState: {
+      autoMergeEnabled: false,
+      canCancelAutoMerge: false,
+      canMerge: false,
+      canSetAutoMerge: false,
+      checks: [],
+      forceRemoveSourceBranch: false,
+      options: { removeSourceBranch: false, squash: false },
+      sha: item.headSha,
+      status: 'merged',
+      statusLabel: 'Merged',
+    },
+    type: 'pull-request',
+    url: item.url,
+  });
+  expect(reviewedPR(source, item)?.status).toBe('merged');
+});
+
 test('Only matching GitHub revisions reuse cached feedback', () => {
   const cached = { ...item, feedback: 'Please revise.' };
   const source = { headSha: item.headSha, type: 'pull-request', url: item.url } as const;

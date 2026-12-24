@@ -1,12 +1,10 @@
 .ib {
-  --ib-wash: color-mix(in srgb, var(--app-bg), var(--text) 3%);
   --ib-edge: 1px solid var(--sidebar-border);
   --ib-shadow: 0 1px 0 #fff2 inset, 0 24px 70px -22px #0005, 0 6px 14px -9px #0004;
   color: var(--text);
   font: 13px/1.5 var(--font-sans);
 }
-/* The native window shows through the same 40px title bar in both modes.
-   Keep the Review layout mounted without painting it through Inbox. */
+/* Keep the Review layout mounted without painting it through Inbox. */
 #root > .app-shell[inert],
 #root > .loading[inert],
 #root > .empty-state[inert] {
@@ -18,16 +16,10 @@
   z-index: 42;
   grid-template-columns: minmax(0, 1fr);
 }
-.workspace-top-bar {
-  --ib-count-width: 24px;
-}
-.ib-count {
-  box-sizing: border-box;
-  width: var(--ib-count-width);
-  padding-inline: 2px;
-}
-.ib-count:empty {
-  visibility: hidden;
+.ib-inbox-count {
+  box-sizing: content-box;
+  min-width: round(up, 2ch, 1px);
+  padding-inline: 4px;
 }
 .ib-content {
   grid-row: 2;
@@ -146,7 +138,7 @@
   min-width: 0;
   min-height: 32px;
   padding-block: 7px;
-  background: var(--ib-wash);
+  background: var(--codiff-wash);
   border: var(--ib-edge);
   border-radius: var(--nkzw-radius);
   corner-shape: var(--nkzw-shape);
@@ -316,7 +308,7 @@
   overflow: auto;
 }
 .ib-timeline-pending article {
-  background: var(--ib-wash);
+  background: var(--codiff-wash);
   border-radius: calc(17px * var(--nkzw-radius-scale));
   corner-shape: var(--nkzw-shape);
   margin-top: 7px;
@@ -346,7 +338,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 12px 9px;
-  background: var(--ib-wash);
+  background: var(--codiff-wash);
   overflow: auto;
 }
 .ib-nav {
@@ -554,6 +546,9 @@
   position: relative;
   z-index: 1;
   pointer-events: auto;
+}
+.ib-entry-link > .ib-title {
+  color: var(--text);
 }
 .ib-entry-link > .ib-open-diff {
   padding-block: 0;
@@ -989,11 +984,19 @@ button.ib-title:hover:not(:disabled) {
   text-decoration: underline;
 }
 .ib-pr-head {
+  --ib-count-width: 24px;
   gap: 6px;
   margin-right: 3px;
 }
+.ib-count {
+  box-sizing: border-box;
+  width: var(--ib-count-width);
+  padding-inline: 2px;
+}
+.ib-count:empty {
+  visibility: hidden;
+}
 .ib-pr-head .nkzw-button {
-  min-height: 28px;
   padding-inline: 10px;
 }
 /* Center the contents within the reserved badge space when there are no comments. */
@@ -1085,12 +1088,9 @@ button.ib-title:hover:not(:disabled) {
     gap: 3px;
     margin: 0;
   }
-  .ib-pr-head .nkzw-button {
-    padding-inline: 6px;
-  }
+  .ib-pr-head .nkzw-button,
   .ib-pr-head .pull-request-merge-status-badge {
     padding-inline: 6px;
-    min-height: 28px;
   }
   .ib-pr-head .pull-request-merge-status-badge span,
   .ib-pr-head .ib-status-label {
@@ -1319,9 +1319,72 @@ button.ib-title:hover:not(:disabled) {
   flex-wrap: wrap;
   min-height: var(--nkzw-height);
 }
+.ib-settings .ib-stack:has(.ib-editor) {
+  gap: var(--nkzw-space-8);
+}
+.ib-settings .codiff-markdown-editor .ib-editor :is(h1, h2, h3, h4, h5, h6) {
+  font: inherit;
+  font-weight: 600;
+}
 .ib-settings .nkzw-settings .nkzw-heading {
   margin-right: auto;
   font-size: 15px;
+}
+.ib-credits {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--nkzw-space-8);
+  margin-top: auto;
+  padding-top: var(--nkzw-space-12);
+  color: var(--nkzw-muted);
+  font-size: 12px;
+}
+.ib-settings .ib-credits a {
+  display: inline-block;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 680;
+  line-height: 28px;
+  letter-spacing: -0.045em;
+  text-decoration: none;
+  border-radius: 6px;
+}
+.ib-credits > span {
+  white-space: nowrap;
+}
+.ib-credits span a {
+  padding-inline: var(--nkzw-space-4);
+}
+/* Align the lettering inside each SVG with the sentence baseline. */
+.ib-credits span svg {
+  display: inline-block;
+  vertical-align: -2px;
+}
+.ib-credits .ib-fate {
+  vertical-align: -4px;
+}
+.ib-credits > a {
+  margin-inline-start: auto;
+}
+.ib-credits > a svg {
+  translate: 0 2.5px;
+}
+.ib-credits a:focus-visible {
+  outline: 2px solid var(--nkzw-accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ib-credits a {
+    transition: scale var(--nkzw-duration-fast) var(--nkzw-ease);
+  }
+  .ib-credits a:hover {
+    scale: 1.05;
+  }
+  .ib-credits a:active {
+    scale: 0.97;
+  }
 }
 .ib-change-banner.ib-settings-notice {
   position: absolute;
@@ -1395,7 +1458,7 @@ button.ib-title:hover:not(:disabled) {
   min-width: 25px;
   height: 24px;
   padding-inline: 5px;
-  background: var(--ib-wash);
+  background: var(--codiff-wash);
   border: var(--ib-edge);
   border-radius: calc(10px * var(--nkzw-radius-scale));
   corner-shape: var(--nkzw-shape);
@@ -1488,7 +1551,7 @@ button.ib-title:hover:not(:disabled) {
   scrollbar-width: thin;
 }
 .ib-columns > div:first-child {
-  background: var(--ib-wash);
+  background: var(--codiff-wash);
 }
 .ib-columns > div + div {
   border-left: var(--ib-edge);
@@ -1707,8 +1770,15 @@ button.ib-title:hover:not(:disabled) {
 .ib-section-header .ib-notice-done {
   margin-right: 15px;
 }
-.ib-entry .ib-row:has(> .ib-notice-done) {
+/* Center full-size actions on the first line without making the row taller. */
+.ib-notice-title {
+  align-items: flex-start;
+  font-size: 14px;
+}
+.ib-notice-actions {
+  flex: none;
   gap: 2px;
+  height: 1lh;
 }
 .ib .nkzw-button.ib-notice-done {
   position: relative;
@@ -1941,8 +2011,7 @@ article.ib-notice-comment > .ib-row {
   flex: 1;
   width: 100%;
   resize: none;
-  line-height: 1.6;
-  font-size: 14px;
+  font: inherit;
 }
 @media (max-width: 850px) {
   .ib-teach-grid {
@@ -1964,59 +2033,58 @@ article.ib-notice-comment > .ib-row {
 .ib-sample > .ib-row:first-child {
   font-weight: 500;
 }
-.ib-entry:has(.ib-notice-more) > .ib-sp > .ib-row > .ib-item {
-  min-width: 0;
-  text-align: left;
-}
 
 .ib-settings .nkzw-settings > section:has(.ib-device-page) > .nkzw-row {
   display: none;
 }
-.ib-settings .nkzw-settings > section:has(.ib-device-card) {
-  gap: 6px;
-  padding-block: 8px 12px;
+.ib-settings .nkzw-settings > section:has(> .ib-device-card) {
+  padding-block: var(--nkzw-space-12);
+  gap: var(--nkzw-space-8);
 }
 .ib-device-page strong {
   font-size: 15px;
 }
-.ib-settings:has(.ib-device-card) .nkzw-select select {
-  height: 28px;
+.ib-device-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nkzw-space-4);
+  padding: var(--nkzw-space-8) var(--nkzw-space-16);
+  background: var(--nkzw-surface);
+  border: 1px solid var(--nkzw-border);
+  border-radius: var(--nkzw-panel-radius);
 }
-.ib-settings:has(.ib-device-card) .ib-sub,
-.ib-settings:has(.ib-device-page) .ib-sub {
-  color: var(--sidebar-text);
+.ib-device-card > .ib-row {
+  min-height: 20px;
+  gap: var(--nkzw-space-8);
+}
+.ib-device-card > .ib-row > svg {
+  color: var(--nkzw-muted);
 }
 .ib-device-card .ib-nav {
-  color: var(--text);
+  padding: 0 var(--nkzw-space-8);
+  margin-inline: calc(-1 * var(--nkzw-space-8));
+  width: auto;
+  min-height: var(--nkzw-height);
+  color: var(--nkzw-text);
 }
-.ib-device-card .ib-nav,
-.ib-device-card .nkzw-form-field {
-  min-height: 27px;
+.ib-device-card .nkzw-form-field[data-layout='inline'] {
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content);
 }
-.ib-device-card .nkzw-switch {
-  padding-block: 0;
+.ib-device-card .nkzw-form-field > label,
+.ib-device-card .nkzw-switch,
+.ib-device-card .ib-nav {
+  font: inherit;
+  font-weight: 450;
 }
-.ib-settings .ib-device-preview {
-  padding-block: 3px;
-  min-height: 28px;
-}
-
-.ib-device-card {
-  padding: 6px 11px;
-  background: var(--ib-wash);
-}
-.ib-device-card .nkzw-switch {
-  width: 100%;
-}
-.ib-device-card > small {
-  display: block;
-  padding: 3px 4px 0;
-}
-.ib-device-card .ib-row:first-child {
-  padding-bottom: 4px;
+.ib-device-card .ib-nav > svg,
+.ib-device-preview .ib-sub,
+.ib-device-card .ib-sub,
+.ib-settings:has(.ib-device-page) .ib-sub {
+  color: var(--nkzw-muted);
+  font-weight: 400;
 }
 .ib-device-card .ib-nav .ib-sub {
-  max-width: 64%;
+  max-width: 60%;
 }
 .ib-columns.ib-owners {
   grid-template-columns: minmax(0, 1fr);
