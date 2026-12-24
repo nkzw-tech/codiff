@@ -1864,15 +1864,25 @@ function listInbox() {
             notificationTimer = setInterval(pollNotifications, 65000).unref();
           }
           const previous = versions;
-          versions = new Map(notifications.map((n) => [n.id, n.version]));
+          // Revealing a cached organization isn't new GitHub activity.
+          versions = new Map(
+            [...notifications, ...(snapshot.hiddenNotifications ?? [])].map((n) => [
+              n.id,
+              n.version,
+            ]),
+          );
           if (
             previous &&
-            settings.notificationDesktop &&
+            (settings.notificationDesktop || settings.notificationSecurity) &&
             !BrowserWindow.getFocusedWindow() &&
             Notification.isSupported()
           ) {
             const fresh = notifications.filter(
-              (n) => n.state === 'inbox' && n.unread && previous.get(n.id) !== n.version,
+              (n) =>
+                n.state === 'inbox' &&
+                n.unread &&
+                previous.get(n.id) !== n.version &&
+                (settings.notificationDesktop || n.kind === 'Security'),
             );
             if (fresh.length) {
               const first = fresh[0];

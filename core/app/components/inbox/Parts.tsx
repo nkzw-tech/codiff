@@ -1,5 +1,10 @@
 import { ArrowUpRightIcon } from '@phosphor-icons/react/ArrowUpRight';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/ClockCounterClockwise';
+import { GitCommitIcon } from '@phosphor-icons/react/GitCommit';
+import { RobotIcon } from '@phosphor-icons/react/Robot';
+import { useSyncExternalStore } from 'react';
 import type { InboxItem } from '../../../inbox.ts';
+import { getAgentLabel } from '../../../lib/app-constants.ts';
 import { useInboxActions } from '../../data/inbox.ts';
 import { Avatar } from '../Avatar.tsx';
 import { Button } from '../Button.tsx';
@@ -63,13 +68,79 @@ export function OpenDiffLink({
 
 export { Title };
 
-export function Meta({ item, sharedRepo }: { item: InboxItem; sharedRepo?: boolean }) {
-  const stats = [
-    item.updatedAt && elapsed(item.updatedAt),
-    item.changedFiles && item.changedFiles + (item.changedFiles === 1 ? ' file' : ' files'),
+// Share a single timer across visible rows, even while the Inbox is idle.
+const listeners = new Set<() => void>();
+let timer: number;
+function subscribeToMinute(refresh: () => void) {
+  if (!listeners.size) {
+    timer = window.setInterval(() => listeners.forEach((notify) => notify()), 60_000);
+  }
+  listeners.add(refresh);
+  return () => {
+    listeners.delete(refresh);
+    if (!listeners.size) {
+      window.clearInterval(timer);
+    }
+  };
+}
+
+function Age({ at }: { at: number }) {
+  const snapshot = () => elapsed(at, true);
+  return useSyncExternalStore(subscribeToMinute, snapshot, snapshot);
+}
+
+const clock = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit',
+  hourCycle: 'h23',
+  minute: '2-digit',
+});
+const exact = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' });
+
+function reviewLabel(item: InboxItem) {
+  return item.reviewAgent ? getAgentLabel(item.reviewAgent) + ' reviewed' : 'Reviewed';
+}
+
+function Timestamp({ at, label }: { at: number; label: string }) {
+  const date = new Date(at * 1000);
+  return (
+    <time dateTime={date.toISOString()} title={label + ' · ' + exact.format(date)}>
+      {label} <Age at={at} />
+    </time>
+  );
+}
+
+export function ReviewTimeline({ item }: { item: InboxItem }) {
+  const events = [
+    { at: item.committedAt, Icon: GitCommitIcon, label: 'Last commit' },
+    { at: item.updatedAt, Icon: ClockCounterClockwiseIcon, label: 'PR updated' },
+    { at: item.reviewedAt, Icon: RobotIcon, label: reviewLabel(item) },
   ]
-    .filter(Boolean)
-    .join(' · ');
+    .flatMap(({ at, ...event }) => (at ? [{ ...event, at }] : []))
+    .sort((a, b) => a.at - b.at);
+  if (!events.length) {
+    return null;
+  }
+  return (
+    <div className="ib-review-timeline">
+      {events.map(({ at, Icon, label }) => {
+        const date = new Date(at * 1000);
+        return (
+          <div key={label} title={exact.format(date)}>
+            <Icon aria-hidden size={16} />
+            <span>{label}</span>
+            <time dateTime={date.toISOString()}>{clock.format(date)}</time>
+            <b>
+              <Age at={at} />
+            </b>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Meta({ item, sharedRepo }: { item: InboxItem; sharedRepo?: boolean }) {
+  const at = item.committedAt || item.updatedAt;
   return (
     <span className="ib-row ib-meta">
       {item.author && (
@@ -78,10 +149,18 @@ export function Meta({ item, sharedRepo }: { item: InboxItem; sharedRepo?: boole
           {item.author}
         </span>
       )}
-      {sharedRepo === undefined && <code>{item.repo}</code>}
-      {sharedRepo !== undefined && item.author && stats && <span>·</span>}
-      {stats && <span>{stats}</span>}
-      {sharedRepo === false && <code>{item.repo}</code>}
+      {sharedRepo !== undefined && (
+        <>
+          {!!at && <Timestamp at={at} label={item.committedAt ? 'Commit' : 'Updated'} />}
+          {!!item.reviewedAt && <Timestamp at={item.reviewedAt} label={reviewLabel(item)} />}
+          {!!item.changedFiles && (
+            <span>
+              {item.changedFiles} {item.changedFiles === 1 ? 'file' : 'files'}
+            </span>
+          )}
+        </>
+      )}
+      {!sharedRepo && <code>{item.repo}</code>}
     </span>
   );
 }

@@ -32,6 +32,23 @@ pub fn open() -> Result<Connection> {
 pub(super) fn init(db: Connection) -> Result<Connection> {
     db.busy_timeout(Duration::from_secs(2))?;
     db.execute_batch(include_str!("../../../../config/review-state/inbox.sql"))?;
+    // Early notifications builds persisted Last-Modified alone. CREATE TABLE
+    // IF NOT EXISTS cannot upgrade them. Recheck under a write lock because
+    // the daemon, desktop and CLI can all open the same database on startup.
+    fn needs_etag(db: &Connection) -> Result<bool> {
+        Ok(db.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM pragma_table_info('notification_validators') WHERE name='etag')",
+            [], |r| r.get(0),
+        )?)
+    }
+    if needs_etag(&db)? {
+        let tx =
+            rusqlite::Transaction::new_unchecked(&db, rusqlite::TransactionBehavior::Immediate)?;
+        if needs_etag(&tx)? {
+            tx.execute("ALTER TABLE notification_validators ADD COLUMN etag TEXT", [])?;
+        }
+        tx.commit()?;
+    }
     Ok(db)
 }
 
@@ -459,8 +476,8 @@ pub(super) fn filtered_snapshot(db: &Connection, filter: &Value) -> Result<Value
         .query_map(rusqlite::params_from_iter(args), item)?
         .map(|r| with_state(r?, prepare_feedback))
         .collect::<Result<Vec<_>>>()?;
-    let mut notifications =
-        super::worker::notifications::list(&tx, &settings, filter["all"] != true)?;
+    let (mut notifications, hidden_notifications) =
+        super::worker::notifications::split_list(&tx, &settings, filter["all"] != true)?;
     super::worker::notifications::project(&mut items, &mut notifications);
     if matches!(status.as_str(), "ready" | "feedback" | "decision" | "waiting") {
         items.retain(|item| item["status"] == status);
@@ -525,6 +542,9 @@ pub(super) fn filtered_snapshot(db: &Connection, filter: &Value) -> Result<Value
     result["items"] = Value::Array(items);
     if filter["all"] == true && settings["notificationScope"].is_string() {
         result["notifications"] = notifications;
+        if !hidden_notifications.is_empty() {
+            result["hiddenNotifications"] = Value::Array(hidden_notifications);
+        }
     }
     result["jobs"] = Value::Array(jobs);
     result["subscriptions"] = Value::Array(subscriptions);

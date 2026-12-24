@@ -4,13 +4,17 @@ import { ArrowRightIcon } from '@phosphor-icons/react/ArrowRight';
 import { BellIcon } from '@phosphor-icons/react/Bell';
 import { BellSlashIcon } from '@phosphor-icons/react/BellSlash';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
+import { EyeIcon } from '@phosphor-icons/react/Eye';
 import { GithubLogoIcon } from '@phosphor-icons/react/GithubLogo';
-import { NotePencilIcon } from '@phosphor-icons/react/NotePencil';
+import { LaptopIcon } from '@phosphor-icons/react/Laptop';
+import { RobotIcon } from '@phosphor-icons/react/Robot';
 import { useState } from 'react';
 import type { InboxSettings, InboxNotification as Thread } from '../../../inbox.ts';
 import {
+  useAllNotifications,
   useInboxActions,
   useInboxJobs,
+  useInboxSubscriptions,
   useInboxSettings,
   useNotifications,
 } from '../../data/inbox.ts';
@@ -20,13 +24,16 @@ import { Select } from '../Select.tsx';
 import { Toggle } from '../SettingsLayout.tsx';
 import { type Actions, elapsed, message } from './model.ts';
 import { Description, notificationKey } from './Notifications.tsx';
+import { OwnerList, useAvailableRepositories } from './OwnerList.tsx';
 import { Status, useOperation } from './Parts.tsx';
 
 type ScopeValue = InboxSettings['notificationScope'];
 export function NotificationScope({
+  activity,
   set,
   value,
 }: {
+  activity?: boolean;
   set: (scope: ScopeValue) => void;
   value: ScopeValue;
 }) {
@@ -37,10 +44,240 @@ export function NotificationScope({
       value={value ?? ''}
     >
       <option value="">Off</option>
-      <option value="all">All notifications</option>
+      <option value="all">{activity ? 'All activity' : 'All notifications'}</option>
       <option value="participating">Participating &amp; mentions</option>
       <option value="mentions">Mentions only</option>
     </Select>
+  );
+}
+
+// Generate local search text only. Codiff never connects to a mailbox.
+function EmailFilters({ notify }: Pick<Actions, 'notify'>) {
+  const subscriptions = useInboxSubscriptions();
+  const threads = useNotifications();
+  const repos = [...new Set([...subscriptions, ...threads].map((r) => r.repo))];
+  const [selected, select] = useState('');
+  const [format, change] = useState('reviews');
+  if (!repos.length) {
+    return null;
+  }
+  const repo = repos.includes(selected) ? selected : repos[0];
+  const [owner, name] = repo.split('/');
+  const list = name + '.' + owner + '.github.com';
+  const query =
+    format === 'outlook'
+      ? '<' + list + '>'
+      : 'from:notifications@github.com list:' +
+        list +
+        (format === 'reviews'
+          ? ' cc:review_requested@noreply.github.com'
+          : ' -cc:security_alert@noreply.github.com');
+  return (
+    <details className="ib-triage-card ib-email-filters">
+      <summary>Email filters</summary>
+      <div className="ib-row">
+        <Select label="Email filter repository" onChange={select} value={repo}>
+          {repos.map((r) => (
+            <option key={r}>{r}</option>
+          ))}
+        </Select>
+        <Select label="Email filter type" onChange={change} value={format}>
+          <option value="reviews">Gmail · Review requests</option>
+          <option value="repo">Gmail · Repository</option>
+          <option value="outlook">Outlook · List-ID</option>
+        </Select>
+      </div>
+      <code>{query}</code>
+      <div className="ib-row">
+        <span className="ib-sub ib-sp">
+          {format === 'outlook'
+            ? 'Matches all mail from this list, including security alerts.'
+            : 'Preview in Gmail before creating a filter.'}
+        </span>
+        <Button
+          onClick={() =>
+            void navigator.clipboard.writeText(query).then(
+              () => notify('Copied'),
+              (error) => notify(message(error)),
+            )
+          }
+          size="sm"
+          variant="ghost"
+        >
+          {format === 'outlook' ? 'Copy header' : 'Copy search'}
+        </Button>
+      </div>
+    </details>
+  );
+}
+
+type DeviceChange = (patch: Partial<InboxSettings>) => void;
+const exceptions = [
+  ['security', 'Security alerts', 'Security'],
+  ['mention', 'Direct mentions', 'Mentions'],
+  ['review_requested', 'Review requests', 'Reviews'],
+] as const;
+type Page = 'Organizations' | 'Always include' | 'Preview';
+
+function Organizations({
+  change,
+  settings,
+  threads,
+}: {
+  change: DeviceChange;
+  settings: InboxSettings;
+  threads: ReadonlyArray<Thread>;
+}) {
+  const { available, busy, error, retry } = useAvailableRepositories();
+  const subscriptions = useInboxSubscriptions();
+  const [query, search] = useState('');
+  // Keep the order stable while repository discovery finishes or the selection changes.
+  const [seen, remember] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const names = new Map(seen);
+  for (const repo of [...threads, ...subscriptions, ...(available ?? [])]
+    .map((r) => r.repo)
+    .concat(settings.notificationOwners ?? [])) {
+    const name = repo.split('/')[0];
+    if (!names.has(name.toLowerCase())) {
+      names.set(name.toLowerCase(), name);
+    }
+  }
+  if (names.size !== seen.size) {
+    remember(names);
+  }
+  const selected = new Set(
+    settings.notificationOwners?.map((name) => name.toLowerCase()) ?? names.keys(),
+  );
+  const owners = [...names.values()].filter((name) =>
+    name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const toggle = (name: string) => {
+    const next = new Set(selected);
+    if (next.has(name)) {
+      next.delete(name);
+    } else {
+      next.add(name);
+    }
+    change({ notificationOwners: [...next] });
+  };
+  const all = settings.notificationOwners == null;
+  return (
+    <div className="ib-picker">
+      <small className="ib-sub">
+        Choose what reaches triage on this device. “Always include” overrides this list.
+      </small>
+      <div className="ib-row">
+        <span aria-live="polite" className="ib-sub">
+          {all ? 'All organizations' : selected.size + ' selected'}
+        </span>
+        <span className="ib-sp" />
+        <Button
+          onClick={() => change({ notificationOwners: all ? [] : null })}
+          size="sm"
+          variant="ghost"
+        >
+          {all ? 'Clear all' : 'Select all'}
+        </Button>
+      </div>
+      <input
+        aria-label="Find an organization or account"
+        onChange={(e) => search(e.target.value)}
+        placeholder="Find an organization or account"
+        type="search"
+        value={query}
+      />
+      {error && (
+        <div className="ib-row ib-error">
+          {error}
+          <Button disabled={busy} onClick={retry} size="sm">
+            Retry
+          </Button>
+        </div>
+      )}
+      {owners.length ? (
+        <div className="ib-columns ib-owners">
+          <OwnerList owners={owners} pick={toggle} selected={selected} />
+        </div>
+      ) : (
+        <span className="ib-sub ib-picker-empty">
+          {busy ? 'Loading organizations…' : 'No matches'}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function breakdown(threads: ReadonlyArray<Thread>) {
+  const groups = {
+    Hidden: [] as Array<Thread>,
+    Ignored: [] as Array<Thread>,
+    'In Inbox': [] as Array<Thread>,
+    Snoozed: [] as Array<Thread>,
+    'Your decision': [] as Array<Thread>,
+  };
+  for (const n of threads) {
+    const group = n.hiddenBy
+      ? 'Hidden'
+      : n.state === 'inbox'
+        ? 'In Inbox'
+        : n.state === 'ignored'
+          ? 'Ignored'
+          : n.state === 'snoozed'
+            ? 'Snoozed'
+            : 'Your decision';
+    groups[group].push(n);
+  }
+  return groups;
+}
+function NotificationPreview({ groups }: { groups: ReturnType<typeof breakdown> }) {
+  const [group, choose] = useState<keyof typeof groups>('In Inbox');
+  return (
+    <>
+      <div className="ib-row ib-device-groups">
+        {(['In Inbox', 'Hidden', 'Ignored', 'Snoozed', 'Your decision'] as const)
+          .filter(
+            (key) =>
+              groups[key].length ||
+              key === group ||
+              key === 'Hidden' ||
+              key === 'Ignored' ||
+              key === 'In Inbox',
+          )
+          .map((key) => (
+            <button
+              aria-current={group === key}
+              className="ib-nav"
+              key={key}
+              onClick={() => choose(key)}
+              type="button"
+            >
+              {key}
+              <strong>{groups[key].length}</strong>
+            </button>
+          ))}
+      </div>
+      <small className="ib-sub">
+        {group === 'Hidden'
+          ? 'Hidden threads skip triage on this device.'
+          : group === 'Ignored'
+            ? 'Triage rules and conversations you ignored.'
+            : 'Based on the latest sync. Previewing keeps threads unread.'}
+      </small>
+      {groups[group].length === 0 && <span className="ib-sub">No notifications</span>}
+      {groups[group].map((n) => (
+        <div className="ib-device-thread" key={n.id}>
+          <strong>{n.title}</strong>
+          <div className="ib-sub">
+            {n.repo} ·{' '}
+            {n.hiddenBy === 'organization'
+              ? 'Organization not selected'
+              : n.hiddenBy
+                ? 'Activity excluded'
+                : n.explanation}
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -50,12 +287,11 @@ export function NotificationSettings({
 }: { teach: (target: string) => void } & Pick<Actions, 'notify'>) {
   const settings = useInboxSettings();
   const { invoke } = useInboxActions();
+  const threads = useAllNotifications();
+  const [page, open] = useState<Page>();
   const job = useInboxJobs().find((j) => j.id === 'notifications');
   const enabled = !!settings.notificationScope;
-  const rules = (settings.notificationPrompt || '')
-    .split('\n')
-    .map((text, index) => ({ index, text }))
-    .filter(({ text }) => text.trim());
+  const rules = (settings.notificationPrompt || '').split('\n').filter((line) => line.trim());
   const change = async (patch: Partial<InboxSettings>) => {
     try {
       await invoke({ verb: 'settings', ...patch });
@@ -66,34 +302,132 @@ export function NotificationSettings({
       notify(message(error));
     }
   };
-  return (
-    <>
-      <div aria-busy={enabled && job?.status === 'running'} className="ib-row">
-        <GithubLogoIcon size={24} weight="fill" />
-        <strong className="ib-ellipsis ib-sp" title={settings.notificationAccount}>
-          {settings.notificationAccount || 'GitHub'}
-        </strong>
-        {enabled && job?.status === 'error' && (
+  const owners = settings.notificationOwners;
+  const always = settings.notificationAlways ?? ['security', 'mention'];
+  const groups = breakdown(threads);
+  const preview = (
+    <button className="ib-nav ib-device-preview" onClick={() => open('Preview')} type="button">
+      <EyeIcon />
+      Preview
+      <span className="ib-sp" />
+      <span className="ib-sub ib-ellipsis">
+        {groups['In Inbox'].length} in Inbox · {groups.Hidden.length} hidden ·{' '}
+        {groups.Ignored.length} ignored
+      </span>
+      <CaretRightIcon />
+    </button>
+  );
+  if (page) {
+    return (
+      <>
+        <div className="ib-row ib-device-page">
           <Button
-            aria-label="Retry notification sync"
-            onClick={() => void change({ notificationScope: settings.notificationScope })}
-            size="sm"
-            title={job.error}
+            aria-label="Back to notifications"
+            onClick={() => open(undefined)}
+            size="icon"
             variant="ghost"
           >
-            Retry
+            <ArrowLeftIcon />
           </Button>
+          <strong>{page}</strong>
+        </div>
+        {page === 'Organizations' ? (
+          <Organizations change={change} settings={settings} threads={threads} />
+        ) : page === 'Preview' ? (
+          <NotificationPreview groups={groups} />
+        ) : (
+          <>
+            <small className="ib-sub">
+              Include this activity even outside the organizations and activity selected on this
+              device.
+            </small>
+            {exceptions.map(([key, label]) => (
+              <Toggle
+                key={key}
+                label={label}
+                set={(on) =>
+                  void change({
+                    notificationAlways: on ? [...always, key] : always.filter((k) => k !== key),
+                  })
+                }
+                value={always.includes(key)}
+              />
+            ))}
+            <small className="ib-sub">
+              {always.includes('security')
+                ? 'Security alerts bypass triage.'
+                : 'Device filters can hide security alerts.'}
+            </small>
+          </>
         )}
-        <NotificationScope
-          set={(notificationScope) => void change({ notificationScope })}
-          value={settings.notificationScope}
-        />
-      </div>
-      <section className="ib-triage-card">
-        <div className="ib-row">
-          <strong>Triage rules</strong>
-          <small>{rules.length}</small>
+        {page !== 'Preview' && enabled && preview}
+      </>
+    );
+  }
+  return (
+    <>
+      <section className="ib-triage-card ib-device-card">
+        <div aria-busy={enabled && job?.status === 'running'} className="ib-row">
+          <LaptopIcon />
+          <strong>On this device</strong>
           <span className="ib-sp" />
+          <span className="ib-ellipsis ib-sub">{settings.notificationAccount}</span>
+          {enabled && job?.status === 'error' && (
+            <Button
+              aria-label="Retry notification sync"
+              onClick={() => void change({ notificationScope: settings.notificationScope })}
+              size="sm"
+              title={job.error}
+              variant="ghost"
+            >
+              Retry
+            </Button>
+          )}
+        </div>
+        <button className="ib-nav" onClick={() => open('Organizations')} type="button">
+          Organizations
+          <span className="ib-sp" />
+          <span className="ib-ellipsis ib-sub">
+            {!owners
+              ? 'All organizations'
+              : owners.length === 1
+                ? owners[0]
+                : owners.length + ' selected'}
+          </span>
+          <CaretRightIcon />
+        </button>
+        <div className="ib-row ib-setting">
+          Activity
+          <NotificationScope
+            activity
+            set={(notificationScope) => void change({ notificationScope })}
+            value={settings.notificationScope}
+          />
+        </div>
+        <button className="ib-nav" onClick={() => open('Always include')} type="button">
+          Always include
+          <span className="ib-sp" />
+          <span className="ib-ellipsis ib-sub">
+            {exceptions
+              .filter(([key]) => always.includes(key))
+              .map((x) => x[2])
+              .join(' · ') || 'None'}
+          </span>
+          <CaretRightIcon />
+        </button>
+        <small className="ib-sub">
+          {enabled
+            ? 'Hidden threads stay on GitHub and skip triage.'
+            : 'Choose an activity level to turn on notifications.'}
+        </small>
+      </section>
+      <section className="ib-triage-card ib-device-card">
+        <div className="ib-row">
+          <RobotIcon />
+          <strong>Triage</strong>
+        </div>
+        <div className="ib-row ib-setting">
+          Agent
           <Select
             label="Classify with"
             onChange={(v) =>
@@ -106,40 +440,69 @@ export function NotificationSettings({
             <option value="rules">Rules only</option>
           </Select>
         </div>
-        {rules.slice(0, 4).map(({ index: i, text: s }) => (
-          <button className="ib-nav" key={i} onClick={() => teach('prompt:' + i)} type="button">
-            {s.startsWith('Ignore ') ? <BellSlashIcon /> : <NotePencilIcon />}
-            <span className="ib-ellipsis ib-sp">{s}</span>
-            <CaretRightIcon />
-          </button>
-        ))}
-        <div className="ib-row">
-          <Button onClick={() => teach('')} variant="ghost">
-            <NotePencilIcon />
-            Edit rules
-          </Button>
-        </div>
+        <button className="ib-nav" onClick={() => teach('')} type="button">
+          Edit rules
+          <span className="ib-sp" />
+          <span className="ib-ellipsis ib-sub">
+            {rules.length === 0
+              ? 'No rules'
+              : rules.length === 1
+                ? rules[0]
+                : rules.length + ' rules'}
+          </span>
+          <CaretRightIcon />
+        </button>
+        <small className="ib-sub">
+          Rules can ignore threads or move pull requests to Your decision on this device.
+        </small>
       </section>
-      <Toggle
-        label="Desktop notifications"
-        set={(v) => void change({ notificationDesktop: v })}
-        value={!!settings.notificationDesktop}
-      />
+      <section className="ib-triage-card ib-device-card">
+        <div className="ib-row">
+          <GithubLogoIcon />
+          <strong>GitHub sync</strong>
+        </div>
+        <Toggle
+          label="Mark as read when opened"
+          set={(v) => void change({ notificationRead: v })}
+          value={!!settings.notificationRead}
+        />
+        <Toggle
+          label="Mark as done on GitHub"
+          set={(v) => void change({ notificationDone: v })}
+          value={!!settings.notificationDone}
+        />
+        <small className="ib-sub">These actions also update GitHub and other synced devices.</small>
+      </section>
+      <div className="ib-row ib-setting">
+        Desktop alerts
+        <Select
+          label="Desktop notifications"
+          onChange={(value) =>
+            void change({
+              notificationDesktop: value === 'all',
+              notificationSecurity: value === 'security',
+            })
+          }
+          value={
+            settings.notificationDesktop
+              ? 'all'
+              : settings.notificationSecurity
+                ? 'security'
+                : 'off'
+          }
+        >
+          <option value="off">Off</option>
+          <option value="security">Security alerts only</option>
+          <option value="all">All</option>
+        </Select>
+      </div>
       <Toggle
         label="Hide counts on collapsed sections"
         set={(v) => void change({ hideCollapsedCounts: v })}
         value={!!settings.hideCollapsedCounts}
       />
-      <Toggle
-        label="Mark as read on GitHub when opened"
-        set={(v) => void change({ notificationRead: v })}
-        value={!!settings.notificationRead}
-      />
-      <Toggle
-        label="Mark as done on GitHub"
-        set={(v) => void change({ notificationDone: v })}
-        value={!!settings.notificationDone}
-      />
+      {enabled && preview}
+      <EmailFilters notify={notify} />
     </>
   );
 }
@@ -149,15 +512,23 @@ const ready = (r: Thread) => !!r.ready && !!r.comment;
 export function scopes(n: Thread, decision: boolean): Array<Scope> {
   const trigger = ready(n)
     ? 'Comments on merge-ready PRs'
-    : n.bot
-      ? 'Bot updates'
-      : n.kind === 'Mentions'
-        ? 'Direct mentions'
-        : n.kind === 'Replies'
-          ? 'Replies'
-          : 'All notifications';
+    : n.kind === 'Review requests'
+      ? 'Review requests'
+      : n.bot
+        ? 'Bot updates'
+        : n.kind === 'Mentions'
+          ? 'Direct mentions'
+          : n.kind === 'Replies'
+            ? 'Replies'
+            : 'All notifications';
   const matches = (r: Thread) =>
-    ready(n) ? ready(r) : n.bot ? !!r.bot : n.kind === 'Other' || n.kind === r.kind;
+    ready(n)
+      ? ready(r)
+      : n.kind === 'Review requests'
+        ? n.kind === r.kind
+        : n.bot
+          ? !!r.bot
+          : n.kind === 'Other' || n.kind === r.kind;
   return [
     {
       label: 'This conversation',

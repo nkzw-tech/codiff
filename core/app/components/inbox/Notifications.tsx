@@ -13,9 +13,13 @@ import { ChecksIcon } from '@phosphor-icons/react/Checks';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
 import { FunnelIcon } from '@phosphor-icons/react/Funnel';
+import { GitPullRequestIcon } from '@phosphor-icons/react/GitPullRequest';
 import { InfoIcon } from '@phosphor-icons/react/Info';
+import { LaptopIcon } from '@phosphor-icons/react/Laptop';
 import { MinusCircleIcon } from '@phosphor-icons/react/MinusCircle';
 import { NotePencilIcon } from '@phosphor-icons/react/NotePencil';
+import { ShieldWarningIcon } from '@phosphor-icons/react/ShieldWarning';
+import { WarningCircleIcon } from '@phosphor-icons/react/WarningCircle';
 import { XIcon } from '@phosphor-icons/react/X';
 import {
   memo,
@@ -36,6 +40,7 @@ import {
   type NotificationMessage,
 } from '../../../inbox.ts';
 import {
+  useAllNotifications,
   useInboxActions,
   useComposerDraft,
   useInboxSettings,
@@ -45,7 +50,8 @@ import { Avatar } from '../Avatar.tsx';
 import { Button } from '../Button.tsx';
 import { InboxEntry, InboxFolderHeading, InboxSearch, InboxSection } from '../InboxListParts.tsx';
 import { MarkdownEditor, preloadMarkdownEditor, CommentMarkdown } from '../LazyMarkdownEditor.tsx';
-import { type Actions, elapsed, message } from './model.ts';
+import { Select } from '../Select.tsx';
+import { type Actions, elapsed, labels, message, sectionFor } from './model.ts';
 import { RightPanel, Sheet, useOperation } from './Parts.tsx';
 
 const folders = {
@@ -54,6 +60,8 @@ const folders = {
   Notifications: BellIcon,
   Other: ChatCircleIcon,
   Replies: ArrowBendUpLeftIcon,
+  'Review requests': GitPullRequestIcon,
+  Security: ShieldWarningIcon,
   Snoozed: ClockIcon,
 };
 export type NoticeFolder = keyof typeof folders;
@@ -67,7 +75,11 @@ export function contains(n: Thread, folder: NoticeFolder) {
   }
   return n.state === 'inbox' && (folder === 'Notifications' || folder === n.kind);
 }
-export const notificationKey = ({ id, version }: Thread) => ({ id, version });
+export const notificationKey = ({ hiddenBy, id, version }: Thread) => ({
+  ...(hiddenBy ? { hiddenBy } : {}),
+  id,
+  version,
+});
 export function NotificationFolders({
   choose,
   foldNotices,
@@ -84,6 +96,7 @@ export function NotificationFolders({
   settings: InboxSettings;
   toggleNotices: (b: boolean) => void;
 }) {
+  const syncError = useInboxJobs().find((j) => j.id === 'notifications' && j.status === 'error');
   if (!settings.notificationScope) {
     return (
       <button className="ib-nav" onClick={() => show({ page: 'notifications' })} type="button">
@@ -96,45 +109,59 @@ export function NotificationFolders({
   }
   return (
     <>
-      {(['Notifications', 'Mentions', 'Replies', 'Other', 'Ignored', 'Snoozed'] as const).map(
-        (f) => {
-          const main = f === 'Notifications';
-          if (!main && foldNotices) {
-            return null;
-          }
-          const Icon = folders[f];
-          const count = notifications.filter((n) => contains(n, f)).length;
-          if (!count && f === 'Snoozed' && f !== noticeFolder) {
-            return null;
-          }
-          const button = (
-            <button
-              aria-current={noticeFolder === f}
-              className={'ib-nav' + (main ? '' : ' ib-notice-folder')}
-              key={f}
-              onClick={() => choose(f)}
-              type="button"
-            >
-              <Icon className={'ib-n-' + f} />
-              {f}
-              <span className="ib-sp" />
-              {f !== 'Ignored' && !(foldNotices && settings.hideCollapsedCounts) && count}
-            </button>
-          );
-          return main ? (
-            <InboxFolderHeading
-              folded={foldNotices}
-              key={f}
-              label="notifications"
-              toggle={toggleNotices}
-            >
-              {button}
-            </InboxFolderHeading>
-          ) : (
-            button
-          );
-        },
-      )}
+      {(
+        [
+          'Notifications',
+          'Security',
+          'Review requests',
+          'Mentions',
+          'Replies',
+          'Other',
+          'Ignored',
+          'Snoozed',
+        ] as const
+      ).map((f) => {
+        const main = f === 'Notifications';
+        if (!main && foldNotices) {
+          return null;
+        }
+        const Icon = folders[f];
+        const count = notifications.filter((n) => contains(n, f)).length;
+        if (!count && (f === 'Snoozed' || f === 'Security') && f !== noticeFolder) {
+          return null;
+        }
+        const button = (
+          <button
+            aria-current={noticeFolder === f}
+            className={'ib-nav' + (main ? '' : ' ib-notice-folder')}
+            key={f}
+            onClick={() => choose(f)}
+            type="button"
+          >
+            <Icon className={'ib-n-' + f.replaceAll(' ', '-')} />
+            {f}
+            {main && syncError && (
+              <span className="ib-error" title={syncError.error}>
+                <WarningCircleIcon aria-label="Notification sync failed" />
+              </span>
+            )}
+            <span className="ib-sp" />
+            {f !== 'Ignored' && !(foldNotices && settings.hideCollapsedCounts) && count}
+          </button>
+        );
+        return main ? (
+          <InboxFolderHeading
+            folded={foldNotices}
+            key={f}
+            label="notifications"
+            toggle={toggleNotices}
+          >
+            {button}
+          </InboxFolderHeading>
+        ) : (
+          button
+        );
+      })}
     </>
   );
 }
@@ -374,17 +401,19 @@ function Menu({
                 <BellSlashIcon />
                 Ignore conversation
               </button>
-              <button
-                className="ib-nav"
-                onClick={() => {
-                  close();
-                  show({ page: 'notifications', teach: 'repo:' + n.id });
-                }}
-                type="button"
-              >
-                <BellSlashIcon />
-                <span>Ignore {n.repo}…</span>
-              </button>
+              {!n.hiddenBy && (
+                <button
+                  className="ib-nav"
+                  onClick={() => {
+                    close();
+                    show({ page: 'notifications', teach: 'repo:' + n.id });
+                  }}
+                  type="button"
+                >
+                  <BellSlashIcon />
+                  <span>Ignore {n.repo}…</span>
+                </button>
+              )}
             </>
           )}
           <button className="ib-nav" onClick={() => set('unsubscribe')} type="button">
@@ -392,17 +421,19 @@ function Menu({
             Unsubscribe on GitHub
           </button>
           <hr />
-          <button
-            className="ib-nav"
-            onClick={() => {
-              close();
-              show({ page: 'notifications', teach: n.id });
-            }}
-            type="button"
-          >
-            <NotePencilIcon />
-            Teach Codiff
-          </button>
+          {!n.hiddenBy && (
+            <button
+              className="ib-nav"
+              onClick={() => {
+                close();
+                show({ page: 'notifications', teach: n.id });
+              }}
+              type="button"
+            >
+              <NotePencilIcon />
+              Teach Codiff
+            </button>
+          )}
           {why && (
             <button className="ib-nav" onClick={why} type="button">
               <InfoIcon />
@@ -474,7 +505,7 @@ const Timeline = memo(function Timeline({
   reload: number;
 }) {
   const { threads } = useInboxActions();
-  const { id, number, version } = n;
+  const { hiddenBy, id, number, version } = n;
   const [messages, save] = useState(() => threads.peek(account, n));
   const [error, fail] = useState('');
   const [limit, expand] = useState(25);
@@ -483,7 +514,7 @@ const Timeline = memo(function Timeline({
       return;
     }
     let live = true;
-    void threads.load(account, { id, version }).then(
+    void threads.load(account, { hiddenBy, id, version }).then(
       (rows) => {
         if (live) {
           save(rows);
@@ -499,7 +530,7 @@ const Timeline = memo(function Timeline({
     return () => {
       live = false;
     };
-  }, [account, id, number, reload, threads, version]);
+  }, [account, hiddenBy, id, number, reload, threads, version]);
   return (
     <>
       {!messages && n.excerpt && (
@@ -552,7 +583,7 @@ function Conversation({
   const [pending, wait] = useState(false);
 
   const prId = n.repo + '#' + n.number;
-  const pr = items.find((i) => i.id.toLowerCase() === prId.toLowerCase());
+  const pr = n.pr ? items.find((i) => i.id.toLowerCase() === prId.toLowerCase()) : undefined;
   const text = draft?.body ?? '';
   const send = async () => {
     if (!text.trim() || pending) {
@@ -579,7 +610,7 @@ function Conversation({
   const openDiff = async () => {
     wait(true);
     try {
-      await open(pr ?? (await invoke({ id: prId, verb: 'checks' })));
+      await open(pr ?? { id: prId, repo: n.repo });
     } catch (error) {
       notify(message(error));
     } finally {
@@ -604,20 +635,43 @@ function Conversation({
             <code>{n.repo}</code>
           </div>
         </div>
+        {pr && n.kind === 'Review requests' && (
+          <div className="ib-triage-card">
+            <button
+              className="ib-nav"
+              onClick={() => show({ item: pr, page: 'summary' })}
+              type="button"
+            >
+              <GitPullRequestIcon />
+              {labels[sectionFor(pr)]}
+              <span className="ib-sp" />
+              <CaretRightIcon />
+            </button>
+            {pr.agentSummary && <Description text={pr.agentSummary} />}
+          </div>
+        )}
         <button aria-expanded={explain} className="ib-row ib-sub" onClick={toggle} type="button">
           <InfoIcon />
           Why am I seeing this?
         </button>
         {explain && (
           <div className="ib-notice-reason">
-            <Description text={n.explanation} />
-            <Button
-              onClick={() => show({ page: 'notifications', teach: n.id })}
-              size="sm"
-              variant="ghost"
-            >
-              Teach Codiff
-            </Button>
+            <Description
+              text={
+                n.hiddenBy
+                  ? 'This temporary view includes threads outside your device settings. They skip triage.'
+                  : n.explanation
+              }
+            />
+            {!n.hiddenBy && (
+              <Button
+                onClick={() => show({ page: 'notifications', teach: n.id })}
+                size="sm"
+                variant="ghost"
+              >
+                Teach Codiff
+              </Button>
+            )}
           </div>
         )}
         {n.state === 'decision' && <strong>Moved to Your decision</strong>}
@@ -727,8 +781,27 @@ export function NotificationList({
   const [menu, anchor] = useState<{ box: DOMRect; fromSidebar?: boolean; n: Thread }>();
   const [why, explain] = useState(false);
   const [busy, wait] = useState(false);
-  const pool = notifications.filter((n) => contains(n, folder));
-  const selection = notifications.find((n) => n.id === noticeId);
+  const all = useAllNotifications();
+  const [view, switchView] = useState('');
+  const owners = useMemo(
+    () => [...new Set(all.map((n) => n.repo.split('/')[0].toLowerCase()))].sort(),
+    [all],
+  );
+  const scoped = !view
+    ? notifications
+    : view === '*'
+      ? all
+      : all.filter((n) => n.repo.split('/')[0].toLowerCase() === view);
+  const pool = scoped.filter((n) => contains(n, folder));
+  const selection = scoped.find((n) => n.id === noticeId);
+  const changeView = (next: string) => {
+    cancel();
+    switchView(next);
+    selectNotice(undefined);
+    edit(initial);
+    fold([]);
+    anchor(undefined);
+  };
   const filtered = pool.filter((n) => matches(n, filter));
   if (ascending) {
     filtered.reverse();
@@ -832,6 +905,9 @@ export function NotificationList({
       wait(false);
     }
   };
+  if (hidden && view) {
+    switchView('');
+  }
   if (hidden && filter.query) {
     edit({ ...filter, query: '' });
   }
@@ -849,6 +925,23 @@ export function NotificationList({
             placeholder="Search notifications"
             value={filter.query}
           />
+          {(all.some((n) => n.hiddenBy) || owners.length > 1 || view) && (
+            <label
+              className="ib-row ib-notice-view"
+              title="Temporary view. Device settings stay unchanged."
+            >
+              <LaptopIcon />
+              <Select label="Temporary notification view" onChange={changeView} value={view}>
+                <option value="">This device</option>
+                <option value="*">All organizations</option>
+                {[...new Set([...owners, ...(view && view !== '*' ? [view] : [])])].map((owner) => (
+                  <option key={owner} value={owner}>
+                    {owner}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          )}
           <Button onClick={() => show({ page: 'filters' })} size="sm" variant="ghost">
             <FunnelIcon />
             Filter
@@ -857,8 +950,16 @@ export function NotificationList({
             {ascending ? 'Oldest' : 'Newest'}
             <CaretDownIcon />
           </Button>
-          {active && bulk(visible, folder)}
+          {active && bulk(visible, view === '*' ? 'all organizations' : view || folder)}
         </div>
+        {view && (
+          <div className="ib-row ib-sub">
+            <span className="ib-sp">Temporary view</span>
+            <Button onClick={() => changeView('')} size="sm" variant="ghost">
+              Back to device view
+            </Button>
+          </div>
+        )}
         {label && (
           <div className="ib-row ib-sub">
             <span className="ib-ellipsis">{label}</span>
@@ -868,12 +969,23 @@ export function NotificationList({
           </div>
         )}
         {job?.status === 'error' && (
-          <div className="ib-error" role="alert">
-            {job.error}
+          <div className="ib-row ib-error" role="alert">
+            <span className="ib-sp" title={job.error}>
+              Notification sync failed
+            </span>
+            <Button
+              onClick={() =>
+                void invoke({ verb: 'notification-sync' }).catch((error) => notify(message(error)))
+              }
+              size="sm"
+              variant="ghost"
+            >
+              Retry
+            </Button>
           </div>
         )}
         <div className="ib-scroller">
-          {!titles.length && (
+          {!titles.length && job?.status !== 'error' && (
             <div className="ib-empty">
               {job?.status === 'running' ? 'Syncing notifications…' : 'No notifications'}
             </div>
@@ -898,7 +1010,13 @@ export function NotificationList({
                   return (
                     <InboxEntry
                       key={n.id}
-                      leading={<Icon className={'ib-n-' + n.kind} />}
+                      leading={
+                        <Icon
+                          aria-label={n.unread ? 'Unread' : 'Read'}
+                          className={'ib-n-' + n.kind.replaceAll(' ', '-')}
+                          weight={n.unread ? 'fill' : 'regular'}
+                        />
+                      }
                       metadata={
                         <span className="ib-row ib-meta">
                           {folder === 'Ignored' && <code>{n.repo}</code>}
@@ -908,6 +1026,8 @@ export function NotificationList({
                               {n.author} ·{' '}
                             </>
                           )}
+                          {n.kind === 'Review requests' && 'Review requested · '}
+                          {n.kind === 'Security' && 'Security alert · '}
                           {elapsed(Date.parse(n.version) / 1000)}
                         </span>
                       }

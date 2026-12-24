@@ -22,6 +22,9 @@ case "$*" in
    if [ -f "$HOME/switched" ]; then printf 'HTTP/2.0 200 OK\n\r\n{"login":"elsewhere"}';exit;fi
    case "$*" in *'If-None-Match: "tester"') printf 'HTTP/2.0 304 Not Modified\n\r\n';echo 'gh: HTTP 304' >&2;exit 1;;esac
    printf 'HTTP/2.0 200 OK\nETag: "tester"\r\n\r\n{"login":"tester"}';;
+ "api notifications?"*"is_done=true"*)
+   printf 'HTTP/2.0 200 OK\n\r\n'
+   if [ -f "$HOME/done" ]; then /bin/cat "$HOME/done";else echo '[]';fi;;
  "api notifications?"*)
    if [ -f "$HOME/empty" ]; then
       case "$*" in
@@ -168,8 +171,11 @@ fn failed_comment_fetch_retries_independently_of_the_unread_feed() {
     let failed = t.run("notification-sync", json!({}));
     assert!(!failed.status.success());
     let partial = t.call("notifications", json!({}));
-    assert_eq!(partial.as_array().unwrap().len(), 1);
-    assert_eq!(partial[0]["id"], "1");
+    assert_eq!(partial.as_array().unwrap().len(), 2);
+    assert_eq!(partial[0]["id"], "2");
+    assert_eq!(partial[0]["title"], "Fix crash");
+    assert_eq!(partial[0]["pendingDetails"], true);
+    assert_eq!(partial[0]["state"], "inbox");
     assert_eq!(t.call("show", json!({"id":"team/project#9"}))["status"], "ready");
     fs::remove_file(unavailable).unwrap();
     fs::write(t.0.path().join("feed"), "[]").unwrap();
@@ -359,11 +365,16 @@ fn unchanged_feed_still_retries_missing_details() {
     fs::write(t.0.path().join("unavailable"), "").unwrap();
     assert!(!t.run("notification-sync", json!({})).status.success());
     fs::write(t.0.path().join("feed"), "[]").unwrap();
-    assert!(!t.run("notification-sync", json!({})).status.success());
+    // Subsequent automatic polls use the incremental feed and its validator.
+    let tick =
+        || t.db().execute("UPDATE jobs SET updated_at=0 WHERE id='notifications'", []).unwrap();
+    tick();
+    assert!(!t.run("notification-sync", json!({"automatic":true})).status.success());
     assert!(!t.calls().contains("If-Modified-Since"));
     fs::remove_file(t.0.path().join("unavailable")).unwrap();
     fs::write(t.0.path().join("unchanged"), "").unwrap();
-    let snap = t.call("notification-sync", json!({}));
+    tick();
+    let snap = t.call("notification-sync", json!({"automatic":true}));
     assert!(t.calls().contains("If-Modified-Since"));
     assert_eq!(snap["items"][0]["notificationId"], "2");
 }
@@ -431,4 +442,177 @@ fn done_checks_account_once_and_preserves_unsynced_threads_on_failure() {
     let remaining = t.call("notifications", json!({}));
     assert_eq!(remaining.as_array().unwrap().len(), 1);
     assert_eq!(remaining[0]["id"], "2");
+}
+
+#[test]
+fn upgrade_preserves_validators_and_backfills_read_reviews_before_the_old_cursor() {
+    let t = Fixture::new();
+    t.db().execute_batch("CREATE TABLE notification_validators(account TEXT,scope TEXT,query TEXT,modified TEXT,PRIMARY KEY(account,scope)) WITHOUT ROWID;
+        INSERT INTO notification_validators VALUES('another','all','old','legacy');").unwrap();
+    t.call("settings", json!({"notificationScope":"all","notificationAgent":"rules","notificationPrompt":"Ignore all notifications from team/project.\nKeep review requests in team/project."}));
+    t.db()
+        .execute(
+            "INSERT INTO notification_cursors VALUES('tester','all','2026-01-05T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+    let review = json!({"id":"2","updated_at":VERSION,"reason":"review_requested","unread":false,"repository":{"full_name":"team/project"},"subject":{"title":"Fix","type":"PullRequest","url":"https://api.github.com/repos/team/project/pulls/9","latest_comment_url":"https://api.github.com/repos/team/project/issues/comments/123"}});
+    let alert = json!({"id":"3","updated_at":VERSION,"reason":"security_alert","unread":true,"repository":{"full_name":"team/project"},"subject":{"title":"Alert","type":"RepositoryVulnerabilityAlert"}});
+    fs::write(t.0.path().join("feed"), json!([review, alert]).to_string()).unwrap();
+    let snap = t.call("notification-sync", json!({"automatic":true}));
+    let rows = snap["notifications"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["kind"], "Security");
+    assert_eq!(rows[0]["state"], "inbox");
+    assert_eq!(rows[1]["kind"], "Review requests");
+    assert_eq!(rows[1]["state"], "inbox");
+    assert_eq!(rows[1]["unread"], false);
+    assert!(t.calls().contains("all=true&is_done=false"));
+    assert!(!t.calls().contains("&since="));
+    assert_eq!(t.db().query_row("SELECT modified FROM notification_validators WHERE account='another' AND etag IS NULL", [], |r|r.get::<_,String>(0)).unwrap(),"legacy");
+}
+
+#[test]
+fn reconcile_without_advancing_version_requires_positive_done_and_preserves_new_activity() {
+    let t = Fixture::new();
+    t.call(
+        "settings",
+        json!({"notificationScope":"all","notificationDone":true,"notificationRead":true}),
+    );
+    t.call("notification-sync", json!({}));
+    let unchanged = json!([{"id":"1","updated_at":VERSION,"unread":false,"reason":"mention","repository":{"full_name":"jestjs/jest"},"subject":{"type":"Issue"}}]);
+    fs::write(t.0.path().join("feed"), unchanged.to_string()).unwrap();
+    // 2 is missing from the feed. Neither that nor an older completion can hide it.
+    fs::write(
+        t.0.path().join("done"),
+        r#"[{"id":"2","updated_at":"2025-12-31T00:00:00Z","unread":false}]"#,
+    )
+    .unwrap();
+    let snap = t.call("notification-sync", json!({}));
+    assert_eq!(snap["notifications"].as_array().unwrap().len(), 2);
+    assert_eq!(snap["notifications"][1]["unread"], false);
+    let done = json!([{"id":"2","updated_at":VERSION,"unread":false},{"id":"1","updated_at":VERSION,"unread":false}]);
+    fs::write(t.0.path().join("done"), format!("{}\nHTTP/2.0 500 Error\n\r\n[]", done)).unwrap();
+    assert!(!t.run("notification-sync", json!({})).status.success());
+    assert_eq!(t.call("notifications", json!({})).as_array().unwrap().len(), 2);
+    fs::write(t.0.path().join("done"), done.to_string()).unwrap();
+    let snap = t.call("notification-sync", json!({}));
+    assert_eq!(snap["notifications"].as_array().unwrap().len(), 1);
+    assert_eq!(snap["notifications"][0]["id"], "1");
+    assert_eq!(t.calls().matches("issues/comments/123").count(), 1);
+    t.feed("02");
+    let snap = t.call("notification-sync", json!({}));
+    assert_eq!(snap["notifications"].as_array().unwrap().len(), 2);
+    assert_eq!(snap["notifications"][0]["unread"], true);
+    assert!(!t.calls().contains("-X "));
+}
+
+#[test]
+fn completing_an_unavailable_notification_survives_the_detail_retry() {
+    let t = Fixture::new();
+    t.call("settings", json!({"notificationScope":"all"}));
+    let file = t.0.path().join("unavailable");
+    fs::write(&file, "").unwrap();
+    assert!(!t.run("notification-sync", json!({})).status.success());
+    t.call("notification-action", json!({"id":"2","version":VERSION,"action":"done"}));
+    fs::remove_file(file).unwrap();
+    let recovered = t.call("notification-sync", json!({}));
+    assert_eq!(recovered["notifications"].as_array().unwrap().len(), 1);
+    assert_eq!(recovered["notifications"][0]["id"], "1");
+}
+
+#[test]
+fn device_visibility_is_local_and_reversible_before_and_after_triage() {
+    let t = Fixture::new();
+    ready_pr(&t, COMMENT_AT - 1);
+    t.call("settings", json!({"notificationOwners":["JestJS"],"notificationAlways":[]}));
+    let first = t.call("notification-sync", json!({}));
+    assert_eq!(first["items"][0]["status"], "ready");
+    assert_eq!(first["notifications"][0]["id"], "1");
+    assert_eq!(first["hiddenNotifications"][0]["hiddenBy"], "organization");
+    assert_eq!(first["hiddenNotifications"][0]["id"], "2");
+    assert!(!t.calls().contains("issues/comments/123"));
+    assert_eq!(t.call("notifications", json!({})).as_array().unwrap().len(), 1);
+    let hidden = json!({"id":"2","version":VERSION,"hiddenBy":"organization"});
+    assert!(
+        !t.run("notification-preview", json!({"items":[hidden],"prompt":RULE})).status.success()
+    );
+    assert!(
+        !t.run("notification-action", json!({"id":"2","version":VERSION,"action":"done"}))
+            .status
+            .success()
+    );
+    let shown = t.call("settings", json!({"notificationOwners":null}));
+    assert_eq!(shown["notifications"].as_array().unwrap().len(), 2);
+    let updated = t.call("notification-sync", json!({}));
+    assert_eq!(updated["items"][0]["status"], "decision");
+    let before = t.calls();
+    let filtered = t.call("settings", json!({"notificationOwners":[]}));
+    assert_eq!(filtered["items"][0]["status"], "ready");
+    assert_eq!(filtered["notifications"], json!([]));
+    assert_eq!(filtered["hiddenNotifications"].as_array().unwrap().len(), 2);
+    assert_eq!(t.call("show", json!({"id":"team/project#9"}))["status"], "ready");
+    let restored = t.call("settings", json!({"notificationOwners":["team"]}));
+    assert_eq!(restored["items"][0]["status"], "decision");
+    assert_eq!(restored["items"][0]["notificationId"], "2");
+    assert_eq!(t.calls(), before);
+}
+
+#[test]
+fn exceptions_override_both_filters_and_never_enable_an_off_feed() {
+    let t = Fixture::new();
+    let feed = json!([
+      {"id":"1","reason":"mention"}, {"id":"2","reason":"team_mention"},
+      {"id":"3","reason":"security_alert"}, {"id":"4","reason":"review_requested"},
+      {"id":"5","reason":"subscribed"}
+    ]);
+    let feed=feed.as_array().unwrap().iter().map(|row|json!({"id":row["id"],"reason":row["reason"],"updated_at":VERSION,"repository":{"full_name":"team/project"},"subject":{"title":"Test","type":"Issue"}})).collect::<Vec<_>>();
+    fs::write(t.0.path().join("feed"), json!(feed).to_string()).unwrap();
+    for patch in [
+        json!({"notificationOwners":["org/repo"]}),
+        json!({"notificationAlways":["everything"]}),
+        json!({"notificationOwners":"org"}),
+    ] {
+        assert!(!t.run("settings", patch).status.success());
+    }
+    t.call("settings",json!({"notificationScope":"mentions","notificationOwners":[],"notificationAgent":"rules","notificationPrompt":"Ignore all notifications."}));
+    let first = t.call("notification-sync", json!({}));
+    assert_eq!(first["notifications"].as_array().unwrap().len(), 2);
+    assert_eq!(first["notifications"][0]["kind"], "Security");
+    assert_eq!(first["notifications"][0]["state"], "inbox");
+    assert_eq!(first["notifications"][1]["id"], "1");
+    assert_eq!(first["notifications"][1]["state"], "ignored");
+    let next = t.call("settings", json!({"notificationAlways":["review_requested"]}));
+    assert_eq!(next["notifications"].as_array().unwrap().len(), 1);
+    assert_eq!(next["notifications"][0]["id"], "4");
+    let narrowed = t.call("settings", json!({"notificationOwners":null,"notificationAlways":[]}));
+    assert_eq!(narrowed["notifications"].as_array().unwrap().len(), 2);
+    assert_eq!(narrowed["hiddenNotifications"][0]["hiddenBy"], "activity");
+    let disabled =
+        t.call("settings", json!({"notificationScope":null,"notificationAlways":["security"]}));
+    assert!(
+        disabled.get("notifications").is_none() && disabled.get("hiddenNotifications").is_none()
+    );
+}
+
+#[test]
+fn temporary_view_done_only_affects_explicitly_selected_versions() {
+    let t = Fixture::new();
+    t.call(
+        "settings",
+        json!({"notificationScope":"all","notificationOwners":[],"notificationAlways":[]}),
+    );
+    t.call("notification-sync", json!({}));
+    let before = t.calls();
+    let done = json!({"account":"tester","action":"done","sync":false,"items":[{"id":"2","version":VERSION,"hiddenBy":"organization"}]});
+    let next = t.call("notification-action", done.clone());
+    assert_eq!(next["hiddenNotifications"].as_array().unwrap().len(), 1);
+    assert_eq!(next["hiddenNotifications"][0]["id"], "1");
+    assert_eq!(before, t.calls());
+    t.call("settings", json!({"notificationOwners":null}));
+    let after = t.call("notification-sync", json!({}));
+    assert_eq!(after["notifications"].as_array().unwrap().len(), 1);
+    assert_eq!(after["notifications"][0]["id"], "1");
+    assert!(!t.calls().contains("issues/comments/123"));
+    assert!(!t.run("notification-action", done).status.success());
 }

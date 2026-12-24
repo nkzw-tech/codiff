@@ -235,8 +235,8 @@ export function createInboxActions(client: CodiffClient) {
       document.removeEventListener('visibilitychange', update);
     };
   };
-  const threads = createNotificationThreads(({ id, version }) =>
-    call({ id, verb: 'notification-thread', version }),
+  const threads = createNotificationThreads(({ hiddenBy, id, version }) =>
+    call({ ...(hiddenBy ? { hiddenBy } : {}), id, verb: 'notification-thread', version }),
   );
   return { invoke, listen, refresh, threads };
 }

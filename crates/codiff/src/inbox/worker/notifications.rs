@@ -4,7 +4,7 @@
 use super::*;
 use futures_util::{StreamExt, stream};
 use rusqlite::{OptionalExtension, params};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 mod classifier;
@@ -15,11 +15,34 @@ fn scope(prefs: &Value) -> Option<&str> {
 fn account(prefs: &Value) -> Result<&str> {
     prefs["notificationAccount"].as_str().context("Sync notifications first")
 }
-fn allowed(scope: &str, row: &Value) -> bool {
-    match scope {
-        "mentions" => row["kind"] == "Mentions",
-        "participating" => !matches!(row["reason"].as_str(), Some("subscribed" | "manual")),
-        _ => true,
+pub(in crate::inbox) fn same_view(a: &Value, b: &Value) -> bool {
+    ["notificationScope", "notificationOwners", "notificationAlways"].iter().all(|k| a[*k] == b[*k])
+}
+
+// Compute visibility on read. A device filter never overwrites a disposition,
+// snooze, or review, and changing it does not require another GitHub request.
+fn hidden_by(prefs: &Value, row: &Value) -> Option<&'static str> {
+    let reason = text(&row["reason"]);
+    let exception = if security_alert(row) { "security" } else { reason };
+    let always = prefs["notificationAlways"]
+        .as_array()
+        .map_or(matches!(exception, "security" | "mention"), |kinds| {
+            kinds.iter().any(|kind| kind == exception)
+        });
+    if always {
+        return None;
+    }
+    let owner = text(&row["repo"]).split('/').next().unwrap_or_default();
+    if prefs["notificationOwners"]
+        .as_array()
+        .is_some_and(|owners| !owners.iter().any(|o| text(o).eq_ignore_ascii_case(owner)))
+    {
+        return Some("organization");
+    }
+    match scope(prefs) {
+        Some("mentions") if !matches!(reason, "mention" | "team_mention") => Some("activity"),
+        Some("participating") if matches!(reason, "subscribed" | "manual") => Some("activity"),
+        _ => None,
     }
 }
 fn read(db: &Connection, login: &str, id: &str) -> Result<Option<Value>> {
@@ -37,7 +60,17 @@ pub(in crate::inbox) fn list(
     prefs: &Value,
     decisions_only: bool,
 ) -> Result<Value> {
-    let (Some(mode), Ok(login)) = (scope(prefs), account(prefs)) else { return Ok(json!([])) };
+    Ok(split_list(db, prefs, decisions_only)?.0)
+}
+pub(in crate::inbox) fn split_list(
+    db: &Connection,
+    prefs: &Value,
+    decisions_only: bool,
+) -> Result<(Value, Vec<Value>)> {
+    let (Some(_), Ok(login)) = (scope(prefs), account(prefs)) else {
+        return Ok((json!([]), vec![]));
+    };
+    let mut hidden = vec![];
     let condition = if decisions_only { "state='decision'" } else { "state!='done'" };
     let mut stmt=db.prepare(&format!("SELECT document, state, until_at FROM notification_threads WHERE account=? AND {condition} ORDER BY version DESC,thread DESC"))?;
     let rows = stmt.query_map([login], |r| {
@@ -47,8 +80,12 @@ pub(in crate::inbox) fn list(
     for row in rows {
         let (doc, state, until) = row?;
         let mut n: Value = serde_json::from_str(&doc)?;
-        if !allowed(mode, &n) {
-            continue;
+        // Derive new folders on read so old rows work and older installed
+        // renderers sharing this database still recognize the stored kind.
+        if n["reason"] == "review_requested" {
+            n["kind"] = json!("Review requests");
+        } else if security_alert(&n) {
+            n["kind"] = json!("Security");
         }
         n["state"] = json!(if state == "snoozed" && until.is_some_and(|t| t <= now()) {
             "inbox"
@@ -56,14 +93,47 @@ pub(in crate::inbox) fn list(
             &state
         });
         n["until"] = json!(until);
-        result.push(n);
+        if let Some(reason) = hidden_by(prefs, &n) {
+            if !decisions_only {
+                // A hidden comment cannot own a PR handoff. In the temporary
+                // view it is still an actionable conversation.
+                if state == "decision" {
+                    n["state"] = json!("inbox");
+                }
+                n["hiddenBy"] = json!(reason);
+                hidden.push(n);
+            }
+        } else {
+            result.push(n);
+        }
     }
-    Ok(Value::Array(result))
+    Ok((Value::Array(result), hidden))
 }
 fn store(db: &Connection, login: &str, n: &Value, state: &str, until: Option<i64>) -> Result<()> {
     db.execute("INSERT INTO notification_threads(account,thread,version,document,state,until_at) VALUES(?,?,?,?,?,?) ON CONFLICT(account,thread) DO UPDATE SET version=excluded.version,document=excluded.document,state=excluded.state,until_at=excluded.until_at",
  params![login,n["id"].as_str(),n["version"].as_str(),n.to_string(),state,until])?;
     Ok(())
+}
+fn store_update(db: &Connection, user: &str, mut n: Value, old: Option<&Value>) -> Result<()> {
+    n["muted"] = json!(old.is_some_and(|v| v["muted"] == true));
+    let state = if n["muted"] == true {
+        n["category"] = json!("Manually ignored");
+        n["explanation"] = json!("You ignored this conversation.");
+        "ignored"
+    } else {
+        match text(&n["action"]) {
+            "ignore" => "ignored",
+            "decision" if n["ready"].is_object() => "decision",
+            _ => "inbox",
+        }
+    };
+    // A newer comment can arrive while triage runs. Honor the user's
+    // current snooze deadline while replacing the conversation text.
+    let until: Option<i64> = db.query_row(
+                "SELECT until_at FROM notification_threads WHERE account=? AND thread=? AND state='snoozed' AND until_at>?",
+                params![user,text(&n["id"]),now()], |row| row.get(0),
+            ).optional()?;
+    store(db, user, &n, if until.is_some() { "snoozed" } else { state }, until)
 }
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -74,6 +144,13 @@ fn clipped(s: &str, n: usize) -> String {
 fn path_number(url: &str, repo: &str, kind: &str) -> Option<u64> {
     let suffix = url.strip_prefix(&format!("https://api.github.com/repos/{repo}/{kind}/"))?;
     suffix.parse().ok().filter(|n| *n > 0)
+}
+fn security_alert(n: &Value) -> bool {
+    matches!(text(&n["reason"]), "security_alert" | "vulnerability_alert")
+        || matches!(
+            text(&n["type"]),
+            "RepositoryVulnerabilityAlert" | "RepositoryAdvisory" | "SecurityAdvisory"
+        )
 }
 fn normalize(v: &Value) -> Result<Value> {
     let repo = text(&v["repository"]["full_name"]);
@@ -96,9 +173,8 @@ fn normalize(v: &Value) -> Result<Value> {
     } else {
         format!("https://github.com/notifications?query=repo%3A{repo}")
     };
-    Ok(
-        json!({"id":id,"version":version,"repo":repo,"number":number,"pr":pr,"type":subject["type"],"title":clipped(text(&subject["title"]),500),"kind":kind,"reason":reason,"url":url,"author":"","summary":"","explanation":reason.replace('_'," "),"unread":true}),
-    )
+    let n = json!({"id":id,"version":version,"repo":repo,"number":number,"pr":pr,"type":subject["type"],"title":clipped(text(&subject["title"]),500),"kind":kind,"reason":reason,"url":url,"author":"","summary":"","explanation":reason.replace('_'," "),"unread":v["unread"] != false});
+    Ok(n)
 }
 async fn enrich(mut n: Value, raw: &Value) -> Result<Value> {
     let repo = text(&n["repo"]);
@@ -201,14 +277,62 @@ async fn poll_login(db: &Connection) -> Result<String> {
     Ok(user.to_owned())
 }
 
-async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
+// A missing row can also mean a changed scope, lost access or a pagination
+// race. Only a positive match in GitHub's Done feed can dismiss a local item.
+async fn completed(db: &Connection, user: &str, active: &[Value]) -> Result<Vec<(String, String)>> {
+    let present: HashSet<_> = active.iter().map(|r| text(&r["id"])).collect();
+    let (local, hidden) = split_list(db, &settings(db)?, false)?;
+    let missing: HashMap<_, _> = local
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(&hidden)
+        .filter(|n| n["state"] == "inbox" && !present.contains(text(&n["id"])))
+        .map(|n| (text(&n["id"]), text(&n["version"])))
+        .collect();
+    let Some(oldest) = missing.values().min() else { return Ok(vec![]) };
+    let since = overlap(oldest)?;
+    let query = format!(
+        "notifications?per_page=100&participating=false&all=true&is_done=true&since={since}"
+    );
+    let mut matches = vec![];
+    for page in github::conditional::get(&query, None).await?.pages {
+        for row in page.as_array().context("Invalid completed notifications page")? {
+            let id = text(&row["id"]);
+            if let Some(&version) = missing.get(id)
+                && row["unread"] == false
+                && text(&row["updated_at"]) >= version
+            {
+                matches.push((id.to_owned(), version.to_owned()));
+            }
+        }
+    }
+    if !matches.is_empty() {
+        ensure!(login().await?.eq_ignore_ascii_case(user), "GitHub account changed during sync");
+    }
+    Ok(matches)
+}
+
+fn overlap(version: &str) -> Result<String> {
+    Ok((OffsetDateTime::parse(version, &Rfc3339)? - time::Duration::minutes(1)).format(&Rfc3339)?)
+}
+
+async fn poll(db: &Connection, prefs: &Value, mode: &str, automatic: bool) -> Result<()> {
     let user = poll_login(db).await?;
     let old = account(prefs).ok();
     ensure!(
         old.is_none_or(|a| a.eq_ignore_ascii_case(&user)),
         "GitHub account changed. Reconnect Notifications."
     );
-    let mut query = format!("notifications?per_page=100&participating={}", mode == "participating");
+    // Filter on this device so exceptions and temporary views can reach the entire feed.
+    let mut query =
+        String::from("notifications?per_page=100&participating=false&all=true&is_done=false");
+    // GitHub can change read/Done without advancing updated_at. Keep idle
+    // polls incremental, but periodically check every active page.
+    let full = !automatic || !db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM notification_reconciled WHERE account=? AND scope=? AND checked_at>?)",
+        params![user,mode,now()-900], |r| r.get::<_,bool>(0),
+    )?;
     let cursor: Option<String> = db
         .query_row(
             "SELECT version FROM notification_cursors WHERE account=? AND scope=?",
@@ -216,7 +340,7 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
             |row| row.get(0),
         )
         .optional()?;
-    if let Some(since) = &cursor {
+    if !full && let Some(since) = &cursor {
         query.push_str("&since=");
         query.push_str(since);
     }
@@ -237,6 +361,8 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
         )
         .optional()?
         .flatten();
+    // A last-modified timestamp alone cannot validate read or Done status.
+    let condition = condition.filter(|_| !full || cursor.is_none());
     let response = github::conditional::get(&query, condition).await?;
     let interval = response.interval.unwrap_or(60).max(60);
     db.execute("UPDATE notification_poll SET interval=?1 WHERE interval!=?1", [interval])?;
@@ -249,6 +375,12 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
     if old.is_none() && scope(&settings(db)?) == Some(mode) {
         save_settings(db, &json!({"notificationAccount":user}))?;
     }
+    let reconcile = full && !response.unchanged;
+    let done = if reconcile && prefs["notificationDone"] == true {
+        completed(db, &user, &candidates).await
+    } else {
+        Ok(vec![])
+    };
     // A newer feed entry supersedes a queued retry for the same thread. Keep
     // retry timestamps out of the feed cursor, especially after scope changes.
     let newest =
@@ -262,18 +394,59 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
     }
     candidates.sort_by(|a, b| text(&b["updated_at"]).cmp(text(&a["updated_at"])));
     let mut pending = vec![];
+    let mut hidden = vec![];
+    let mut read_updates = vec![];
     let mut seen = HashSet::new();
     for raw in candidates {
         let n = normalize(&raw)?;
-        if !allowed(mode, &n) || !seen.insert(text(&n["id"]).to_owned()) {
+        if !seen.insert(text(&n["id"]).to_owned()) {
             continue;
         }
-        if read(db, &user, text(&n["id"]))?
-            .is_some_and(|old| text(&old["version"]) >= text(&n["version"]))
+        if let Some(old) = read(db, &user, text(&n["id"]))?
+            && text(&old["version"]) >= text(&n["version"])
         {
-            continue;
+            if old["version"] == n["version"] && old["unread"] == true && n["unread"] == false {
+                read_updates.push((text(&n["id"]).to_owned(), text(&n["version"]).to_owned()));
+            }
+            if old["version"] != n["version"]
+                || old["pendingDetails"] != true
+                || hidden_by(prefs, &n).is_some()
+                || current_state(db, &user, text(&n["id"]))? == "done"
+            {
+                continue;
+            }
         }
-        pending.push((n, raw));
+        if hidden_by(prefs, &n).is_some() {
+            hidden.push(n);
+        } else {
+            pending.push((n, raw));
+        }
+    }
+    // Keep just the header for temporary views. No comment fetch, agent input,
+    // PR routing or remote read receipt for an excluded conversation.
+    if !hidden.is_empty() {
+        let tx = db.unchecked_transaction()?;
+        let latest = settings(&tx)?;
+        if !same_view(&latest, prefs)
+            || account(&latest).ok() != Some(user.as_str())
+            || latest["paused"] == true
+        {
+            return Ok(());
+        }
+        for mut n in hidden {
+            let id = text(&n["id"]).to_owned();
+            let old = read(&tx, &user, &id)?;
+            if old.as_ref().is_some_and(|v| text(&v["version"]) >= text(&n["version"])) {
+                continue;
+            }
+            n["pendingDetails"] = json!(true);
+            store_update(&tx, &user, n, old.as_ref())?;
+            tx.execute(
+                "DELETE FROM notification_retries WHERE account=? AND thread=?",
+                params![user, id],
+            )?;
+        }
+        tx.commit()?;
     }
     let mut failure = None;
     let mut fetch_error = None;
@@ -283,6 +456,7 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
             .collect::<Vec<_>>()
             .await;
         let mut records = Vec::new();
+        let mut partial = Vec::new();
         for (result, (n, raw)) in results.into_iter().zip(chunk) {
             match result {
                 Ok(mut record) => {
@@ -290,25 +464,26 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
                     records.push(record);
                 }
                 Err(error) => {
-                    // Retain just the feed fields needed to retry. Never classify
-                    // a partial message or replace the last complete version.
+                    // Show the title immediately, even if the last comment is
+                    // inaccessible. Don't send incomplete context for triage.
                     let retry = json!({
-                        "id":n["id"], "updated_at":n["version"], "reason":n["reason"],
+                        "id":n["id"], "updated_at":n["version"], "reason":n["reason"], "unread": n["unread"],
                         "repository":{"full_name":n["repo"]}, "subject":raw["subject"]
                     });
                     db.execute(
                         "INSERT OR REPLACE INTO notification_retries(account,thread,document) VALUES(?,?,?)",
                         params![user, text(&n["id"]), retry.to_string()],
                     )?;
+                    let mut fallback = n.clone();
+                    classifier::local("", &mut fallback);
+                    fallback["pendingDetails"] = json!(true);
+                    partial.push(fallback);
                     fetch_error.get_or_insert(error);
                 }
             }
         }
-        if records.is_empty() {
-            continue;
-        }
         let current = settings(db)?;
-        if scope(&current) != Some(mode) || current["paused"] == true {
+        if !same_view(&current, prefs) || current["paused"] == true {
             return Ok(());
         }
         if account(&current)? != user {
@@ -324,50 +499,67 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
         let tx = db.unchecked_transaction()?;
         let latest = settings(&tx)?;
         if account(&latest).ok() != Some(user.as_str())
-            || scope(&latest) != Some(mode)
+            || !same_view(&latest, prefs)
             || latest["paused"] == true
             || latest["notificationPrompt"] != current["notificationPrompt"]
             || latest["notificationAgent"] != current["notificationAgent"]
         {
             return Ok(());
         }
-        for mut n in records {
-            tx.execute(
-                "DELETE FROM notification_retries WHERE account=? AND thread=?",
-                params![user, text(&n["id"])],
-            )?;
-            let old = read(&tx, &user, text(&n["id"]))?;
-            if old.as_ref().is_some_and(|o| text(&o["version"]) >= text(&n["version"])) {
-                continue;
+        for mut n in records.into_iter().chain(partial) {
+            let id = text(&n["id"]).to_owned();
+            if n["pendingDetails"] != true {
+                tx.execute(
+                    "DELETE FROM notification_retries WHERE account=? AND thread=?",
+                    params![user, id],
+                )?;
             }
-            n["muted"] = json!(old.as_ref().is_some_and(|v| v["muted"] == true));
-            let state = if n["muted"] == true {
-                n["category"] = json!("Manually ignored");
-                n["explanation"] = json!("You ignored this conversation.");
-                "ignored"
-            } else {
-                match text(&n["action"]) {
-                    "ignore" => "ignored",
-                    "decision" if n["ready"].is_object() => "decision",
-                    _ => "inbox",
+            let old = read(&tx, &user, &id)?;
+            if let Some(previous) = &old
+                && text(&previous["version"]) >= text(&n["version"])
+            {
+                if previous["version"] != n["version"]
+                    || previous["pendingDetails"] != true
+                    || n["pendingDetails"] == true
+                    || current_state(&tx, &user, &id)? == "done"
+                {
+                    continue;
                 }
-            };
-            // A newer comment can arrive while triage runs. Honor the user's
-            // current snooze deadline while replacing the conversation text.
-            let until: Option<i64> = tx.query_row(
-                "SELECT until_at FROM notification_threads WHERE account=? AND thread=? AND state='snoozed' AND until_at>?",
-                params![user,text(&n["id"]),now()], |row| row.get(0),
-            ).optional()?;
-            store(&tx, &user, &n, if until.is_some() { "snoozed" } else { state }, until)?;
+                // Finishing a retry must not undo a read on either laptop.
+                n["unread"] = json!(previous["unread"] == true && n["unread"] == true);
+            }
+            store_update(&tx, &user, n, old.as_ref())?;
         }
         tx.commit()?;
     }
+    let tx = db.unchecked_transaction()?;
+    let latest = settings(&tx)?;
+    if account(&latest).ok() != Some(&user)
+        || !same_view(&latest, prefs)
+        || latest["paused"] == true
+    {
+        return Ok(());
+    }
+    if latest["notificationRead"] == true {
+        for (id, version) in read_updates {
+            mark_read(&tx, &user, &id, &version)?;
+        }
+    }
+    if latest["notificationDone"] == true
+        && let Ok(rows) = &done
+    {
+        for (id, version) in rows {
+            tx.execute("UPDATE notification_threads SET state='done',until_at=NULL WHERE account=? AND thread=? AND version=? AND state='inbox'", params![user,id,version])?;
+        }
+    }
+    if reconcile && done.is_ok() {
+        tx.execute("INSERT OR REPLACE INTO notification_reconciled(account,scope,checked_at) VALUES(?,?,?)",params![user,mode,now()])?;
+    }
     // Overlap the feed by a minute for equal timestamps and pagination races.
     if let Some(version) = newest {
-        let since = (OffsetDateTime::parse(&version, &Rfc3339)? - time::Duration::minutes(1))
-            .format(&Rfc3339)?;
+        let since = overlap(&version)?;
         if cursor.as_ref().is_none_or(|previous| previous < &since) {
-            db.execute(
+            tx.execute(
                 "INSERT OR REPLACE INTO notification_cursors(account,scope,version) VALUES(?,?,?)",
                 params![user, mode, since],
             )?;
@@ -375,12 +567,14 @@ async fn poll(db: &Connection, prefs: &Value, mode: &str) -> Result<()> {
     }
     // Publish the validator only after every change is stored or queued for retry.
     if !response.unchanged {
-        db.execute(
+        tx.execute(
             "INSERT OR REPLACE INTO notification_validators(account,scope,query,modified,etag)
              VALUES(?,?,?,?,?)",
             params![user, mode, query, response.modified, response.etag],
         )?;
     }
+    tx.commit()?;
+    done?;
     if let Some(error) = fetch_error {
         return Err(
             error.context("Could not load all notification details. Retrying on next sync.")
@@ -411,7 +605,7 @@ pub(super) async fn sync(db: &Connection, automatic: bool) -> Result<()> {
         }
     }
     report(db, "notifications", label, None, "running", None)?;
-    let result = poll(db, &prefs, mode).await;
+    let result = poll(db, &prefs, mode, automatic).await;
     report(
         db,
         "notifications",
@@ -440,7 +634,7 @@ fn get(db: &Connection, prefs: &Value, input: &Value) -> Result<Value> {
     );
     let n = read(db, login, id)?.context("Notification not found")?;
     ensure!(
-        allowed(scope(prefs).unwrap_or_default(), &n),
+        hidden_by(prefs, &n) == input["hiddenBy"].as_str(),
         "Notification outside the selected scope"
     );
     ensure!(n["version"] == input["version"], "New activity arrived. Reopen the notification.");
@@ -461,6 +655,9 @@ fn check_inbox(db: &Connection, prefs: &Value, key: &Value) -> Result<()> {
     let mut n = get(db, prefs, key)?;
     let state = current_state(db, account(prefs)?, text(&key["id"]))?;
     if state == "decision" {
+        if hidden_by(prefs, &n).is_some() {
+            return Ok(());
+        }
         let mut items = show(db, text(&n["ready"]["id"])).into_iter().collect::<Vec<_>>();
         n["state"] = json!(state);
         let mut rows = Value::Array(vec![n]);
@@ -516,7 +713,7 @@ async fn done(db: &Connection, input: &Value, prefs: &Value) -> Result<()> {
         let current = settings(db)?;
         ensure!(
             account(&current)? == login
-                && scope(&current) == scope(prefs)
+                && same_view(&current, prefs)
                 && current["notificationDone"] == true,
             "Notification settings changed. Try again."
         );
@@ -526,6 +723,11 @@ async fn done(db: &Connection, input: &Value, prefs: &Value) -> Result<()> {
         update(&tx, key)?;
         tx.commit()?;
     }
+    Ok(())
+}
+
+fn mark_read(db: &Connection, login: &str, id: &str, version: &str) -> Result<()> {
+    db.execute("UPDATE notification_threads SET document=json_set(document,'$.unread',json('false')) WHERE account=? AND thread=? AND version=?",params![login,id,version])?;
     Ok(())
 }
 
@@ -564,7 +766,7 @@ pub(super) async fn act(db: &Connection, input: &Value) -> Result<()> {
                 verify_user(&prefs).await?;
                 github::gh(&["api", "-X", "PATCH", &endpoint]).await?;
             }
-            db.execute("UPDATE notification_threads SET document=json_set(document,'$.unread',json('false')) WHERE account=? AND thread=? AND version=?",params![login,id,text(&n["version"])])?;
+            mark_read(db, login, &id, text(&n["version"]))?;
             return Ok(());
         }
         "ignore" | "unsubscribe" => {
@@ -671,6 +873,7 @@ pub(super) async fn preview(db: &Connection, input: &Value) -> Result<Value> {
     let mut data = vec![];
     for key in input["items"].as_array().context("Expected notification keys")?.iter().take(16) {
         let mut n = get(db, &prefs, key)?;
+        ensure!(hidden_by(&prefs, &n).is_none(), "Hidden notifications skip triage");
         n["ready"] = Value::Null;
         attach(db, &mut n);
         data.push(n);
@@ -748,7 +951,7 @@ pub(super) async fn apply_prompt(db: &Connection, input: &Value) -> Result<()> {
     ensure!(
         before["notificationPrompt"] == latest["notificationPrompt"]
             && account(&latest).ok() == account(&before).ok()
-            && scope(&latest) == scope(&before)
+            && same_view(&latest, &before)
             && before["notificationAgent"] == latest["notificationAgent"],
         "Notification settings changed. Try again."
     );

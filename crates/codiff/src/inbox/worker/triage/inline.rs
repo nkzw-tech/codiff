@@ -128,7 +128,13 @@ fn assessment(db: &Connection, item: &Value, result: &Value) -> Result<Assessmen
             || (verdict == "decision" && valid_location(location, &lines)),
         "Invalid decision location"
     );
-    Ok(Assessment { result: result.clone(), thread, probe, lines })
+    Ok(Assessment {
+        agent: thread.as_ref().map(|_| "codex"),
+        result: result.clone(),
+        thread,
+        probe,
+        lines,
+    })
 }
 
 pub(in crate::inbox::worker) async fn record(db: &Connection, input: &Value) -> Result<Value> {

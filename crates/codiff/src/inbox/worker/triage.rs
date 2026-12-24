@@ -405,7 +405,7 @@ async fn evaluate(
     };
     let live = github::current(db, id).await?;
     let current = settings(db)?;
-    let assessment = Assessment { result, thread, probe, lines };
+    let assessment = Assessment { agent: Some(cfg.agent.name()), result, thread, probe, lines };
     let verdict = save_review(db, item, live, assessment)?;
     Ok(prefs["automation"] == "automate"
         && current["agent"] == prefs["agent"]
@@ -417,6 +417,7 @@ async fn evaluate(
 }
 
 struct Assessment {
+    agent: Option<&'static str>,
     result: Value,
     thread: Option<String>,
     probe: Option<String>,
@@ -431,7 +432,7 @@ fn save_review(
     mut live: Value,
     assessment: Assessment,
 ) -> Result<&'static str> {
-    let Assessment { result, thread, probe, lines } = assessment;
+    let Assessment { agent, result, thread, probe, lines } = assessment;
     let id = item["id"].as_str().context("Missing PR")?;
     let mut history = item["reviewHistory"].as_array().cloned().unwrap_or_default();
     let summary = result["summary"]
@@ -487,6 +488,9 @@ fn save_review(
         "version":2,"headSha":item["headSha"],"baseSha":item["baseSha"],
         "reviewedAt":reviewed,"verdict":verdict,"summary":summary,"findings":findings,"complete":complete
     });
+    if let Some(agent) = agent {
+        record["agent"] = json!(agent);
+    }
     if let Some(text) = explanation {
         record["reviewExplanation"] = json!(text);
     }

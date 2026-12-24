@@ -84,6 +84,7 @@ type PullRequest = {
 };
 type Inbox = {
   error: string;
+  hiddenNotifications: NonNullable<InboxSnapshot['hiddenNotifications']>;
   id: string;
   items: Array<PullRequest>;
   jobs: Array<Job>;
@@ -156,6 +157,7 @@ const repository = dataView<Repository>('Repository')({
 });
 const inbox = dataView<Inbox>('Inbox')({
   error: true,
+  hiddenNotifications: true,
   id: true,
   items: list(pullRequest),
   jobs: list(job),
@@ -190,6 +192,7 @@ export const inboxSchema = clientSchema({
     Inbox: {
       defaults: (id) => ({
         error: '',
+        hiddenNotifications: [],
         id,
         items: [],
         jobs: [],
@@ -275,6 +278,7 @@ function row(item: InboxItem): Row {
     changedFiles,
     checkCount,
     closed,
+    committedAt,
     conflicts,
     defaultBranch,
     deletions,
@@ -297,6 +301,13 @@ function row(item: InboxItem): Row {
     verdict,
     viewerReview,
   } = item;
+  // A discussion can switch agents after the review. Use the actual review
+  // record, including older Codex reviews that only recorded their thread.
+  const review = reviewedAt
+    ? item.reviewHistory?.findLast(
+        (entry) => entry.reviewedAt === reviewedAt && entry.headSha === headSha,
+      )
+    : undefined;
   return {
     additions,
     agentSummary,
@@ -308,6 +319,7 @@ function row(item: InboxItem): Row {
     changedFiles,
     checkCount,
     closed,
+    committedAt,
     conflicts,
     defaultBranch,
     deletions,
@@ -331,6 +343,7 @@ function row(item: InboxItem): Row {
     production: productionCounts(item),
     queued,
     repo,
+    reviewAgent: review?.agent ?? (review?.threadId ? 'codex' : undefined),
     reviewComplete,
     reviewDecision,
     reviewedAt,
@@ -452,7 +465,13 @@ function stageItem(store: Store, item: InboxItem, fromList: boolean, merged: Rea
 
 function stageSnapshot(store: Store, snapshot: InboxSnapshot) {
   const ids = new Set(snapshot.items.map((i) => prKey(i.id)));
-  const before = store.get('Inbox', 'main', ['items', 'jobs', 'settings', 'notifications']);
+  const before = store.get('Inbox', 'main', [
+    'items',
+    'jobs',
+    'settings',
+    'notifications',
+    'hiddenNotifications',
+  ]);
   for (const item of before?.items ?? []) {
     if (!ids.has(item.id)) {
       store.delete('PullRequest', item.id);
@@ -465,14 +484,16 @@ function stageSnapshot(store: Store, snapshot: InboxSnapshot) {
     }
   }
   const settings = snapshot.settings;
+  const { hiddenNotifications = [], notifications = [] } = snapshot;
   const merged = stageMerges(store, snapshot.items);
   const items = snapshot.items.map((item) => stageItem(store, item, true, merged));
   store.patch('Inbox', 'main', {
     error: '',
     items,
-    ...(!sameNotifications(before?.notifications, snapshot.notifications ?? [])
-      ? { notifications: snapshot.notifications ?? [] }
+    ...(!sameNotifications(before?.hiddenNotifications, hiddenNotifications)
+      ? { hiddenNotifications }
       : {}),
+    ...(!sameNotifications(before?.notifications, notifications) ? { notifications } : {}),
     jobs: snapshot.jobs.map(
       ({ error, headSha, id, inThread, itemId, label, status, updatedAt, waitingForThread }) => ({
         error,
@@ -509,6 +530,7 @@ function sameNotifications(
         row.id === b.id &&
         row.version === b.version &&
         row.state === b.state &&
+        row.hiddenBy === b.hiddenBy &&
         row.until === b.until &&
         row.unread === b.unread &&
         row.explanation === b.explanation &&
@@ -523,7 +545,17 @@ function sameNotifications(
 function sameSettings(a: InboxSettings, b: InboxSettings) {
   return (
     Object.keys(a).length === Object.keys(b).length &&
-    (Object.keys(a) as Array<keyof InboxSettings>).every((k) => a[k] === b[k])
+    (Object.keys(a) as Array<keyof InboxSettings>).every((k) => {
+      const left = a[k],
+        right = b[k];
+      return (
+        left === right ||
+        (Array.isArray(left) &&
+          Array.isArray(right) &&
+          left.length === right.length &&
+          left.every((v, i) => v === right[i]))
+      );
+    })
   );
 }
 

@@ -5,8 +5,12 @@ export function message(error: unknown) {
   );
 }
 
-export function elapsed(seconds: number) {
+export function elapsed(seconds: number, includeMinutes = false) {
   const age = Math.max(0, Date.now() / 1000 - seconds);
+  if (includeMinutes && age >= 3600 && age < 86_400) {
+    const minutes = Math.floor(age / 60) % 60;
+    return Math.floor(age / 3600) + 'h' + (minutes ? ' ' + minutes + 'm' : '');
+  }
   return age < 60
     ? 'now'
     : age < 3600

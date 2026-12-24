@@ -42,11 +42,12 @@ use std::io::Read;
 
 List defaults to actionable PRs. --state open includes all cached open PRs.
 --json returns {items,subscriptions,settings,jobs}. --fields returns just the PR array.
-Fields: number,title,url,author,createdAt,updatedAt,observedAt (Unix seconds),headSha,
+Fields: number,title,url,author,createdAt,committedAt,updatedAt,reviewedAt,observedAt (Unix seconds),headSha,
 baseSha,baseRef,draft,closed,merged,additions,deletions,reviewDecision,viewerReview,mergeState,
 queued,autoMerge,inQueue,checkState,workflowState,checks (name,status,url),status,summary,
 verdict,agentSummary,reviewExplanation,verification,reviewComplete,reviewHistory,threadId.
-Project checkSummary for compact CI counts and updatedAtIso or createdAtIso for UTC.
+Project checkSummary for compact CI counts. Use committedAtIso, updatedAtIso, reviewedAtIso,
+createdAtIso or observedAtIso for UTC.
 
 Local: list, notifications, status, show, subscribe, unsubscribe, set-checkout, snooze, remove, restore, settings
 Live reads: checks (current PR and CI), context, threads, issue, runs, run, failures
@@ -237,6 +238,15 @@ impl Args {
 // Computed fields are only constructed on demand. Keep the existing JSON
 // contract and avoid storing derived rollups alongside the original checks.
 fn add_projection_fields(item: &mut Value, keys: &[&str]) {
+    // Older PR snapshots lack commit dates and unreviewed PRs lack review dates.
+    // Explicit projections still need a stable shape when every row lacks a date.
+    if item["headSha"].is_string() {
+        for field in ["committedAt", "reviewedAt"] {
+            if keys.contains(&field) && item.get(field).is_none() {
+                item[field] = Value::Null;
+            }
+        }
+    }
     if keys.contains(&"checkSummary") {
         let rows = item["checks"].as_array().map(Vec::as_slice).unwrap_or_default();
         // The worker appends one synthetic overall status for the hidden tail.
@@ -261,6 +271,8 @@ fn add_projection_fields(item: &mut Value, keys: &[&str]) {
     for (source, output) in [
         ("updatedAt", "updatedAtIso"),
         ("createdAt", "createdAtIso"),
+        ("committedAt", "committedAtIso"),
+        ("reviewedAt", "reviewedAtIso"),
         ("observedAt", "observedAtIso"),
     ] {
         if keys.contains(&output) {
@@ -466,6 +478,20 @@ pub async fn execute(db: &Connection, verb: &str, input: Value) -> Result<Value>
                     "notificationScope" => {
                         matches!(value.as_str(), Some("all" | "participating" | "mentions"))
                     }
+                    "notificationOwners" => value.as_array().is_some_and(|owners| {
+                        owners.iter().all(|v| {
+                            v.as_str().is_some_and(|name| {
+                                !name.is_empty()
+                                    && name.len() <= 100
+                                    && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                            })
+                        })
+                    }),
+                    "notificationAlways" => value.as_array().is_some_and(|kinds| {
+                        kinds.iter().all(|v| {
+                            matches!(v.as_str(), Some("security" | "mention" | "review_requested"))
+                        })
+                    }),
                     "notificationAgent" => {
                         matches!(value.as_str(), Some("light" | "codex" | "rules"))
                     }
@@ -473,6 +499,7 @@ pub async fn execute(db: &Connection, verb: &str, input: Value) -> Result<Value>
                     "notificationRead"
                     | "notificationDone"
                     | "notificationDesktop"
+                    | "notificationSecurity"
                     | "hideCollapsedCounts"
                     | "enabled"
                     | "paused"
@@ -496,7 +523,19 @@ pub async fn execute(db: &Connection, verb: &str, input: Value) -> Result<Value>
             if patch.get("notificationScope").is_some_and(Value::is_null) {
                 patch["notificationAccount"] = Value::Null;
             }
-            save_settings(db, &patch)?;
+            let tx = db.unchecked_transaction()?;
+            let before = settings(&tx)?;
+            save_settings(&tx, &patch)?;
+            let after = settings(&tx)?;
+            if let Some(account) = before["notificationAccount"].as_str()
+                && !worker::notifications::same_view(&before, &after)
+            {
+                // A widened view may include headers whose details we deliberately skipped.
+                // Fetch the active feed on the next poll even if its ETag hasn't changed.
+                tx.execute("DELETE FROM notification_reconciled WHERE account=?", [account])?;
+                tx.execute("DELETE FROM notification_validators WHERE account=?", [account])?;
+            }
+            tx.commit()?;
         }
         _ => return worker::run(db, verb, input).await,
     }

@@ -32,6 +32,7 @@ import {
   DisclosureSummary,
   GitHubLink,
   Meta,
+  ReviewTimeline,
   OpenDiffLink,
   RightPanel,
   Sheet,
@@ -446,6 +447,7 @@ export function Details({
         </div>
         <Meta item={item} />
       </div>
+      <ReviewTimeline item={item} />
       <DecisionGuide item={item} loading={loading} open={open} />
       {stored && <ReviewThreadRow item={item} notify={notify} />}
       <div className="ib-row ib-detail-actions">

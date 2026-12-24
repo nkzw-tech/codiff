@@ -190,7 +190,7 @@ impl Inbox {
             };
             let color = match marker {
                 "ready" => p.added_sign,
-                "feedback" => p.deleted_sign,
+                "feedback" | "Security" => p.deleted_sign,
                 _ => p.reference,
             };
             lines.push(Line::from(format!(" {}", label(item, "title"))).style(style.bold()));
@@ -246,11 +246,31 @@ impl Inbox {
             );
             card.push(Line::default());
         }
+        if self.notifications
+            && let Some(job) = items(&self.snapshot, "jobs")
+                .iter()
+                .find(|j| j["id"] == "notifications" && j["status"] == "error")
+        {
+            card.insert(
+                0,
+                Line::from(format!("Sync failed · {}", label(job, "error"))).fg(p.deleted_sign),
+            );
+        }
         match self.panel {
             Panel::Rows if self.notifications => {
                 hints_text="n pull requests   / filter   a all   Enter diff   x done   i ignore   u restore   z snooze 1h".into();
                 if !item.is_null() {
                     card.push(Line::from(label(item, "repo")).bold());
+                    if item["reason"] == "review_requested"
+                        && let Some(pr) = items(&self.snapshot, "items")
+                            .iter()
+                            .find(|pr| pr["repo"] == item["repo"] && pr["number"] == item["number"])
+                    {
+                        card.push(Line::from(label(pr, "status")).fg(p.reference));
+                        if pr["agentSummary"].is_string() {
+                            card.push(Line::from(label(pr, "agentSummary")));
+                        }
+                    }
                     card.push(Line::from(label(item, "summary")));
                     card.push(Line::default());
                     if item["state"] == "ignored" {

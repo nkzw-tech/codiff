@@ -766,6 +766,47 @@ button.ib-title:hover:not(:disabled) {
 .ib-meta code {
   font-size: 11px;
 }
+.ib-entry .ib-meta > :is(time, span):not(:first-child)::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--muted);
+}
+.ib-meta time {
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
+  color: var(--sidebar-text);
+  font-variant-numeric: tabular-nums;
+}
+.ib-meta time:hover {
+  color: var(--text);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.ib-review-timeline {
+  display: grid;
+  border-block: var(--ib-edge);
+  padding-block: 9px;
+  gap: 1px;
+}
+.ib-review-timeline > div {
+  display: grid;
+  grid-template-columns: 17px 1fr auto 63px;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sidebar-text);
+}
+.ib-review-timeline time {
+  color: var(--muted);
+}
+.ib-review-timeline b {
+  text-align: right;
+  color: var(--text);
+  font-weight: 550;
+}
 .ib-empty {
   display: flex;
   flex-direction: column;
@@ -1359,8 +1400,8 @@ dialog.ib-sheet::backdrop {
   }
 }
 .ib-settings {
-  width: min(730px, 95vw);
-  height: 534px;
+  width: min(768px, 95vw);
+  height: min(670px, 92vh);
 }
 .ib-settings-grid {
   display: grid;
@@ -1877,6 +1918,12 @@ dialog.ib-sheet::backdrop {
 .ib-n-Notifications {
   color: var(--tree-selection-focus);
 }
+.ib-n-Review-requests {
+  color: var(--sidebar-ref);
+}
+.ib-n-Security {
+  color: var(--danger);
+}
 .ib-n-Replies {
   color: var(--diff-addition);
 }
@@ -1963,6 +2010,20 @@ dialog.ib-sheet::backdrop {
   background: var(--file-bg);
   overflow-wrap: anywhere;
 }
+.ib-email-filters > summary {
+  cursor: pointer;
+}
+.ib-email-filters > .ib-row {
+  flex-wrap: wrap;
+  margin-block: 8px;
+}
+.ib-email-filters .codiff-select {
+  min-width: 0;
+  max-width: 100%;
+}
+.ib-email-filters code {
+  user-select: text;
+}
 .ib-triage-card > .ib-row {
   padding: 0 4px;
 }
@@ -1974,10 +2035,6 @@ dialog.ib-sheet::backdrop {
   margin-top: 8px;
   border-top: var(--ib-edge);
   padding-top: 7px;
-}
-.ib-settings:has(.ib-teach) {
-  width: min(1050px, 95vw);
-  height: min(650px, 92vh);
 }
 .ib-settings-grid .ib-pad:has(> .ib-teach) {
   flex: 1;
@@ -2105,9 +2162,6 @@ dialog.ib-sheet::backdrop {
     padding: 9px 0 0;
   }
 }
-.ib-settings:has(.ib-triage-card):not(:has(.ib-teach)) {
-  height: min(600px, 92vh);
-}
 .ib-triage-card > .ib-nav,
 .ib-sample > .ib-row:first-child {
   font-weight: 500;
@@ -2115,4 +2169,84 @@ dialog.ib-sheet::backdrop {
 .ib-entry:has(.ib-notice-more) > .ib-sp > .ib-row > .ib-item {
   min-width: 0;
   text-align: left;
+}
+
+.ib-settings-page:has(.ib-device-page) > .ib-settings-heading {
+  display: none;
+}
+.ib-settings-grid .ib-pad:has(.ib-device-card) {
+  gap: 6px;
+  padding-block: 8px 12px;
+}
+.ib-device-page strong {
+  font-size: 15px;
+}
+.ib-settings-page:has(.ib-device-card) .codiff-select select {
+  height: 28px;
+}
+.ib-settings-page:has(.ib-device-card) .ib-sub,
+.ib-settings-page:has(.ib-device-page) .ib-sub {
+  color: var(--sidebar-text);
+}
+.ib-device-card .ib-nav {
+  color: var(--text);
+}
+.ib-device-card .ib-nav,
+.ib-device-card .ib-setting {
+  min-height: 27px;
+}
+.ib-device-card .ib-switch {
+  padding-block: 0;
+}
+.ib-settings-page .ib-device-preview {
+  padding-block: 3px;
+  min-height: 28px;
+}
+
+.ib-device-card {
+  padding: 6px 11px;
+  background: var(--ib-wash);
+}
+.ib-device-card .ib-switch {
+  width: 100%;
+}
+.ib-device-card > small {
+  display: block;
+  padding: 3px 4px 0;
+}
+.ib-device-card .ib-row:first-child {
+  padding-bottom: 4px;
+}
+.ib-device-card .ib-nav .ib-sub {
+  max-width: 64%;
+}
+.ib-columns.ib-owners {
+  grid-template-columns: minmax(0, 1fr);
+  height: clamp(180px, 42vh, 345px);
+}
+.ib-owners .ib-nav[aria-pressed='true'] svg:last-child {
+  color: var(--tree-selection-focus);
+}
+.ib-device-groups {
+  flex-wrap: wrap;
+}
+.ib-device-groups .ib-nav {
+  width: auto;
+}
+.ib-device-thread {
+  border-bottom: var(--ib-edge);
+  padding-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.ib-notice-view {
+  gap: 2px;
+  max-width: 34%;
+}
+.ib-notice-view .codiff-select {
+  min-width: 0;
+}
+.ib-notice-view select {
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
 }

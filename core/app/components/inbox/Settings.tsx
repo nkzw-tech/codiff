@@ -10,12 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CodiffConfig, CodiffKeymap, CodiffSettings } from '../../../config/types.ts';
 import type { InboxRepository, InboxSettings, ReviewThread } from '../../../inbox.ts';
 import { getAgentLabel } from '../../../lib/app-constants.ts';
-import {
-  useInboxActions,
-  useInboxRepositories,
-  useInboxSettings,
-  useInboxSubscriptions,
-} from '../../data/inbox.ts';
+import { useInboxActions, useInboxSettings, useInboxSubscriptions } from '../../data/inbox.ts';
 import { Button } from '../Button.tsx';
 import { MarkdownEditor } from '../LazyMarkdownEditor.tsx';
 import { ChangeBanner } from '../Panels.tsx';
@@ -33,6 +28,7 @@ import {
 import { ShortcutRecorder } from '../ShortcutRecorder.tsx';
 import { message, type Actions } from './model.ts';
 import { NotificationScope, NotificationSettings, Teach } from './NotificationSettings.tsx';
+import { OwnerList, useAvailableRepositories } from './OwnerList.tsx';
 import { Sheet, useOperation } from './Parts.tsx';
 import { RepositorySync, ThreadCard, ThreadPicker } from './ReviewThreads.tsx';
 const categories = [
@@ -64,39 +60,9 @@ function RepositoryPicker({
   selected: ReadonlyArray<InboxRepository>;
 }) {
   const [query, search] = useState('');
-  const { invoke } = useInboxActions();
-  const available = useInboxRepositories();
+  const { available, busy, error, retry } = useAvailableRepositories();
   const [owner, pick] = useState(() => selected[0]?.repo.split('/')[0].toLowerCase() ?? '');
   const [seen, remember] = useState<ReadonlySet<string>>(() => new Set());
-  const [error, report] = useState('');
-  const [busy, setBusy] = useState(true);
-  const [attempt, retry] = useState(0);
-  useEffect(() => {
-    let active = true;
-    const timer = window.setTimeout(() => {
-      setBusy(true);
-      void invoke({ verb: 'repositories' })
-        .then(() => {
-          if (active) {
-            report('');
-          }
-        })
-        .catch((error_) => {
-          if (active) {
-            report(message(error_));
-          }
-        })
-        .finally(() => {
-          if (active) {
-            setBusy(false);
-          }
-        });
-    }, 0);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [attempt, invoke]);
   // GitHub sorts by recent activity. Keep the first display order across
   // refreshes, and filter only after assigning positions to newly seen rows.
   const repos = new Map([...(available ?? []), ...selected].map((r) => [r.repo.toLowerCase(), r]));
@@ -145,31 +111,18 @@ function RepositoryPicker({
       {error && (
         <p className="ib-error">
           {error}{' '}
-          <Button disabled={busy} onClick={() => retry(attempt + 1)} size="sm">
+          <Button disabled={busy} onClick={retry} size="sm">
             Retry
           </Button>
         </p>
       )}
       {owners.length ? (
         <div className="ib-columns">
-          <div aria-label="Repository owners" role="group">
-            {owners.map(([name, rows]) => {
-              const label = rows[0].repo.split('/')[0];
-              return (
-                <button
-                  aria-current={current === name}
-                  className="ib-nav"
-                  key={name}
-                  onClick={() => pick(name)}
-                  title={label}
-                  type="button"
-                >
-                  <GithubLogoIcon />
-                  <span className="ib-ellipsis">{label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <OwnerList
+            current={current}
+            owners={owners.map(([, rows]) => rows[0].repo.split('/')[0])}
+            pick={pick}
+          />
           <div aria-label={current} key={current} role="group">
             {groups.get(current)?.map((r) => (
               <label className="ib-row ib-choice" key={r.repo.toLowerCase()}>

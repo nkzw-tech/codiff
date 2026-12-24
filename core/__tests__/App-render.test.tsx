@@ -4376,6 +4376,65 @@ const launchInbox = async () => ({
   walkthrough: false,
 });
 
+test('Inbox separates the head commit, GitHub activity and current agent review', async () => {
+  const now = Math.floor(Date.now() / 1000) - 5;
+  const committedAt = now - 76 * 60;
+  const reviewedAt = now - 50 * 60;
+  const updatedAt = now - 55 * 60;
+  const review = { headSha: inboxPR.headSha, reviewedAt, summary: 'Feedback', verdict: 'feedback' };
+  const items = [
+    {
+      ...inboxPR,
+      committedAt,
+      reviewedAt,
+      reviewHistory: [{ ...review, threadId: 'thread' }],
+      updatedAt,
+    },
+    {
+      ...inboxPR,
+      headSha: 'new',
+      id: 'owner/project#10',
+      number: 10,
+      reviewHistory: [review],
+      updatedAt,
+    },
+    {
+      ...inboxPR,
+      committedAt,
+      id: 'owner/project#11',
+      number: 11,
+      reviewedAt,
+      reviewHistory: [{ ...review, agent: 'claude' as const }],
+      updatedAt: now - 30 * 60,
+    },
+  ];
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: vi.fn(async () => ({ ...inboxSnapshot, items })) as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const row = (id: number) =>
+    app.container.querySelector<HTMLElement>('[aria-label="Show details for #' + id + '"]')!;
+  const times = (id: number) =>
+    [...row(id).querySelectorAll('time')].map((time) => time.textContent);
+  const labels = () =>
+    [...app.container.querySelectorAll('.ib-details .ib-review-timeline span')].map(
+      (span) => span.textContent,
+    );
+  await waitFor(() => expect(row(9)).toBeTruthy());
+  expect(times(9)).toEqual(['Commit 1h 16m', 'Codex reviewed 50m']);
+  expect(row(9).querySelector('time')?.dateTime).toBe(new Date(committedAt * 1000).toISOString());
+  expect(row(9).querySelector('time')?.title).toContain('Commit · ');
+  expect(times(10)).toEqual(['Updated 55m']);
+  expect(times(11)).toEqual(['Commit 1h 16m', 'Claude Code reviewed 50m']);
+  await act(async () => row(9).click());
+  await waitFor(() => expect(labels()).toEqual(['Last commit', 'PR updated', 'Codex reviewed']));
+  await act(async () => row(11).click());
+  await waitFor(() =>
+    expect(labels()).toEqual(['Last commit', 'Claude Code reviewed', 'PR updated']),
+  );
+});
+
 const decision = (number: number) => ({
   ...inboxPR,
   feedback: undefined,
@@ -5606,6 +5665,86 @@ test('Done targets one notification, a repository or the expanded search results
   expect(query('.ib-section-header .ib-notice-done')).toBeNull();
   await click(toolbar);
   check(['fourth']);
+});
+
+test('Review requests show the PR assessment and the email filter is a local preview', async () => {
+  const snapshot: InboxSnapshot = {
+    ...inboxSnapshot,
+    items: [{ ...inboxPR, agentSummary: 'The parser drops empty filenames.' }],
+    jobs: [
+      {
+        error: 'Offline',
+        id: 'notifications',
+        label: 'Sync notifications',
+        status: 'error',
+        updatedAt: 123,
+      },
+    ],
+    notifications: [
+      {
+        author: 'sam',
+        explanation: 'Your review was requested.',
+        id: '22',
+        kind: 'Review requests',
+        number: inboxPR.number,
+        pr: true,
+        reason: 'review_requested',
+        repo: inboxPR.repo,
+        state: 'inbox',
+        summary: '',
+        title: inboxPR.title,
+        type: 'PullRequest',
+        unread: false,
+        url: inboxPR.url,
+        version: '2026-01-01T12:34:56Z',
+      },
+    ],
+    settings: {
+      ...inboxSnapshot.settings,
+      notificationAccount: 'reader',
+      notificationScope: 'all',
+    },
+  };
+  const inbox = vi.fn(async (request: InboxRequest) =>
+    request.verb === 'notification-thread' ? [] : snapshot,
+  );
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLElement>(selector)!;
+  const click = async (selector: string) => act(async () => query(selector).click());
+  await waitFor(() => expect(query('.ib-nav .ib-n-Review-requests')).toBeTruthy());
+  expect(query('[aria-label="Notification sync failed"]')).toBeTruthy();
+  await act(async () => query('.ib-nav .ib-n-Review-requests').closest('button')!.click());
+  await click('.ib-entry .ib-item');
+  expect(query('.ib-notice-timeline .ib-triage-card').textContent).toContain(
+    'The parser drops empty filenames.',
+  );
+  await click('.ib-notice-timeline .ib-triage-card button');
+  await waitFor(() => expect(query('.ib-workspace .ib-entry')).toBeTruthy());
+  await click('.ib-workspace [aria-label="Settings"]');
+  const tab = [
+    ...app.container.querySelectorAll<HTMLButtonElement>('.ib-settings nav button'),
+  ].find((b) => b.textContent === 'Notifications')!;
+  await act(async () => tab.click());
+  inbox.mockClear();
+  await click('.ib-email-filters summary');
+  expect(query('.ib-email-filters code').textContent).toBe(
+    'from:notifications@github.com list:project.owner.github.com cc:review_requested@noreply.github.com',
+  );
+  const select = app.container.querySelector<HTMLElement & { value: string }>(
+    '[aria-label="Email filter type"]',
+  )!;
+  await act(async () => {
+    select.value = 'repo';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(query('.ib-email-filters code').textContent).toContain(
+    '-cc:security_alert@noreply.github.com',
+  );
+  expect(inbox).not.toHaveBeenCalled();
 });
 
 test('Notifications format the excerpt before GitHub responds and share the hover read with clicks', async () => {
@@ -7846,4 +7985,108 @@ test('opening a new Inbox head refreshes history even when preferences change du
   await waitFor(() =>
     expect(window.codiff.getRepositoryHistory).toHaveBeenLastCalledWith(expect.any(Number), source),
   );
+});
+
+test('Device filters keep hidden threads out of counts, ordinary Done and triage', async () => {
+  const row = {
+    author: 'sam',
+    explanation: 'Comment',
+    id: '34',
+    kind: 'Replies' as const,
+    number: 1,
+    pr: false,
+    reason: 'comment',
+    repo: 'team/project',
+    state: 'inbox' as const,
+    summary: '',
+    title: 'Visible',
+    type: 'Issue',
+    unread: true,
+    url: inboxPR.url,
+    version: '2026-01-01T12:34:56Z',
+  };
+  const outside = {
+    ...row,
+    hiddenBy: 'organization' as const,
+    id: '35',
+    repo: 'other/project',
+    title: 'Outside device',
+  };
+  const snapshot: InboxSnapshot = {
+    ...inboxSnapshot,
+    hiddenNotifications: [outside],
+    items: [],
+    notifications: [row],
+    settings: {
+      ...inboxSnapshot.settings,
+      notificationAccount: 'reader',
+      notificationOwners: ['team'],
+      notificationScope: 'all',
+    },
+    subscriptions: [],
+  };
+  const inbox = vi.fn(async (request: InboxRequest) => {
+    if (request.verb === 'repositories') {
+      return {
+        repositories: [{ repo: 'team/project' }, { repo: 'Other/second' }, { repo: 'third/new' }],
+      };
+    }
+    return snapshot;
+  });
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLElement>(selector)!;
+  const click = async (selector: string) => act(async () => query(selector).click());
+  const select = async (value: string) =>
+    act(async () => {
+      const picker = app.container.querySelector<HTMLElement & { value: string }>(
+        '[aria-label="Temporary notification view"]',
+      )!;
+      picker.value = value;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  await waitFor(() => expect(query('.ib-entry .ib-item')).toBeTruthy());
+  expect(app.container.querySelectorAll('.ib-entry')).toHaveLength(1);
+  expect(query('.ib-entry .ib-item').textContent).toContain('Visible');
+  const bulk = '.ib-search-row > .ib-notice-done:last-child';
+  expect(query(bulk).title).toContain('1 notification ');
+  inbox.mockClear();
+  await select('*');
+  expect(query(bulk).title).toContain('2 notifications ');
+  await select('other');
+  expect(query('.ib-entry .ib-item').textContent).toContain('Outside device');
+  expect(inbox).not.toHaveBeenCalled();
+  await click(bulk);
+  expect(inbox).toHaveBeenCalledWith({
+    account: 'reader',
+    action: 'done',
+    items: [{ hiddenBy: 'organization', id: '35', version: row.version }],
+    sync: false,
+    verb: 'notification-action',
+  });
+  await select('');
+  await click('.ib-workspace [aria-label="Settings"]');
+  const tab = [
+    ...app.container.querySelectorAll<HTMLButtonElement>('.ib-settings nav button'),
+  ].find((b) => b.textContent === 'Notifications')!;
+  await act(async () => tab.click());
+  inbox.mockClear();
+  expect(query('.ib-device-preview').textContent).toContain('1 in Inbox · 1 hidden');
+  await click('.ib-device-preview');
+  const hidden = [
+    ...app.container.querySelectorAll<HTMLButtonElement>('.ib-device-groups button'),
+  ].find((b) => b.textContent?.includes('Hidden'))!;
+  await act(async () => hidden.click());
+  expect(query('.ib-device-thread').textContent).toContain('Organization not selected');
+  expect(inbox).not.toHaveBeenCalled();
+  await click('[aria-label="Back to notifications"]');
+  await click('.ib-device-card .ib-nav');
+  await waitFor(() => expect(query('.ib-owners [title="third"]')).toBeTruthy());
+  expect(app.container.querySelectorAll('.ib-owners .ib-nav')).toHaveLength(3);
+  await click('.ib-owners [title="other"]');
+  expect(inbox).toHaveBeenCalledWith({ notificationOwners: ['team', 'other'], verb: 'settings' });
+  expect(inbox).not.toHaveBeenCalledWith(expect.objectContaining({ verb: 'notification-preview' }));
 });

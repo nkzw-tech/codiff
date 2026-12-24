@@ -82,6 +82,9 @@ pub(in crate::inbox::worker) async fn get(
             .args(["api", path, "--include", "--paginate"])
             .kill_on_drop(true)
             .stdin(Stdio::null());
+        if path.starts_with("notifications?") {
+            cmd.args(["-H", "X-GitHub-Api-Version: 2026-03-10"]);
+        }
         if let Some(header) = &condition {
             cmd.args(["-H", header]);
         }

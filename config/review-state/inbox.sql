@@ -93,7 +93,15 @@ CREATE TABLE IF NOT EXISTS notification_cursors (
   PRIMARY KEY(account,scope)
 ) WITHOUT ROWID;
 
--- The unread feed can advance or drop a thread while its comment is unavailable.
+-- Read and Done can change without advancing a thread's updated_at.
+CREATE TABLE IF NOT EXISTS notification_reconciled (
+  account TEXT COLLATE NOCASE NOT NULL,
+  scope TEXT NOT NULL,
+  checked_at INTEGER NOT NULL,
+  PRIMARY KEY(account,scope)
+) WITHOUT ROWID;
+
+-- The active feed can advance or drop a thread while its comment is unavailable.
 CREATE TABLE IF NOT EXISTS notification_retries (
   account TEXT NOT NULL COLLATE NOCASE,
   thread TEXT NOT NULL,

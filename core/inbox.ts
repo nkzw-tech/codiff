@@ -15,6 +15,7 @@ export type InboxRepository = {
 export type InboxFinding = { body: string; line?: number; path?: string; title: string };
 
 export type InboxReview = {
+  agent?: CodiffAgentBackend;
   complete?: boolean;
   headSha: string;
   reviewedAt: number;
@@ -40,6 +41,7 @@ export type InboxItem = {
   checks?: ReadonlyArray<{ name: string; status: 'pending' | 'success' | 'failure'; url?: string }>;
   checkState?: string;
   closed?: boolean;
+  committedAt?: number | null;
   conflicts?: boolean;
   decisionLocation?: { line?: number; path: string };
   defaultBranch?: string;
@@ -65,6 +67,7 @@ export type InboxItem = {
   queued?: boolean;
   removed?: boolean;
   repo: string;
+  reviewAgent?: CodiffAgentBackend;
   reviewComplete?: boolean;
   reviewDecision?: string;
   reviewedAt?: number;
@@ -95,7 +98,11 @@ export const ignoreReasons = [
   'Irrelevant',
   'Manually ignored',
 ] as const;
-export type NotificationKey = { id: string; version: string };
+export type NotificationKey = {
+  hiddenBy?: 'organization' | 'activity';
+  id: string;
+  version: string;
+};
 export type InboxNotification = NotificationKey & {
   action?: 'keep' | 'ignore' | 'decision';
   author: string;
@@ -105,7 +112,7 @@ export type InboxNotification = NotificationKey & {
   comment?: boolean;
   excerpt?: string;
   explanation: string;
-  kind: 'Mentions' | 'Replies' | 'Other';
+  kind: 'Mentions' | 'Replies' | 'Other' | 'Review requests' | 'Security';
   number: number | null;
   pr: boolean;
   ready?: { id: string } | null;
@@ -146,12 +153,15 @@ export type InboxSettings = {
   initialReview?: 'new' | '24h' | 'all';
   notificationAccount?: string;
   notificationAgent?: 'light' | 'codex' | 'rules';
+  notificationAlways?: Array<'security' | 'mention' | 'review_requested'>;
   notificationDesktop?: boolean;
   notificationDone?: boolean;
+  notificationOwners?: Array<string> | null;
   notificationPrompt?: string;
   notificationRead?: boolean;
   notifications?: boolean;
   notificationScope?: 'all' | 'mentions' | 'participating' | null;
+  notificationSecurity?: boolean;
   paused: boolean;
   prepareFeedback?: boolean;
   relayUrl?: string;
@@ -160,6 +170,7 @@ export type InboxSettings = {
 };
 
 export type InboxSnapshot = {
+  hiddenNotifications?: ReadonlyArray<InboxNotification>;
   items: ReadonlyArray<InboxItem>;
   jobs: ReadonlyArray<{
     error?: string;

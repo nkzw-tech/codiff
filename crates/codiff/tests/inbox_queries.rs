@@ -152,6 +152,24 @@ fn projections_keep_requested_keys_and_leave_the_full_snapshot_contract_intact()
 }
 
 #[test]
+fn commit_and_review_times_are_optional_on_cached_prs() {
+    let db = Inbox::new();
+    db.insert(8, 100, json!({}));
+    assert_eq!(
+        db.query(&["list", "--fields", "committedAt,reviewedAt"]),
+        json!([{"committedAt":null,"reviewedAt":null}])
+    );
+    db.insert(7, 200, json!({"committedAt":60,"reviewedAt":120}));
+    assert_eq!(
+        db.query(&["list", "--fields", "committedAtIso,reviewedAtIso"]),
+        json!([
+            {"committedAtIso":"1970-01-01T00:01:00Z","reviewedAtIso":"1970-01-01T00:02:00Z"},
+            {"committedAtIso":null,"reviewedAtIso":null}
+        ])
+    );
+}
+
+#[test]
 fn compact_utc_and_ci_projections_preserve_totals_and_signal_incomplete_results() {
     let db = Inbox::new();
     db.insert(

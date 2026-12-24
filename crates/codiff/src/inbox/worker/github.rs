@@ -170,7 +170,7 @@ const FIELDS: &str = r#"number title url bodyText changedFiles author { login } 
  reviews(last:2) { totalCount nodes { id updatedAt state viewerDidAuthor } }
  latestOpinionatedReviews(first:100) { nodes { viewerDidAuthor state submittedAt commit { oid } } }
  reviewThreads(last:12) { totalCount nodes { id isResolved comments(last:1) { totalCount nodes { id updatedAt } } } }
- commits(last:1) { nodes { commit { oid statusCheckRollup { state contexts(first:100) { totalCount
+ commits(last:1) { nodes { commit { oid committedDate statusCheckRollup { state contexts(first:100) { totalCount
  nodes { ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } }
  } } } } }"#;
 
@@ -343,6 +343,18 @@ fn normalize(repo: &str, p: &Value, admin: bool) -> Result<Value> {
     let number = p["number"].as_u64().context("Missing pull request")?;
     let head = p["headRefOid"].as_str().context("Missing PR revision")?;
     let commit = &p["commits"]["nodes"][0]["commit"];
+    // A force-push can leave the last commit node behind headRefOid.
+    // The PR activity timestamp can also move without any code change.
+    let committed = if commit["oid"] == head {
+        commit["committedDate"]
+            .as_str()
+            .and_then(|ts| {
+                time::OffsetDateTime::parse(ts, &time::format_description::well_known::Rfc3339).ok()
+            })
+            .map(|date| date.unix_timestamp())
+    } else {
+        None
+    };
     let rollup = if commit["oid"].is_null() || commit["oid"] == head {
         &commit["statusCheckRollup"]
     } else {
@@ -434,7 +446,7 @@ fn normalize(repo: &str, p: &Value, admin: bool) -> Result<Value> {
     "title":p["title"],"url":p["url"],"author":p["author"]["login"].as_str().unwrap_or("ghost"),
     "headSha":head,"baseSha":p["baseRefOid"],"baseRef":p["baseRefName"],
     "description":description(p), "changedFiles":p["changedFiles"],
-    "draft":p["isDraft"],"updatedAt":updated,"observedAt":now(),"createdAt":created,
+    "draft":p["isDraft"],"committedAt":committed,"updatedAt":updated,"observedAt":now(),"createdAt":created,
     "autoMerge":!p["autoMergeRequest"].is_null(),"additions":p["additions"],"deletions":p["deletions"],
     "closed":p["state"]=="CLOSED","merged":p["state"]=="MERGED","canOverride":admin,
     "queued":!p["autoMergeRequest"].is_null()||!p["mergeQueueEntry"].is_null(),
@@ -587,6 +599,9 @@ fn combine(mut live: Value, old: &Value) -> Value {
     );
     // Compare revisions as well as timestamps. GitHub updates can share a
     // second, and a base branch push alone must not wake the entire backlog.
+    if live["headSha"] == old["headSha"] && live["committedAt"].is_null() {
+        live["committedAt"] = old["committedAt"].clone();
+    }
     let unchanged = preserves_review(&live, old);
     // A comment can invalidate the prior assessment before the personal feed
     // catches up. Preserve only eligibility for a conversation handoff.
@@ -950,6 +965,29 @@ mod tests {
                 "nodes":[{"name":"tests","conclusion":"SUCCESS"},{"context":"deploy","state":"SUCCESS"}]
             }}}}]}
         })
+    }
+
+    #[test]
+    fn commit_time_follows_the_head_independently_of_activity_and_review() -> Result<()> {
+        let mut data = pr();
+        let commit = &mut data["commits"]["nodes"][0]["commit"];
+        commit["oid"] = json!("head");
+        commit["committedDate"] = json!("2026-05-01T10:00:00Z");
+        let mut old = normalize("org/project", &data, false)?;
+        assert_eq!(old["committedAt"].as_i64(), old["updatedAt"].as_i64().map(|t| t - 7200));
+        old["reviewedAt"] = json!(100);
+        data["updatedAt"] = json!("2026-05-01T12:30:00Z");
+        data["commits"]["nodes"][0]["commit"]["oid"] = json!("older");
+        let partial = normalize("org/project", &data, false)?;
+        assert!(partial["committedAt"].is_null());
+        let same = combine(partial, &old);
+        assert_eq!(same["committedAt"], old["committedAt"]);
+        assert_eq!(same["reviewedAt"], old["reviewedAt"]);
+        data["headRefOid"] = json!("new");
+        let next = combine(normalize("org/project", &data, false)?, &old);
+        assert!(next["committedAt"].is_null());
+        assert!(next["reviewedAt"].is_null());
+        Ok(())
     }
 
     #[test]

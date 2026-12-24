@@ -46,6 +46,24 @@ export function useNotifications() {
   return useView(NotificationsView, client.ref<Inbox>('Inbox', 'main', NotificationsView))
     .notifications;
 }
+// Hidden activity shouldn't invalidate badges, PR lists or triage samples.
+const AllNotificationsView = view<Inbox>()({ hiddenNotifications: true, notifications: true });
+export function useAllNotifications() {
+  const client = useCodiffClient();
+  const { hiddenNotifications, notifications } = useView(
+    AllNotificationsView,
+    client.ref<Inbox>('Inbox', 'main', AllNotificationsView),
+  );
+  return useMemo(
+    () =>
+      hiddenNotifications.length
+        ? [...notifications, ...hiddenNotifications].sort((a, b) =>
+            b.version.localeCompare(a.version),
+          )
+        : notifications,
+    [hiddenNotifications, notifications],
+  );
+}
 const SummaryView = view<Inbox>()({
   items: { id: true, removed: true, revision: { status: true }, snoozedUntil: true },
   jobs: { id: true, status: true },
