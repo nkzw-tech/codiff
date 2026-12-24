@@ -6,7 +6,7 @@ import { GearIcon } from '@phosphor-icons/react/Gear';
 import { PauseIcon } from '@phosphor-icons/react/Pause';
 import { PulseIcon } from '@phosphor-icons/react/Pulse';
 import { WarningCircleIcon } from '@phosphor-icons/react/WarningCircle';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { matchesShortcut } from '../../../config/keymap.ts';
 import type { CodiffConfig } from '../../../config/types.ts';
 import type { InboxFinding, InboxItem } from '../../../inbox.ts';
@@ -37,6 +37,7 @@ import {
   type Screen,
   type Actions,
   type NoticeOptions,
+  type OpenTarget,
   type Target,
 } from './model.ts';
 import { RightPanelProvider, Sheet, useOperation } from './Parts.tsx';
@@ -64,7 +65,7 @@ function Clone({
   loading,
   open,
   reason,
-}: { finding?: InboxFinding; item: InboxItem; loading: boolean; reason: string } & Actions) {
+}: { finding?: InboxFinding; item: OpenTarget; loading: boolean; reason: string } & Actions) {
   const [path, edit] = useState('');
   const { busy: pending, clearError, error, run } = useOperation();
   const busy = loading || pending;
@@ -206,6 +207,8 @@ function Surfaces({
   const revision = useRevision(id, pin);
   if (!('id' in screen)) {
     switch (screen.page) {
+      case 'clone':
+        return <Clone {...props} item={screen.checkout} loading={loading} reason={reason} />;
       case 'notifications':
         return <Settings {...props} config={config} initial="notifications" teach={screen.teach} />;
       case 'settings':
@@ -382,6 +385,7 @@ export function useInboxWorkspace({
         (entry) => entry.repo.toLowerCase() === item.repo.toLowerCase(),
       )?.path;
       const same =
+        'headSha' in item &&
         pr?.id.toLowerCase() === item.id.toLowerCase() &&
         pr.headSha === item.headSha &&
         (!checkout || checkout === launchPath);
@@ -396,7 +400,11 @@ export function useInboxWorkspace({
             throw new Error(reason, { cause: error_ });
           }
           explain(reason);
-          show({ finding, item, page: 'clone' });
+          show(
+            'headSha' in item
+              ? { finding, item, page: 'clone' }
+              : { checkout: item, page: 'clone' },
+          );
           return;
         }
       }
@@ -405,7 +413,7 @@ export function useInboxWorkspace({
           await onOpen(url);
         }
         switchMode('review');
-        if (finding?.path) {
+        if (finding?.path && 'headSha' in item) {
           locate(item, finding);
         }
       } catch (error_) {
@@ -416,6 +424,17 @@ export function useInboxWorkspace({
       setLoading(undefined);
     }
   };
+  // Links can target repositories outside Inbox. Resolve the checkout through
+  // the same path as Open diff, without subscribing or cloning on a click.
+  const openLinkedPR = useEffectEvent(({ number, repo }: { number: number; repo: string }) => {
+    close();
+    void open({ id: repo + '#' + number, repo });
+  });
+  useEffect(() => {
+    if (supported && !loading) {
+      return window.codiff.onReviewLink?.(openLinkedPR);
+    }
+  }, [supported, loading]);
   const refreshRevision = async (latest: InboxItem, previousDraft?: string) => {
     if (screen?.page !== 'review' && screen?.page !== 'merge') {
       return;

@@ -22,6 +22,7 @@ const linuxPackageOptions = {
   desktopTemplate: join(__dirname, 'electron/linux/codiff.desktop'),
   genericName: productName,
   icon: './electron/icons/icon.png',
+  mimeType: ['x-scheme-handler/codiff'],
   productName,
 };
 const windowsIconPath = './electron/icons/icon.ico';

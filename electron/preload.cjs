@@ -88,6 +88,18 @@ const codiff = {
     ipcRenderer.on('codiff:inboxChanged', listener);
     return () => ipcRenderer.removeListener('codiff:inboxChanged', listener);
   },
+  onReviewLink: (callback) => {
+    const take = () => ipcRenderer.send('codiff:takeReviewLink');
+    /** @param {Electron.IpcRendererEvent} _event @param {{number:number,repo:string}} link */
+    const receive = (_event, link) => callback(link);
+    ipcRenderer.on('codiff:reviewLink', receive);
+    ipcRenderer.on('codiff:reviewLinkAvailable', take);
+    take();
+    return () => {
+      ipcRenderer.removeListener('codiff:reviewLink', receive);
+      ipcRenderer.removeListener('codiff:reviewLinkAvailable', take);
+    };
+  },
   onInboxOpen: (callback) => {
     /** @param {Electron.IpcRendererEvent} _event @param {string} [id] */
     const listener = (_event, id) => callback(id);

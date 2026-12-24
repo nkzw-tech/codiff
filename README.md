@@ -128,6 +128,16 @@ codiff -w
 codiff -w a1b2c3d
 ```
 
+### Open PRs from agent chats
+
+To opt in, tell your agent “For any PRs, always link to the Codiff app locally.” With the Codiff skill installed, that works for the current conversation. To make it stick across chats, add this instruction to your agent’s instructions file (for example, `~/.codex/AGENTS.md`):
+
+> In chat, link GitHub pull requests as `[#42](https://codiff.dev/open#github.com/owner/repo/pull/42)` so they open in my local Codiff app. Keep direct links to specific comments, files, and checks on GitHub.
+
+The browser may ask permission to open Codiff. The repository and PR number stay in the URL fragment and are never sent to codiff.dev. The page also offers **Open on GitHub**. In clients that support custom protocols, use `codiff://github.com/owner/repo/pull/42` to skip the browser entirely.
+
+Codiff opens the diff using your local checkout. If it can’t find one, choose a folder or confirm a clone. You don’t need an Inbox subscription.
+
 ### Local web panel
 
 Run `codiff --web` in a repository and open the printed URL in a browser or an app's local browser panel. Keep the command running. Use `codiff --web HEAD`, a branch, or a range to choose a revision. Add `-w` to generate a walkthrough or `--walkthrough-file <file>` to load one you already have. After installing the updated skill, use `$codiff web` in Codex or `/codiff web` in Claude Code instead of opening a desktop window.

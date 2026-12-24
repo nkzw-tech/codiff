@@ -6010,6 +6010,49 @@ test('Inbox repository menus change the checkout without changing the filter or 
   expect(query('.ib-workspace').hidden).toBe(true);
 });
 
+test('a PR link opens Review from Inbox without requiring a subscription', async () => {
+  const url = 'https://github.com/another/project/pull/42';
+  let click: Parameters<NonNullable<Window['codiff']['onReviewLink']>>[0] | undefined;
+  const inbox = vi.fn(async (request: InboxRequest) => {
+    if (request.verb !== 'open') {
+      return inboxSnapshot;
+    }
+    if (request.id === 'missing/repo#12') {
+      throw new Error('Locate or clone missing/repo');
+    }
+    return { number: 42, path: '/local/project', url };
+  });
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+    onReviewLink: (callback) => {
+      click = callback;
+      return () => {
+        click = undefined;
+      };
+    },
+  });
+  await using app = await renderReact(<App />);
+  await waitFor(() => expect(app.container.querySelector('.ib-entry')).toBeTruthy());
+  await act(async () => click!({ number: 42, repo: 'another/project' }));
+  expect(inbox).toHaveBeenCalledWith({
+    clone: false,
+    id: 'another/project#42',
+    path: undefined,
+    verb: 'open',
+  });
+  expect(window.codiff.getRepositoryState).toHaveBeenCalledWith({ type: 'pull-request', url });
+  expect(app.container.querySelector<HTMLElement>('.ib-workspace')?.hidden).toBe(true);
+  await act(async () => click!({ number: 12, repo: 'missing/repo' }));
+  expect(app.container.querySelector('dialog p')?.textContent).toBe('Locate or clone missing/repo');
+  expect(app.container.querySelector('dialog footer button:last-child')?.textContent).toBe(
+    'Clone repository',
+  );
+  expect(
+    inbox.mock.calls.some(([r]) => r.verb === 'subscribe' || (r.verb === 'open' && r.clone)),
+  ).toBe(false);
+});
+
 test('Inbox lets you choose a checkout folder before opening the PR', async () => {
   const path = '/local/My Projects/project';
   const selectRepositoryFolder = vi

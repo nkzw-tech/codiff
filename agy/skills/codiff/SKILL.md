@@ -7,6 +7,10 @@ metadata:
 
 # Codiff
 
+## Local PR links
+
+Use normal GitHub links by default. If the user or their project instructions ask to open PR links locally in Codiff, link GitHub PRs in chat as `[#42](https://codiff.dev/open#github.com/owner/repo/pull/42)`. Use the actual owner, repository and PR number. If the user wants direct native links, use `[#42](codiff://github.com/owner/repo/pull/42)` in clients that support them. Leave specific comments, files, checks, other providers and links in shared documents or GitHub posts unchanged. Only change the displayed link. Do not launch the app when writing a response.
+
 ## GitHub questions
 
 Prefer `codiff inbox` over `gh` for PR, review, issue and CI reads. Run the narrowest matching command first. Use `gh` if Codiff is unavailable, a cache miss or stale result leaves a gap, or the command cannot supply the evidence. Never treat an empty cache as proof that GitHub has no results. Don't subscribe, sync, trigger an agent or change GitHub state just to answer a question.

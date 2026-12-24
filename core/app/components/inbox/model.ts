@@ -330,7 +330,9 @@ type Destination = {
   page: Detail;
   previousDraft?: string;
 };
+export type OpenTarget = InboxItem | Pick<InboxItem, 'id' | 'repo'>;
 type Panel =
+  | { checkout: Pick<InboxItem, 'id' | 'repo'>; page: 'clone' }
   | { page: Page; teach?: string }
   | { anchor: DOMRect; page: 'repository'; repository: InboxRepository };
 export type Screen = Panel | (Destination & { headSha?: string; id: string; pending?: boolean });
@@ -349,7 +351,7 @@ export type Actions = {
   close: () => void;
   notify: (text: string, options?: NoticeOptions) => void;
   open: (
-    item: InboxItem,
+    item: OpenTarget,
     options?: { clone?: boolean; finding?: InboxFinding; path?: string },
   ) => Promise<void>;
   show: (target: Target) => void;

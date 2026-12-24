@@ -102,6 +102,7 @@ const {
 } = require('./main/command-line.cjs');
 const { createSkillInstallers } = require('./main/agent-skill.cjs');
 const inbox = require('./main/inbox.cjs');
+const { parseReviewLink, reviewLinkArgument } = require('./review-link.js');
 const { watchInbox } = require('./main/inbox-watcher.cjs');
 const { createEditorOpener } = require('./main/editor.cjs');
 const { createDefinitionSearchCoordinator } = require('./definition-search.cjs');
@@ -1545,12 +1546,19 @@ const checkForUpdatesFromMenu = async () => {
   }
 };
 
-const initialLaunchOptions = squirrelStartup ? undefined : takeLaunchOptions();
+// The first link can arrive before Electron is ready on macOS, or in argv
+// on Linux and Windows. Never parse a protocol invocation as a CLI command.
+const initialLink = reviewLinkArgument(process.argv);
+const initialLaunchOptions = squirrelStartup
+  ? undefined
+  : initialLink
+    ? { repositoryPathProvided: false, walkthrough: false }
+    : takeLaunchOptions();
 const lock =
   initialLaunchOptions &&
   app.requestSingleInstanceLock({
     launchOptions: initialLaunchOptions,
-    repositoryPath: getLaunchPath(),
+    repositoryPath: initialLink ? process.cwd() : getLaunchPath(),
   });
 
 if (!initialLaunchOptions || !lock) {
@@ -1558,7 +1566,61 @@ if (!initialLaunchOptions || !lock) {
 } else {
   app.setName('Codiff');
 
-  const startup = app.whenReady().then(() => {
+  /** @type {WeakMap<Electron.WebContents, NonNullable<ReturnType<typeof parseReviewLink>>>} */
+  const pendingLinks = new WeakMap();
+  // Keep the latest click until the renderer subscribes, including during reloads.
+  ipcMain.on('codiff:takeReviewLink', ({ sender }) => {
+    const link = pendingLinks.get(sender);
+    if (link) {
+      pendingLinks.delete(sender);
+      sender.send('codiff:reviewLink', link);
+    }
+  });
+
+  /** @param {string} address */
+  async function openReviewLink(address) {
+    const link = parseReviewLink(address);
+    if (!link) {
+      if (!openWindows.size) app.quit();
+      return;
+    }
+    let target = BrowserWindow.getFocusedWindow() ?? [...openWindows].find((w) => !w.isDestroyed());
+    if (!target) {
+      // Resolve the checkout first so startup doesn't flash an unrelated working tree.
+      const checkout = await inbox
+        .run(inbox.binary(app.isPackaged), {
+          clone: false,
+          id: link.repo + '#' + link.number,
+          verb: 'open',
+        })
+        .catch(() => undefined);
+      if (quitting) return;
+      if (checkout) {
+        createWindow(checkout.path, {
+          repositoryPathProvided: true,
+          source: { provider: 'github', type: 'pull-request', url: link.url },
+          walkthrough: false,
+        });
+        return;
+      }
+      // Let the normal Open diff flow offer a folder picker or explicit clone.
+      target = createWindow(process.cwd(), { repositoryPathProvided: false, walkthrough: false });
+    }
+    focusWindow(target);
+    pendingLinks.set(target.webContents, link);
+    target.webContents.send('codiff:reviewLinkAvailable');
+  }
+
+  let startupLink = initialLink;
+  let started = false;
+  app.on('open-url', (event, address) => {
+    event.preventDefault();
+    if (!started) startupLink = address;
+    else void startup.then(() => openReviewLink(address));
+  });
+
+  const startup = app.whenReady().then(async () => {
+    if (process.platform === 'win32' && app.isPackaged) app.setAsDefaultProtocolClient('codiff');
     // A sleeping Mac can cross a snooze deadline without a write or visibility change.
     powerMonitor.on('resume', () => inboxWatcher?.check());
     migrateFromPreferences(app.getPath('userData'), normalizeOpenAIModel);
@@ -1604,11 +1666,20 @@ if (!initialLaunchOptions || !lock) {
     setTimeout(runScheduledUpdateCheck, INITIAL_UPDATE_CHECK_DELAY_MS);
     setInterval(runScheduledUpdateCheck, UPDATE_CHECK_TIMER_INTERVAL_MS);
 
+    started = true;
     const launchOptions = initialLaunchOptions;
-    void walkthroughLaunchController.open(
-      getInitialRepositoryPath(getLaunchPath(), launchOptions, config.settings.lastRepositoryPath),
-      launchOptions,
-    );
+    if (startupLink) {
+      await openReviewLink(startupLink);
+    } else {
+      void walkthroughLaunchController.open(
+        getInitialRepositoryPath(
+          getLaunchPath(),
+          launchOptions,
+          config.settings.lastRepositoryPath,
+        ),
+        launchOptions,
+      );
+    }
     if (launchOptions.applyUpdate) {
       void updater?.applyLatest().catch(() => {});
     }
@@ -1644,6 +1715,11 @@ if (!initialLaunchOptions || !lock) {
 
   app.on('second-instance', async (event, commandLine, workingDirectory, additionalData) => {
     await startup;
+    const link = reviewLinkArgument(commandLine);
+    if (link) {
+      await openReviewLink(link);
+      return;
+    }
     const data = /** @type {SingleInstanceAdditionalData} */ (additionalData || {});
     const launchOptions =
       data.launchOptions || getCommandLineLaunchOptions(commandLine, workingDirectory);
