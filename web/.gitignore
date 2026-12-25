@@ -1,2 +1,3 @@
 .cloudflare/
 .void-wrangler.jsonc
+guide/.vitepress/cache/

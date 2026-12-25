@@ -88,15 +88,20 @@ export default function HomeGuide() {
             Codiff
           </h1>
           <p>Review code on your desktop or in the terminal and share walkthroughs on the web.</p>
-          <a
-            className="nkzw-button"
-            data-nkzw-motion="subtle"
-            data-size="large"
-            href={github + '/releases/latest'}
-          >
-            <DownloadSimpleIcon aria-hidden size={18} weight="bold" />
-            Download Codiff
-          </a>
+          <div className="codiff-web-guide-actions">
+            <a
+              className="nkzw-button"
+              data-nkzw-motion="subtle"
+              data-size="large"
+              href={github + '/releases/latest'}
+            >
+              <DownloadSimpleIcon aria-hidden size={18} weight="bold" />
+              Download Codiff
+            </a>
+            <a className="nkzw-button" data-nkzw-motion="subtle" data-size="large" href="/guide/">
+              Get started
+            </a>
+          </div>
         </section>
         <Preview />
       </div>
