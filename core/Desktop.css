@@ -11,7 +11,8 @@ html[data-codiff-platform='darwin'] body:has(> .nkzw-portal > .nkzw-backdrop) > 
 
 /* Blur the workspace once, behind the frontmost dialog. */
 .nkzw-backdrop {
-  --nkzw-backdrop-blur: 4px;
+  --nkzw-backdrop-blur: 2px;
+  background: light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.3));
 }
 .nkzw-dialog {
   background: var(--nkzw-surface);
