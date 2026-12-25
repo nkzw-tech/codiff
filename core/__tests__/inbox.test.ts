@@ -5,8 +5,8 @@ import {
   decisionFor,
   sectionFor,
   reviewedPR,
-  filterItems,
-  initialFilter,
+  inFolder,
+  matchesFilter,
   selectScreen,
 } from '../app/components/inbox/model.ts';
 import type { InboxItem } from '../inbox.ts';
@@ -26,17 +26,23 @@ test('Inbox keeps snoozed and removed PRs out of the active folders', () => {
   const removed = { ...item, removed: true };
   const snoozed = { ...item, snoozedUntil: 500 };
   const items = [item, snoozed, removed, { ...item, status: 'waiting' as const }];
-  expect(filterItems(items, initialFilter, 450)).toEqual([item]);
-  expect(filterItems(items, { ...initialFilter, folder: 'removed' }, 450)).toEqual([removed]);
-  expect(filterItems(items, { ...initialFilter, folder: 'snoozed' }, 450)).toEqual([snoozed]);
-  expect(filterItems(items, { ...initialFilter, folder: 'ready' }, 500)).toEqual([item, snoozed]);
+  expect(items.filter((i) => inFolder(i, 'inbox', 450))).toEqual([item]);
+  expect(items.filter((i) => inFolder(i, 'removed', 450))).toEqual([removed]);
+  expect(items.filter((i) => inFolder(i, 'snoozed', 450))).toEqual([snoozed]);
+  expect(items.filter((i) => inFolder(i, 'ready', 500))).toEqual([item, snoozed]);
 });
-test('Inbox search supports handles, numbers and qualified repository filters', () => {
-  const items = [item, { ...item, repo: 'another/project' }];
-  expect(filterItems(items, { ...initialFilter, query: '@SAM', repo: item.repo }, 450)).toEqual([
-    item,
-  ]);
-  expect(filterItems(items, { ...initialFilter, author: 'sam', query: '#9' }, 450)).toEqual(items);
+test('Inbox combines handles and numbers with repository, status and line filters', () => {
+  const pr = { ...item, additions: 61, deletions: 38 };
+  const limit = { field: 'lines', operator: '<' as const, value: 100 };
+  expect(
+    matchesFilter(pr, [{ field: 'repo', operator: 'is', value: item.repo }, limit], '@sam'),
+  ).toBe(true);
+  expect(matchesFilter(pr, [{ field: 'author', operator: 'is', value: '@sam' }], '#9')).toBe(true);
+  expect(
+    matchesFilter(pr, [{ field: 'status', operator: 'is not', value: 'Ready to merge' }], ''),
+  ).toBe(false);
+  expect(matchesFilter({ ...pr, deletions: 39 }, [limit], '')).toBe(false);
+  expect(matchesFilter(item, [limit], '')).toBe(false);
 });
 test('A personal review keeps blockers out of the agent review batch', () => {
   const blocked = {

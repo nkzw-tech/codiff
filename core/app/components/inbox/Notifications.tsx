@@ -1,7 +1,5 @@
-import { Avatar, Button, Disclosure, DropdownMenu, SearchField, Typeahead } from '@nkzw/design';
-import { TypeaheadDataSource, TypeaheadDataSourceEntry } from '@nkzw/typeahead';
+import { Avatar, Button, Disclosure, DropdownMenu, Search, type SearchQuery } from '@nkzw/design';
 import { ArrowBendUpLeftIcon } from '@phosphor-icons/react/ArrowBendUpLeft';
-import { ArrowLeftIcon } from '@phosphor-icons/react/ArrowLeft';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/ArrowUpRight';
 import { AtIcon } from '@phosphor-icons/react/At';
 import { BellIcon } from '@phosphor-icons/react/Bell';
@@ -12,7 +10,6 @@ import { CheckIcon } from '@phosphor-icons/react/Check';
 import { ChecksIcon } from '@phosphor-icons/react/Checks';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
-import { FunnelIcon } from '@phosphor-icons/react/Funnel';
 import { GitPullRequestIcon } from '@phosphor-icons/react/GitPullRequest';
 import { InfoIcon } from '@phosphor-icons/react/Info';
 import { LaptopIcon } from '@phosphor-icons/react/Laptop';
@@ -48,8 +45,16 @@ import {
 import { ChoiceMenu } from '../ChoiceMenu.tsx';
 import { InboxEntry, InboxFolderHeading, InboxSection } from '../InboxListParts.tsx';
 import { MarkdownEditor, preloadMarkdownEditor, CommentMarkdown } from '../LazyMarkdownEditor.tsx';
-import { type Actions, elapsed, labels, message, sectionFor } from './model.ts';
-import { RightPanel, Sheet, useOperation } from './Parts.tsx';
+import {
+  type Actions,
+  elapsed,
+  labels,
+  message,
+  sectionFor,
+  emptySearch,
+  matchesToken,
+} from './model.ts';
+import { RightPanel, useOperation } from './Parts.tsx';
 import { SortMenu } from './SortMenu.tsx';
 
 const folders = {
@@ -163,116 +168,31 @@ export function NotificationFolders({
     </>
   );
 }
-const fields = { author: 'Author', kind: 'Type', reason: 'GitHub reason', repo: 'Repository' };
-type Field = keyof typeof fields;
-const initial = { author: '', kind: '', query: '', reason: '', repo: '' };
-type Filter = typeof initial;
-export function matches(n: Thread, f: Filter) {
+const notificationFields = [
+  { key: 'author', label: 'Author', read: (n: Thread) => n.author && '@' + n.author },
+  { key: 'repo', label: 'Repository', read: (n: Thread) => n.repo },
+  { key: 'kind', label: 'Type', read: (n: Thread) => n.kind },
+  { key: 'reason', label: 'GitHub reason', read: (n: Thread) => n.reason.replaceAll('_', ' ') },
+];
+
+function matches(n: Thread, { filters, query }: SearchQuery) {
+  const term = query.trim().toLowerCase();
   return (
-    (Object.keys(fields) as Array<Field>).every((k) => !f[k] || n[k] === f[k]) &&
-    [n.repo, n.author, n.title, n.summary, n.explanation, n.number ? '#' + n.number : ''].some(
-      (t) => t.toLowerCase().includes(f.query.trim().toLowerCase()),
-    )
+    filters.every((token) =>
+      matchesToken(token, notificationFields.find((field) => field.key === token.field)?.read(n)),
+    ) &&
+    (!term ||
+      [
+        n.repo,
+        '@' + n.author,
+        n.title,
+        n.summary,
+        n.explanation,
+        n.number ? '#' + n.number : '',
+      ].some((t) => t.toLowerCase().includes(term)))
   );
 }
-function Filters({
-  apply,
-  close,
-  threads,
-  value,
-}: {
-  apply: (f: Filter) => void;
-  close: () => void;
-  threads: Threads;
-  value: Filter;
-}) {
-  const [draft, edit] = useState(value);
-  const [key, pick] = useState<Field>();
-  const { entries, source } = useMemo(() => {
-    const source = new TypeaheadDataSource<string>(null, 100);
-    const entries = [
-      '',
-      ...new Set(
-        key
-          ? threads
-              .map((n) => n[key])
-              .filter(Boolean)
-              .sort()
-          : [],
-      ),
-    ].map(
-      (x) =>
-        new TypeaheadDataSourceEntry(x.replaceAll('_', ' ') || 'All', x || 'all', x, ['@' + x]),
-    );
-    source.addEntries(entries);
-    return { entries, source };
-  }, [key, threads]);
-  return (
-    <Sheet
-      close={() => (key ? pick(undefined) : close())}
-      footer={
-        !key && (
-          <>
-            <Button onClick={() => edit(initial)} variant="quiet">
-              Reset all
-            </Button>
-            <Button onClick={() => apply(draft)}>
-              Show {threads.filter((n) => matches(n, draft)).length}
-            </Button>
-          </>
-        )
-      }
-      title="Filters"
-    >
-      <div className="ib-pad ib-filters">
-        {key ? (
-          <>
-            <Button onClick={() => pick(undefined)} size="small" variant="quiet">
-              <ArrowLeftIcon />
-              {fields[key]}
-            </Button>
-            <Typeahead
-              autoFocus
-              autoHide={false}
-              clearable
-              dataSource={source}
-              emptyResult="No matches"
-              emptySuggestions={entries}
-              inputProps={{ 'aria-label': fields[key] }}
-              onSelect={(entry) => {
-                edit({ ...draft, [key]: entry.data || '' });
-                pick(undefined);
-              }}
-              placeholder="Search"
-            />
-          </>
-        ) : (
-          <>
-            <SearchField
-              autoFocus
-              label="Search notifications"
-              onChange={(query) => edit({ ...draft, query })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  apply(draft);
-                }
-              }}
-              value={draft.query}
-            />
-            {(Object.keys(fields) as Array<Field>).map((field) => (
-              <button className="ib-nav" key={field} onClick={() => pick(field)} type="button">
-                {fields[field]}
-                <span className="ib-sp" />
-                <small>{draft[field] || 'All'}</small>
-                <CaretRightIcon />
-              </button>
-            ))}
-          </>
-        )}
-      </div>
-    </Sheet>
-  );
-}
+
 export function Description({ text }: { text: string }) {
   return (
     <>
@@ -718,7 +638,6 @@ function Conversation({
 }
 
 export function NotificationList({
-  filtersOpen,
   folder,
   hidden,
   items,
@@ -728,7 +647,6 @@ export function NotificationList({
   selectNotice,
   ...props
 }: Actions & {
-  filtersOpen: boolean;
   folder: NoticeFolder;
   hidden: boolean;
   items: ReadonlyArray<InboxItem>;
@@ -737,7 +655,7 @@ export function NotificationList({
   notifications: Threads;
   selectNotice: Dispatch<SetStateAction<string | undefined>>;
 }) {
-  const { close, notify, show } = props;
+  const { notify, show } = props;
   const { invoke, refresh, threads } = useInboxActions();
   const { notificationAccount, notificationDone } = useInboxSettings();
   const timer = useRef<number | undefined>(undefined);
@@ -757,7 +675,7 @@ export function NotificationList({
     }
   };
   const job = useInboxJobs().find((j) => j.id === 'notifications');
-  const [filter, edit] = useState(initial),
+  const [filter, edit] = useState(emptySearch),
     [ascending, sort] = useState(false),
     [folded, fold] = useState<Array<string>>([]);
   const [menu, anchor] = useState<{ box: DOMRect; fromSidebar?: boolean; n: Thread }>();
@@ -769,18 +687,22 @@ export function NotificationList({
     () => [...new Set(all.map((n) => n.repo.split('/')[0].toLowerCase()))].sort(),
     [all],
   );
-  const scoped = !view
-    ? notifications
-    : view === '*'
-      ? all
-      : all.filter((n) => n.repo.split('/')[0].toLowerCase() === view);
-  const pool = scoped.filter((n) => contains(n, folder));
+  const scoped = useMemo(
+    () =>
+      !view
+        ? notifications
+        : view === '*'
+          ? all
+          : all.filter((n) => n.repo.split('/')[0].toLowerCase() === view),
+    [view, notifications, all],
+  );
+  const pool = useMemo(() => scoped.filter((n) => contains(n, folder)), [scoped, folder]);
   const selection = scoped.find((n) => n.id === noticeId);
   const changeView = (next: string) => {
     cancel();
     switchView(next);
     selectNotice(undefined);
-    edit(initial);
+    edit(emptySearch);
     fold([]);
     anchor(undefined);
   };
@@ -893,17 +815,25 @@ export function NotificationList({
     edit({ ...filter, query: '' });
   }
   const more: More = (n, box) => anchor({ box, n });
-  const label = [filter.author, filter.repo, filter.kind, filter.reason]
-    .filter(Boolean)
-    .join(' · ');
+  const fields = useMemo(
+    () =>
+      notificationFields.map(({ key, label, read }) => ({
+        key,
+        label,
+        options: [...new Set(pool.map(read).filter(Boolean))].sort(),
+      })),
+    [pool],
+  );
   return (
     <div className="ib-split">
       <main className="ib-results">
         <div className="ib-row ib-search-row">
-          <SearchField
+          <Search
+            fields={fields}
             label="Search notifications"
-            onChange={(query) => edit({ ...filter, query })}
-            value={filter.query}
+            onChange={edit}
+            placeholder={filter.filters.length ? 'Add a filter' : 'Search notifications'}
+            value={filter}
           />
           {(all.some((n) => n.hiddenBy) || owners.length > 1 || view) && (
             <ChoiceMenu
@@ -922,10 +852,6 @@ export function NotificationList({
               value={view}
             />
           )}
-          <Button onClick={() => show({ page: 'filters' })} size="small" variant="quiet">
-            <FunnelIcon />
-            Filter
-          </Button>
           <SortMenu ascending={ascending} onChange={sort} />
           {active && bulk(visible, view === '*' ? 'all organizations' : view || folder)}
         </div>
@@ -934,14 +860,6 @@ export function NotificationList({
             <span className="ib-sp">Temporary view</span>
             <Button onClick={() => changeView('')} size="small" variant="quiet">
               Back to device view
-            </Button>
-          </div>
-        )}
-        {label && (
-          <div className="ib-row ib-sub">
-            <span className="ib-ellipsis">{label}</span>
-            <Button onClick={() => edit(initial)} size="small" variant="quiet">
-              Reset all
             </Button>
           </div>
         )}
@@ -1085,17 +1003,6 @@ export function NotificationList({
           n={menu.n}
           show={show}
           why={menu.fromSidebar ? undefined : () => choose(menu.n, true)}
-        />
-      )}
-      {filtersOpen && !hidden && (
-        <Filters
-          apply={(f) => {
-            edit(f);
-            close();
-          }}
-          close={close}
-          threads={pool}
-          value={filter}
         />
       )}
     </div>

@@ -1,3 +1,4 @@
+import type { FilterToken, SearchQuery } from '@nkzw/design';
 import type {
   InboxFinding,
   InboxItem,
@@ -34,8 +35,42 @@ export const sections: Array<InboxStatus | 'unreviewed' | 'reviewing'> = [
   'merged',
 ];
 export const folders: Array<Folder> = ['inbox', ...sections, 'snoozed', 'removed'];
-export type Filter = { author: string; folder: Folder; query: string; repo: string };
-export const initialFilter: Filter = { author: '', folder: 'inbox', query: '', repo: '' };
+export const emptySearch: SearchQuery = { filters: [], query: '' };
+
+export function setToken(
+  search: SearchQuery,
+  field: 'status' | 'repo',
+  value?: string,
+): SearchQuery {
+  const filters = search.filters.filter((token) => token.field !== field);
+  if (value) {
+    filters.push({ field, operator: 'is', value });
+  }
+  return { ...search, filters };
+}
+
+export function selectedValue(search: SearchQuery, field: string) {
+  const token = search.filters.find((token) => token.field === field);
+  return token?.operator === 'is' ? token.value : undefined;
+}
+
+export function matchesToken(token: FilterToken, value: string | number | undefined) {
+  if (value === undefined) {
+    return false;
+  }
+  switch (token.operator) {
+    case 'is':
+      return value === token.value;
+    case 'is not':
+      return value !== token.value;
+    case '<':
+      return typeof value === 'number' && value < token.value;
+    case '>':
+      return typeof value === 'number' && value > token.value;
+    case '=':
+      return value === token.value;
+  }
+}
 
 export function prTitle(item: InboxItem) {
   return `#${item.number}: ${item.title}`;
@@ -255,22 +290,48 @@ export function inFolder(item: ListItem, folder: Folder, now = 0) {
         (current === 'reviewing' || ['ready', 'feedback', 'decision'].includes(item.status))
     : current === folder;
 }
-export function matchesFilter(item: ListItem, author: string, repo: string, term: string) {
+// Preview a typed line comparison before Enter commits it as an editable token.
+export function previewSearch({ filters, query }: SearchQuery) {
+  const term = query.trim().toLowerCase();
+  const comparison = /^(?:lines\s*)?([<>=])\s*(\d+)$/.exec(term);
+  if (!comparison) {
+    return { filters, term };
+  }
+  const [, op, count] = comparison;
+  const lines: FilterToken = {
+    field: 'lines',
+    operator: op === '<' || op === '>' ? op : '=',
+    value: Number(count),
+  };
+  return { filters: [...filters.filter((token) => token.field !== 'lines'), lines], term: '' };
+}
+
+export function matchesFilter(item: ListItem, filters: SearchQuery['filters'], term: string) {
   return (
-    (!author || item.author === author) &&
-    (!repo || repo === item.repo) &&
+    filters.every((token) => {
+      switch (token.field) {
+        case 'repo':
+          return matchesToken(token, item.repo);
+        case 'author':
+          return matchesToken(token, '@' + item.author);
+        case 'lines':
+          return (
+            item.additions != null &&
+            item.deletions != null &&
+            matchesToken(token, item.additions + item.deletions)
+          );
+        // A positive status selects a folder after counting the other folders.
+        case 'status':
+          return token.operator === 'is' || matchesToken(token, labels[itemFolder(item)]);
+        default:
+          return false;
+      }
+    }) &&
     (!term ||
       [item.title, item.repo, '@' + item.author, '#' + item.number]
         .join(' ')
         .toLowerCase()
         .includes(term))
-  );
-}
-export function filterItems(items: ReadonlyArray<ListItem>, filter: Filter, now = 0) {
-  const { author, folder, query, repo } = filter;
-  const term = query.trim().toLowerCase();
-  return items.filter(
-    (item) => inFolder(item, folder, now) && matchesFilter(item, author, repo, term),
   );
 }
 
@@ -321,7 +382,7 @@ export function reviewedPR(
 
 export { elapsed, message } from '../review/format.ts';
 
-export type Page = 'notifications' | 'activity' | 'settings' | 'inbox' | 'filters';
+export type Page = 'notifications' | 'activity' | 'settings' | 'inbox';
 export type Detail = 'summary' | 'review' | 'merge' | 'agent' | 'menu' | 'clone';
 type Destination = {
   anchor?: DOMRect;

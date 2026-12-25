@@ -52,7 +52,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
-    "@nkzw/design": "1.0.0",
+    "@nkzw/design": "1.2.1",
     "@nkzw/fate": "^3.5.0",
     "@nkzw/typeahead": "^1.1.0",
     "@nkzw/use-relative-time": "^1.2.3",

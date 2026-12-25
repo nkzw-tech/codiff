@@ -224,8 +224,6 @@ function Surfaces({
         return <Activity {...props} />;
       case 'repository':
         return <RepositoryMenu {...props} anchor={screen.anchor} repository={screen.repository} />;
-      case 'filters':
-        return null;
     }
   }
   const native =
@@ -599,7 +597,9 @@ export function useInboxWorkspace({
       if (visible && !screen && !onBoard) {
         if (matchesShortcut(event, config.keymap, 'commandBar')) {
           event.preventDefault();
-          show({ page: 'filters' });
+          document
+            .querySelector<HTMLInputElement>('.ib-results .ib-search-row input[role="combobox"]')
+            ?.focus();
         } else if (matchesShortcut(event, config.keymap, 'toggleSidebar')) {
           event.preventDefault();
           collapse((current) => !current);
@@ -638,7 +638,6 @@ export function useInboxWorkspace({
                     {...props}
                     clearNotificationFocus={() => focusNotification(undefined)}
                     collapsed={collapsed}
-                    filtersOpen={screen?.page === 'filters'}
                     focusId={focus?.id}
                     hidden={!visible}
                     loading={loading}

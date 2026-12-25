@@ -289,8 +289,8 @@ importers:
         specifier: ^1.10.0
         version: 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@nkzw/design':
-        specifier: 1.0.0
-        version: 1.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 1.2.1
+        version: 1.2.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@nkzw/fate':
         specifier: ^3.5.0
         version: 3.5.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(typescript@7.1.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261217.1)(better-sqlite3@13.2.0)(kysely@0.29.10)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1))
@@ -427,8 +427,8 @@ importers:
         specifier: workspace:*
         version: link:../service
       '@nkzw/design':
-        specifier: 1.1.0
-        version: 1.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 1.2.1
+        version: 1.2.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1897,38 +1897,22 @@ packages:
     resolution: {integrity: sha512-9CJOMSnMnOzEpdU3bWn6IQY6frhrv3CyHAYwVgJeyoJ3o4LNB8nctAH73QFmXNY7aTFMU1tdu7oiE13r3uM5wg==}
     engines: {node: '>= 10'}
 
-  '@nkzw/design@1.0.0':
-    resolution: {integrity: sha512-lAcL3luUWpZ1ZLU49Na6s2zfAXBTi57RsRZrodMjrRcwvLycRabr1kKEHCuElzDvQjTAl4Pl51A8/39Hp+lWYg==}
+  '@nkzw/design@1.2.1':
+    resolution: {integrity: sha512-WzH7hHRc/UOw5WhmCUzjmvvpHzAFksChzOzANnk64gNbKzjO8mIRjFIsOGtdd5H5PIceXOLvIjeOMXhygiWKMQ==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
-      '@nkzw/design-editor': ^1.0.0
-      '@nkzw/remdx': ^21.1.1
-      react: ^19.0.0
-      react-dom: ^19.0.0
-    peerDependenciesMeta:
-      '@nkzw/design-editor':
-        optional: true
-      '@nkzw/remdx':
-        optional: true
-      react:
-        optional: true
-      react-dom:
-        optional: true
-
-  '@nkzw/design@1.1.0':
-    resolution: {integrity: sha512-Nh2WeCJRredITKz18bYUc4EOKTNYNlBNnz39DxU+hg1QPlq2wn+NpHfPQA65HSXiycYHTvSW7rzkSeeyh5pakg==}
-    engines: {node: '>=24.0.0'}
-    hasBin: true
-    peerDependencies:
-      '@nkzw/design-editor': ^1.1.0
+      '@nkzw/design-editor': ^1.2.1
       '@nkzw/remdx': ^21.1.1 || ^22.0.0
+      fbtee: ^7.0.0
       react: ^19.0.0
       react-dom: ^19.0.0
     peerDependenciesMeta:
       '@nkzw/design-editor':
         optional: true
       '@nkzw/remdx':
+        optional: true
+      fbtee:
         optional: true
       react:
         optional: true
@@ -6674,25 +6658,7 @@ snapshots:
       '@napi-rs/keyring-win32-ia32-msvc': 2.1.3
       '@napi-rs/keyring-win32-x64-msvc': 2.1.3
 
-  '@nkzw/design@1.0.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@clack/prompts': 1.9.0
-      '@nkzw/typeahead': 1.1.0(react@19.3.1)
-      '@phosphor-icons/react': 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@pierre/highlights': 0.7.0
-      '@pierre/words': 0.3.0(@pierre/highlights@0.7.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      gemoji: 8.1.0
-      parse5: 8.1.1
-    optionalDependencies:
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-    transitivePeerDependencies:
-      - '@date-fns/tz'
-      - '@types/react'
-      - date-fns
-
-  '@nkzw/design@1.1.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@nkzw/design@1.2.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@clack/prompts': 1.9.0

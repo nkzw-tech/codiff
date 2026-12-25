@@ -41,11 +41,13 @@ export function useAvailableRepositories() {
 }
 
 export function OwnerList({
+  counts,
   current,
   owners,
   pick,
   selected,
 }: {
+  counts?: ReadonlyMap<string, number>;
   current?: string;
   owners: ReadonlyArray<string>;
   pick: (name: string) => void;
@@ -53,6 +55,18 @@ export function OwnerList({
 }) {
   return (
     <div aria-label={selected ? 'Organizations' : 'Repository owners'} role="group">
+      {counts && (
+        <button
+          aria-current={current === ''}
+          className="ib-nav"
+          onClick={() => pick('')}
+          type="button"
+        >
+          <GithubLogoIcon />
+          <span className="ib-ellipsis ib-sp">All owners</span>
+          {counts.get('')}
+        </button>
+      )}
       {owners.map((label) => {
         const name = label.toLowerCase();
         return (
@@ -67,6 +81,7 @@ export function OwnerList({
           >
             <GithubLogoIcon />
             <span className="ib-ellipsis ib-sp">{label}</span>
+            {counts?.get(name)}
             {selected?.has(name) && <CheckIcon weight="bold" />}
           </button>
         );

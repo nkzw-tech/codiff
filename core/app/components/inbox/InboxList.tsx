@@ -1,11 +1,8 @@
-import { Button, SearchField, Typeahead } from '@nkzw/design';
-import { TypeaheadDataSource, TypeaheadDataSourceEntry } from '@nkzw/typeahead';
+import { Button, Search } from '@nkzw/design';
 import { ArchiveIcon } from '@phosphor-icons/react/Archive';
-import { ArrowLeftIcon } from '@phosphor-icons/react/ArrowLeft';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { CheckCircleIcon } from '@phosphor-icons/react/CheckCircle';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
-import { FunnelIcon } from '@phosphor-icons/react/Funnel';
 import { GitDiffIcon } from '@phosphor-icons/react/GitDiff';
 import { GithubLogoIcon } from '@phosphor-icons/react/GithubLogo';
 import { PulseIcon } from '@phosphor-icons/react/Pulse';
@@ -27,19 +24,20 @@ import { InboxEntry, InboxFolderHeading, InboxSection } from '../InboxListParts.
 import { Details } from './Activity.tsx';
 import {
   commentSnoozes,
-  filterItems,
+  setToken,
+  selectedValue,
   matchesFilter,
+  previewSearch,
   inFolder,
   itemFolder,
   folders,
-  initialFilter,
+  emptySearch,
   labels,
   message,
   needsAgentReview,
   reviewSummary,
   sections,
   sectionFor,
-  type Filter,
   type Folder,
   type ListItem,
   type Actions,
@@ -50,114 +48,10 @@ import {
   NotificationList,
   type NoticeFolder,
 } from './Notifications.tsx';
-import { Meta, OpenDiffLink, Sheet, Status, StatusLabel } from './Parts.tsx';
+import { Meta, OpenDiffLink, Status, StatusLabel } from './Parts.tsx';
 import { SortMenu } from './SortMenu.tsx';
 const sidebarFolders = folders.filter((folder) => folder !== 'inbox' && folder !== 'merged');
 const folderTitle = (folder: Folder) => (folder === 'inbox' ? 'Inbox' : labels[folder]);
-const filterNames = { author: 'Author', folder: 'Status', repo: 'Repository' };
-type FilterField = keyof typeof filterNames;
-function Filters({
-  apply,
-  close,
-  initial,
-  items,
-}: {
-  apply: (value: Filter) => void;
-  close: () => void;
-  initial: Filter;
-  items: ReadonlyArray<ListItem>;
-}) {
-  const subscriptions = useInboxSubscriptions();
-  const [value, edit] = useState(initial),
-    [field, select] = useState<FilterField | null>(null);
-  const { entries, source } = useMemo(() => {
-    const options =
-      field === 'repo'
-        ? subscriptions.map((r) => r.repo)
-        : field === 'author'
-          ? [...new Set(items.map((i) => i.author).filter(Boolean))].sort()
-          : folders;
-    const entries = ['', ...options].map(
-      (o) =>
-        new TypeaheadDataSourceEntry(
-          o ? (field === 'folder' ? folderTitle(o as Folder) : o) : 'All',
-          o || 'all',
-          o,
-          ['@' + o],
-        ),
-    );
-    const source = new TypeaheadDataSource<string>(null, 100);
-    source.addEntries(entries);
-    return { entries, source };
-  }, [field, items, subscriptions]);
-  const show = () => apply(value);
-  return (
-    <Sheet
-      close={() => (field ? select(null) : close())}
-      footer={
-        !field && (
-          <>
-            <Button onClick={() => edit(initialFilter)} variant="quiet">
-              Clear filters
-            </Button>
-            <Button onClick={show}>Show {filterItems(items, value).length}</Button>
-          </>
-        )
-      }
-      title="Filters"
-    >
-      <div className="ib-pad ib-filters">
-        {field ? (
-          <>
-            <Button onClick={() => select(null)} size="small" variant="quiet">
-              <ArrowLeftIcon />
-              {filterNames[field]}
-            </Button>
-            <Typeahead
-              autoFocus
-              autoHide={false}
-              clearable
-              dataSource={source}
-              emptyResult="No matches"
-              emptySuggestions={entries}
-              inputProps={{ 'aria-label': filterNames[field] }}
-              onSelect={(entry) => {
-                edit({ ...value, [field]: entry.data || (field === 'folder' ? 'inbox' : '') });
-                select(null);
-              }}
-              placeholder={field === 'author' ? 'Name or @handle' : 'Search'}
-            />
-          </>
-        ) : (
-          <>
-            <SearchField
-              autoFocus
-              label="Search pull requests"
-              onChange={(query) => edit({ ...value, query })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  show();
-                }
-              }}
-              value={value.query}
-            />
-            {(Object.keys(filterNames) as Array<FilterField>).map((key) => (
-              <button className="ib-nav" key={key} onClick={() => select(key)} type="button">
-                {filterNames[key]}
-                <span className="ib-sp" />
-                <span className="ib-sub">
-                  {key === 'folder' ? folderTitle(value.folder) : value[key] || 'All'}
-                </span>
-                <CaretRightIcon />
-              </button>
-            ))}
-          </>
-        )}
-      </div>
-    </Sheet>
-  );
-}
-
 function FolderIcon({ folder }: { folder: Folder }) {
   return folder === 'inbox' ? (
     <TrayIcon />
@@ -177,7 +71,6 @@ function FolderIcon({ folder }: { folder: Folder }) {
 type ListProps = Actions & {
   clearNotificationFocus: () => void;
   collapsed: boolean;
-  filtersOpen: boolean;
   focusId?: string;
   hidden: boolean;
   loading?: string;
@@ -305,7 +198,6 @@ export function InboxList({
   clearNotificationFocus,
   close,
   collapsed,
-  filtersOpen,
   focusId,
   hidden,
   loading,
@@ -317,7 +209,7 @@ export function InboxList({
   show,
   sidebarColumns,
 }: ListProps) {
-  const [filter, setFilter] = useState(initialFilter),
+  const [filter, setFilter] = useState(emptySearch),
     [folded, fold] = useState<Array<Folder>>([]),
     [ascending, sort] = useState(false);
   const inboxItems = useInboxItems();
@@ -371,10 +263,31 @@ export function InboxList({
     }
   };
 
-  const active =
-    filter.repo && !subscriptions.some((r) => r.repo === filter.repo)
-      ? { ...filter, repo: '' }
-      : filter;
+  const fields = useMemo(
+    () => [
+      {
+        key: 'author',
+        label: 'Author',
+        options: [...new Set(items.map((item) => item.author).filter(Boolean))]
+          .sort()
+          .map((author) => '@' + author),
+      },
+      { key: 'repo', label: 'Repository', options: subscriptions.map((r) => r.repo) },
+      {
+        key: 'status',
+        label: 'Status',
+        options: folders.filter((f) => f !== 'inbox').map(folderTitle),
+      },
+      { key: 'lines', label: 'Lines', thresholds: [50, 100, 200] },
+    ],
+    [items, subscriptions],
+  );
+  const selectedRepo = selectedValue(filter, 'repo');
+  if (selectedRepo && !subscriptions.some((r) => r.repo === selectedRepo)) {
+    setFilter(setToken(filter, 'repo'));
+  }
+  const status = selectedValue(filter, 'status');
+  const currentFolder = folders.find((f) => folderTitle(f) === status) ?? 'inbox';
   const counts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of items) {
@@ -384,7 +297,7 @@ export function InboxList({
     }
     return counts;
   }, [items]);
-  const { author, folder, query, repo } = active;
+  const { filters, query } = filter;
   const byFolder = useMemo(() => {
     const buckets = new Map<Folder, Array<ListItem>>();
     const add = (folder: Folder, item: ListItem) => {
@@ -395,9 +308,9 @@ export function InboxList({
         buckets.set(folder, [item]);
       }
     };
-    const term = query.trim().toLowerCase();
+    const { filters: tokens, term } = previewSearch({ filters, query });
     for (const item of items) {
-      if (!matchesFilter(item, author, repo, term)) {
+      if (!matchesFilter(item, tokens, term)) {
         continue;
       }
       if (inFolder(item, 'inbox')) {
@@ -406,17 +319,20 @@ export function InboxList({
       add(itemFolder(item), item);
     }
     return buckets;
-  }, [items, author, repo, query]);
+  }, [items, filters, query]);
   const { filtered, waiting } = useMemo(() => {
     const sorted = (folder: Folder) =>
       [...(byFolder.get(folder) ?? [])].sort(
         (a, b) => (ascending ? 1 : -1) * (a.updatedAt - b.updatedAt),
       );
-    return { filtered: sorted(folder), waiting: folder === 'inbox' ? sorted('waiting') : [] };
-  }, [ascending, byFolder, folder]);
+    return {
+      filtered: sorted(currentFolder),
+      waiting: currentFolder === 'inbox' ? sorted('waiting') : [],
+    };
+  }, [ascending, byFolder, currentFolder]);
   // Searching includes all matching waiting PRs. An otherwise empty Inbox
   // previews the first five using the same collapsible section.
-  const searching = !!active.query.trim();
+  const searching = !!query.trim() || filters.some((token) => token.field !== 'repo');
   const preview = !filtered.length && !searching;
   const results = searching ? [...filtered, ...waiting] : preview ? waiting.slice(0, 5) : filtered;
   const [selection, select] = useState<string>();
@@ -440,7 +356,9 @@ export function InboxList({
   } else if (focus && selected?.id !== focus.id) {
     // A notification or Activity can point outside the current filter.
     const folder = folders.find((folder) => inFolder(focus, folder)) ?? 'inbox';
-    setFilter({ ...initialFilter, folder });
+    setFilter(
+      setToken(emptySearch, 'status', folder === 'inbox' ? undefined : folderTitle(folder)),
+    );
     fold([]);
   } else if (selection !== selected?.id) {
     select(selected?.id);
@@ -475,13 +393,7 @@ export function InboxList({
       show={show}
     />
   );
-  const filterLabel = [
-    active.repo,
-    active.author && '@' + active.author,
-    active.folder !== 'inbox' && folderTitle(active.folder),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const hasFilter = !!(filters.length || query.trim());
   return (
     <>
       <div
@@ -492,11 +404,11 @@ export function InboxList({
           <aside className="ib-sidebar" onClick={onNavigate}>
             <InboxFolderHeading folded={foldPR} label="pull requests" toggle={togglePR}>
               <button
-                aria-current={!noticeFolder && active.folder === 'inbox'}
+                aria-current={!noticeFolder && currentFolder === 'inbox'}
                 className="ib-nav"
                 onClick={() => {
                   chooseFolder(undefined);
-                  setFilter(initialFilter);
+                  setFilter(emptySearch);
                   togglePR(false);
                 }}
                 type="button"
@@ -512,19 +424,19 @@ export function InboxList({
                 const count = byFolder.get(folder)?.length ?? 0;
                 if (
                   !count &&
-                  folder !== active.folder &&
+                  folder !== currentFolder &&
                   ['unreviewed', 'reviewing', 'snoozed', 'removed'].includes(folder)
                 ) {
                   return null;
                 }
                 return (
                   <button
-                    aria-current={!noticeFolder && active.folder === folder}
+                    aria-current={!noticeFolder && currentFolder === folder}
                     className="ib-nav"
                     key={folder}
                     onClick={() => {
                       chooseFolder(undefined);
-                      setFilter({ ...active, folder });
+                      setFilter(setToken(filter, 'status', folderTitle(folder)));
                     }}
                     type="button"
                   >
@@ -552,13 +464,13 @@ export function InboxList({
             </button>
             {subscriptions.map(({ path, repo }) => (
               <button
-                aria-current={!noticeFolder && active.repo === repo}
+                aria-current={!noticeFolder && selectedRepo === repo}
                 aria-haspopup="menu"
                 className="ib-nav"
                 key={repo}
                 onClick={() => {
                   chooseFolder(undefined);
-                  setFilter({ ...active, repo: active.repo === repo ? '' : repo });
+                  setFilter(setToken(filter, 'repo', selectedRepo === repo ? undefined : repo));
                 }}
                 onContextMenu={(event) => {
                   event.preventDefault();
@@ -587,7 +499,6 @@ export function InboxList({
             <NotificationList
               {...{
                 close,
-                filtersOpen,
                 hidden,
                 items,
                 loading,
@@ -605,30 +516,22 @@ export function InboxList({
             <div className="ib-split">
               <main className="ib-results">
                 <div className="ib-row ib-search-row">
-                  <SearchField
+                  <Search
+                    fields={fields}
                     label="Search pull requests"
-                    onChange={(query) => setFilter({ ...active, query })}
-                    value={filter.query}
+                    onChange={setFilter}
+                    placeholder={
+                      filters.length ? 'Add a filter' : 'Search pull requests, @author or lines'
+                    }
+                    value={filter}
                   />
-                  {sharedRepo && !active.repo && (
+                  {sharedRepo && !selectedRepo && (
                     <code className="ib-ellipsis ib-context-repo" title={sharedRepo}>
                       {sharedRepo}
                     </code>
                   )}
-                  <Button onClick={() => show({ page: 'filters' })} size="small" variant="quiet">
-                    <FunnelIcon />
-                    Filter
-                  </Button>
                   <SortMenu ascending={ascending} onChange={sort} />
                 </div>
-                {filterLabel && (
-                  <div className="ib-row ib-sub">
-                    <span className="ib-ellipsis">{filterLabel}</span>
-                    <Button onClick={() => setFilter(initialFilter)} size="small" variant="quiet">
-                      Clear filters
-                    </Button>
-                  </div>
-                )}
                 <div
                   className="ib-scroller"
                   onKeyDown={(event) => {
@@ -655,11 +558,9 @@ export function InboxList({
                   {!results.length ? (
                     <div className="ib-empty">
                       <CheckCircleIcon className="ib-ready" size={32} />
-                      <strong>
-                        {filterLabel || active.query ? 'No matches' : 'No pending reviews'}
-                      </strong>
-                      {(filterLabel || active.query) && (
-                        <Button onClick={() => setFilter(initialFilter)} variant="quiet">
+                      <strong>{hasFilter ? 'No matches' : 'No pending reviews'}</strong>
+                      {hasFilter && (
+                        <Button onClick={() => setFilter(emptySearch)} variant="quiet">
                           Clear filters
                         </Button>
                       )}
@@ -692,7 +593,9 @@ export function InboxList({
                               preview &&
                               waiting.length > 5 && (
                                 <Button
-                                  onClick={() => setFilter({ ...active, folder: 'waiting' })}
+                                  onClick={() =>
+                                    setFilter(setToken(filter, 'status', labels.waiting))
+                                  }
                                   variant="quiet"
                                 >
                                   Show all {waiting.length}
@@ -746,17 +649,6 @@ export function InboxList({
           )}
         </div>
       </div>
-      {!noticeFolder && filtersOpen && !hidden && (
-        <Filters
-          apply={(v) => {
-            setFilter(v);
-            close();
-          }}
-          close={close}
-          initial={active}
-          items={items}
-        />
-      )}
     </>
   );
 }

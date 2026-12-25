@@ -4579,7 +4579,7 @@ test('Inbox separates unreviewed PRs, preloads a hovered diff and selects detail
   expect(current()).toBe('#1:');
   expect(query('.ib-details .ib-pr-number').textContent).toBe('#1:');
   await setInputValue(
-    app.container.querySelector<HTMLInputElement>('.ib-search-row input[type="search"]')!,
+    app.container.querySelector<HTMLInputElement>('.ib-search-row input[role="combobox"]')!,
     'no results',
   );
   expect(query('.ib-details')).toBeNull();
@@ -4655,10 +4655,10 @@ test('returning after merging a search result clears only the Inbox search', asy
   await using app = await renderReact(<App />);
   const query = (selector: string) => app.container.querySelector<HTMLElement>(selector)!;
   const click = (selector: string) => act(async () => query(selector).click());
-  await waitFor(() => expect(query('.ib-search-row input[type="search"]')).toBeTruthy());
+  await waitFor(() => expect(query('.ib-search-row input[role="combobox"]')).toBeTruthy());
   await click('.ib-nav [title="owner/project"]');
   const search = app.container.querySelector<HTMLInputElement>(
-    '.ib-search-row input[type="search"]',
+    '.ib-search-row input[role="combobox"]',
   )!;
   await setInputValue(search, '#9');
   await click('.ib-item');
@@ -4715,7 +4715,7 @@ test('Inbox keeps the selected PR across updates and reveals notifications outsi
   await waitFor(() => expect(query('.ib-details').textContent).toContain('Updated'));
   expect(current()).toBe('#2:');
   const search = app.container.querySelector<HTMLInputElement>(
-    '.ib-search-row input[type="search"]',
+    '.ib-search-row input[role="combobox"]',
   )!;
   await setInputValue(search, '#1');
   expect(current()).toBe('#1:');
@@ -4726,6 +4726,55 @@ test('Inbox keeps the selected PR across updates and reveals notifications outsi
   items = [decision(1)];
   await act(async () => changed?.());
   await waitFor(() => expect(current()).toBe('#1:'));
+});
+
+async function addInboxFilter(container: HTMLElement, term: string, option: string) {
+  const input = container.querySelector<HTMLInputElement>('.ib-search-row input[role="combobox"]')!;
+  await act(async () => input.focus());
+  await setInputValue(input, term);
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
+  });
+  await waitFor(() => expect(document.querySelector('[role="option"]')?.textContent).toBe(option));
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+  });
+}
+
+test('Inbox combines a repository selected in the sidebar with author and line tokens', async () => {
+  const items = [
+    { ...decision(1), additions: 90, author: 'mina', deletions: 9 },
+    { ...decision(2), additions: 90, author: 'mina', deletions: 10 },
+    { ...decision(3), additions: 2, deletions: 3 },
+  ];
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: (async () => ({ ...inboxSnapshot, items })) as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const repo = () =>
+    app.container.querySelector<HTMLButtonElement>('.ib-sidebar .ib-nav[aria-haspopup="menu"]')!;
+  const rows = () =>
+    [...app.container.querySelectorAll('.ib-item')].map((row) => row.getAttribute('aria-label'));
+  await waitFor(() => expect(rows()).toHaveLength(3));
+  await act(async () => repo().click());
+  expect(app.container.querySelector('.nkzw-filter-token')?.textContent).toContain('owner/project');
+  await addInboxFilter(app.container, '@mina', 'Author is @mina');
+  await setInputValue(
+    app.container.querySelector<HTMLInputElement>('.ib-search-row input[role="combobox"]')!,
+    '<100',
+  );
+  expect(rows()).toEqual(['Show details for #1']);
+  await addInboxFilter(app.container, '<100', 'Lines < 100');
+  expect(app.container.querySelectorAll('.nkzw-filter-token')).toHaveLength(3);
+  expect(rows()).toEqual(['Show details for #1']);
+  await act(async () =>
+    app.container
+      .querySelector<HTMLButtonElement>('.ib-search-row [aria-label="Clear search"]')!
+      .click(),
+  );
+  expect(repo().getAttribute('aria-current')).toBe('false');
+  expect(rows()).toHaveLength(3);
 });
 
 test('Inbox keeps merged PRs in the status filter and out of the sidebar', async () => {
@@ -4739,8 +4788,6 @@ test('Inbox keeps merged PRs in the status filter and out of the sidebar', async
     [...app.container.querySelectorAll<HTMLElement>(selector)].find(
       (element) => element.textContent === label,
     );
-  const click = (selector: string, label: string) =>
-    act(async () => find(selector, label)!.click());
   const rows = () =>
     [...app.container.querySelectorAll('.ib-item')].map((row) => row.getAttribute('aria-label'));
   await waitFor(() => expect(rows()).toEqual(['Show details for #1']));
@@ -4748,13 +4795,13 @@ test('Inbox keeps merged PRs in the status filter and out of the sidebar', async
   expect(find('.ib-sidebar .ib-nav', 'Pull requests1')).toBeTruthy();
 
   await chooseMenuItem(app.container, 'Sort by date', 'Oldest');
-  await click('.ib-search-row button', 'Filter');
-  expect(find('.ib-sheet button', 'Clear filters')).toBeTruthy();
-  await click('.ib-filters button', 'StatusInbox');
-  await click('[role="option"]', 'Merged');
-  await click('.ib-sheet button', 'Show 1');
+  await addInboxFilter(app.container, 'Merged', 'Status is Merged');
   expect(rows()).toEqual(['Show details for #2']);
-  await click('.ib-results button', 'Clear filters');
+  await act(async () =>
+    app.container
+      .querySelector<HTMLButtonElement>('.ib-search-row [aria-label="Clear search"]')!
+      .click(),
+  );
   expect(rows()).toEqual(['Show details for #1']);
 });
 
@@ -4854,7 +4901,7 @@ test('Inbox queues only unreviewed decisions in the filtered list and shows revi
     );
   await waitFor(() => expect(button('Review 3 with Codex')).toBeTruthy());
   await setInputValue(
-    app.container.querySelector<HTMLInputElement>('.ib-search-row input[type="search"]')!,
+    app.container.querySelector<HTMLInputElement>('.ib-search-row input[role="combobox"]')!,
     'Parser',
   );
   expect(app.container.querySelector('.ib-sidebar')?.textContent).toContain('Needs review2');
@@ -4903,7 +4950,7 @@ test('Inbox search puts waiting matches in the regular list with a collapsible h
   const query = (selector: string) => app.container.querySelector<HTMLButtonElement>(selector);
   await waitFor(() => expect(query('.ib-item')).toBeTruthy());
   await setInputValue(
-    app.container.querySelector<HTMLInputElement>('.ib-search-row input[type="search"]')!,
+    app.container.querySelector<HTMLInputElement>('.ib-search-row input[role="combobox"]')!,
     'app-to-app',
   );
   const heading = query('.ib-scroller > section:first-child .ib-heading')!;
@@ -4964,7 +5011,7 @@ test('batch actions queue only eligible PRs in their own visible section', async
   expect(app.container.querySelector('.ib-search-row .ib-batch')).toBeNull();
   expect(batch('Waiting')).toBeUndefined();
   await setInputValue(
-    app.container.querySelector<HTMLInputElement>('.ib-search-row input[type="search"]')!,
+    app.container.querySelector<HTMLInputElement>('.ib-search-row input[role="combobox"]')!,
     'Parser',
   );
   expect(batch('Waiting')?.textContent).toBe('Review 2 with Codex');
@@ -5656,7 +5703,7 @@ test('Done targets one notification, a repository or the expanded search results
     kind: 'Mentions' as const,
     number: index + 1,
     pr: false,
-    reason: 'mention',
+    reason: index === 3 ? 'team_mention' : 'mention',
     repo: index < 2 ? 'team/a' : 'team/b',
     state: index === 4 ? ('ignored' as const) : ('inbox' as const),
     summary: '',
@@ -5710,7 +5757,7 @@ test('Done targets one notification, a repository or the expanded search results
   await click('.ib-section-header .ib-notice-done');
   check(['first', 'second']);
   await setInputValue(
-    app.container.querySelector<HTMLInputElement>('.ib-search-row input[type="search"]')!,
+    app.container.querySelector<HTMLInputElement>('.ib-search-row input[role="combobox"]')!,
     'Bindings',
   );
   await click(toolbar);
@@ -5719,10 +5766,13 @@ test('Done targets one notification, a repository or the expanded search results
   await click(toolbar);
   check(['third']);
   await setInputValue(
-    app.container.querySelector<HTMLInputElement>('.ib-search-row input[type="search"]')!,
+    app.container.querySelector<HTMLInputElement>('.ib-search-row input[role="combobox"]')!,
     'unrelated',
   );
   expect(query('.ib-section-header .ib-notice-done')).toBeNull();
+  await click(toolbar);
+  check(['fourth']);
+  await addInboxFilter(app.container, 'team mention', 'GitHub reason is team mention');
   await click(toolbar);
   check(['fourth']);
 });
@@ -6728,10 +6778,10 @@ test('Inbox appends newly discovered owners and repositories without moving exis
   const owners = () => [...app.container.querySelectorAll<HTMLButtonElement>('.ib-picker .ib-nav')];
   const rows = () =>
     [...app.container.querySelectorAll('.ib-choice')].map((row) => row.textContent);
-  await waitFor(() => expect(owners()).toHaveLength(2));
-  await act(async () => owners()[1].click());
+  await waitFor(() => expect(owners()).toHaveLength(3));
+  await act(async () => owners()[2].click());
   expect(rows()).toEqual(['last']);
-  const active = owners()[1];
+  const active = owners()[2];
   await act(async () => {
     pending.resolve({
       repositories: ['alpha/new', 'zeta/recent', 'beta/two', 'zeta/last', 'another/one'].map(
@@ -6739,16 +6789,31 @@ test('Inbox appends newly discovered owners and repositories without moving exis
       ),
     });
   });
-  await waitFor(() => expect(owners()).toHaveLength(4));
+  await waitFor(() => expect(owners()).toHaveLength(5));
   expect(owners().map((button) => button.textContent)).toEqual([
-    'beta',
-    'zeta',
-    'alpha',
-    'another',
+    'All owners5',
+    'beta1',
+    'zeta2',
+    'alpha1',
+    'another1',
   ]);
-  expect(owners()[1]).toBe(active);
+  expect(owners()[2]).toBe(active);
   expect(active.getAttribute('aria-current')).toBe('true');
   expect(rows()).toEqual(['last', 'recent']);
+  await act(async () => owners()[0].click());
+  expect(rows()).toEqual(['beta/two', 'zeta/last', 'zeta/recent', 'alpha/new', 'another/one']);
+  await act(async () =>
+    app.container
+      .querySelector<HTMLButtonElement>('.ib-picker [aria-label="Subscription"]')!
+      .click(),
+  );
+  const available = () =>
+    [...app.container.querySelectorAll<HTMLButtonElement>('.nkzw-filter-menu button')].find(
+      (b) => b.textContent === 'Available',
+    );
+  await waitFor(() => expect(available()).toBeTruthy());
+  await act(async () => available()!.click());
+  expect(rows()).toEqual(['zeta/recent', 'alpha/new', 'another/one']);
 });
 
 test('Inbox setup subscribes only checked repositories, starts the daemon and filters locally', async () => {
@@ -6814,7 +6879,9 @@ test('Inbox setup subscribes only checked repositories, starts the daemon and fi
   await act(async () => input('team/two').click());
   expect(setup.querySelector('[aria-live="polite"]')?.textContent).toBe('1 selected');
   expect(enable().disabled).toBe(false);
-  const webhooks = setup.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+  const webhooks = [
+    ...setup.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]'),
+  ].find((button) => button.textContent === 'GitHub webhooks')!;
   expect(webhooks.textContent).toBe('GitHub webhooks');
   await act(async () => webhooks.click());
   const dialog = app.container.querySelector('[role="dialog"][aria-modal="true"]')!;

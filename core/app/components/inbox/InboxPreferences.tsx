@@ -1,3 +1,4 @@
+import { FilterInput, type FilterToken } from '@nkzw/design';
 import {
   Button,
   Checkbox,
@@ -73,6 +74,7 @@ function RepositoryPicker({
   selected: ReadonlyArray<InboxRepository>;
 }) {
   const [query, search] = useState('');
+  const [status, setStatus] = useState<FilterToken | null>(null);
   const { available, busy, error, retry } = useAvailableRepositories();
   const [owner, pick] = useState(() => selected[0]?.repo.split('/')[0].toLowerCase() ?? '');
   const [seen, remember] = useState<ReadonlySet<string>>(() => new Set());
@@ -92,19 +94,26 @@ function RepositoryPicker({
       keys.push(requested);
     }
   }
+  const checked = new Set(selected.map((r) => r.repo.toLowerCase()));
   const groups = new Map<string, Array<InboxRepository>>();
   for (const key of keys) {
     const name = key.split('/')[0];
     const rows = groups.get(name) ?? [];
     groups.set(name, rows);
     const repo = repos.get(key);
-    if (repo && key.includes(requested)) {
+    if (
+      repo &&
+      key.includes(requested) &&
+      (!status || checked.has(key) === (status.value === 'Selected'))
+    ) {
       rows.push(repo);
     }
   }
   const owners = [...groups].filter(([, rows]) => rows.length);
-  const current = groups.get(owner)?.length ? owner : owners[0]?.[0];
-  const checked = new Set(selected.map((r) => r.repo.toLowerCase()));
+  const current = groups.get(owner)?.length ? owner : '';
+  const all = owners.flatMap(([, rows]) => rows);
+  const counts = new Map(owners.map(([name, rows]) => [name, rows.length]));
+  counts.set('', all.length);
   return (
     <div className="ib-picker">
       <div className="ib-row">
@@ -114,12 +123,23 @@ function RepositoryPicker({
           {selected.length} selected
         </span>
       </div>
-      <SearchField
-        label="Search repositories"
-        onChange={search}
-        placeholder="Find a repository or enter owner/repository"
-        value={query}
-      />
+      <div className="ib-row ib-search-row">
+        <SearchField
+          label="Search repositories"
+          onChange={(value) => {
+            search(value);
+            pick('');
+          }}
+          placeholder="Find a repository or enter owner/repository"
+          value={query}
+        />
+        <FilterInput
+          field={{ key: 'subscription', label: 'Subscription', options: ['Selected', 'Available'] }}
+          labels={{ any: 'All', filter: (label) => label }}
+          onChange={setStatus}
+          value={status}
+        />
+      </div>
       {error && (
         <p className="ib-error">
           {error}{' '}
@@ -131,12 +151,13 @@ function RepositoryPicker({
       {owners.length ? (
         <div className="ib-columns">
           <OwnerList
+            counts={counts}
             current={current}
             owners={owners.map(([, rows]) => rows[0].repo.split('/')[0])}
             pick={pick}
           />
-          <div aria-label={current} key={current} role="group">
-            {groups.get(current)?.map((r) => (
+          <div aria-label={current || 'All repositories'} key={current} role="group">
+            {(groups.get(current) ?? all).map((r) => (
               <div className="ib-choice" key={r.repo.toLowerCase()}>
                 <Checkbox
                   aria-label={r.repo}
@@ -144,7 +165,7 @@ function RepositoryPicker({
                   label={
                     <>
                       <span className="ib-ellipsis" title={r.repo}>
-                        {r.repo.split('/')[1]}
+                        {current ? r.repo.split('/')[1] : r.repo}
                       </span>
                       {r.webhooks !== undefined && checked.has(r.repo.toLowerCase()) && (
                         <RepositorySync webhooks={r.webhooks} />
