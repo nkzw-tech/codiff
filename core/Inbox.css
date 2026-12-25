@@ -872,6 +872,9 @@ button.ib-title:hover:not(:disabled) {
   padding: 12px 16px;
   border-top: var(--ib-edge);
 }
+.ib-merge-controls > .choice-menu {
+  margin-inline-end: auto;
+}
 .ib-merge-options {
   width: min(440px, var(--available-width));
   max-height: min(calc(100vh - 120px), var(--available-height));
@@ -2104,15 +2107,6 @@ article.ib-notice-comment > .ib-row {
   padding-bottom: 10px;
   overflow-wrap: anywhere;
 }
-.ib-notice-view {
-  gap: 2px;
+.choice-menu.ib-notice-view {
   max-width: 34%;
-}
-.ib-notice-view .nkzw-select {
-  min-width: 0;
-}
-.ib-notice-view select {
-  width: 100%;
-  border-color: transparent;
-  background: transparent;
 }

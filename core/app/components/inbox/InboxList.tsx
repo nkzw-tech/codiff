@@ -2,7 +2,6 @@ import { Button, SearchField, Typeahead } from '@nkzw/design';
 import { TypeaheadDataSource, TypeaheadDataSourceEntry } from '@nkzw/typeahead';
 import { ArchiveIcon } from '@phosphor-icons/react/Archive';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ArrowLeft';
-import { CaretDownIcon } from '@phosphor-icons/react/CaretDown';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { CheckCircleIcon } from '@phosphor-icons/react/CheckCircle';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
@@ -52,6 +51,7 @@ import {
   type NoticeFolder,
 } from './Notifications.tsx';
 import { Meta, OpenDiffLink, Sheet, Status, StatusLabel } from './Parts.tsx';
+import { SortMenu } from './SortMenu.tsx';
 const sidebarFolders = folders.filter((folder) => folder !== 'inbox' && folder !== 'merged');
 const folderTitle = (folder: Folder) => (folder === 'inbox' ? 'Inbox' : labels[folder]);
 const filterNames = { author: 'Author', folder: 'Status', repo: 'Repository' };
@@ -619,10 +619,7 @@ export function InboxList({
                     <FunnelIcon />
                     Filter
                   </Button>
-                  <Button onClick={() => sort(!ascending)} size="small" variant="quiet">
-                    {ascending ? 'Oldest' : 'Newest'}
-                    <CaretDownIcon />
-                  </Button>
+                  <SortMenu ascending={ascending} onChange={sort} />
                 </div>
                 {filterLabel && (
                   <div className="ib-row ib-sub">

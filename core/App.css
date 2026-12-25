@@ -943,6 +943,21 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   padding-bottom: 5px;
 }
 
+.choice-menu {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.choice-menu > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.choice-menu > svg {
+  flex: none;
+}
+
 .review-requests-controls {
   border-bottom: 1px solid var(--sidebar-border);
   display: grid;
@@ -967,6 +982,15 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 }
 .review-requests-controls.compact .review-requests-filters {
   flex: 1;
+}
+.review-requests-filters > .choice-menu:first-child {
+  flex: none;
+}
+@container sidebar (max-width: 292px) {
+  .review-requests-controls .choice-menu {
+    padding-inline: 4px;
+    gap: 4px;
+  }
 }
 .review-request-status {
   margin-left: auto;

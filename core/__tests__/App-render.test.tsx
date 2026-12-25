@@ -4172,6 +4172,18 @@ test('keeps repository and PR retries in place until the request completes', asy
   await waitFor(() => expect(retry()).toBeNull());
 });
 
+async function chooseMenuItem(container: HTMLElement, label: string, choice: string) {
+  const trigger = container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}: "]`)!;
+  await act(async () => trigger.click());
+  const menu = container.querySelector(`[role="menu"][aria-label="${label}"]`)!;
+  expect(menu.querySelector('[aria-checked="true"]')?.textContent).toBe(trigger.textContent);
+  const item = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(
+    (option) => option.textContent === choice,
+  )!;
+  await act(async () => item.click());
+  expect(container.querySelector(`button[aria-label^="${label}: "]`)?.textContent).toBe(choice);
+}
+
 test('keeps the review browser usable while opening requests and ignores stale reviews', async () => {
   const github = {
     host: 'github.com',
@@ -4288,13 +4300,17 @@ test('keeps the review browser usable while opening requests and ignores stale r
   expect(rows()).toHaveLength(2);
   expect(listReviewRequests).toHaveBeenCalledTimes(2);
 
-  const projectPicker = app.container.querySelector<HTMLElement & { value: string }>(
-    '[aria-label="Review repository"]',
-  )!;
-  await act(async () => {
-    projectPicker.value = gitlab.id;
-    projectPicker.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  await chooseMenuItem(app.container, 'Sort reviews', 'Oldest');
+  await waitFor(() =>
+    expect(listReviewRequests).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: 'oldest' }),
+    ),
+  );
+  await chooseMenuItem(app.container, 'Review repository', 'team/repo (upstream)');
+  await waitFor(() => expect(document.activeElement?.textContent).toBe('team/repo (upstream)'));
+  expect(app.container.querySelector('button[aria-label^="Sort reviews: "]')?.textContent).toBe(
+    'Updated',
+  );
   await waitFor(() =>
     expect(rows()[0]?.querySelector('.review-request-title')?.textContent).toBe('!3 GitLab MR'),
   );
@@ -4731,6 +4747,7 @@ test('Inbox keeps merged PRs in the status filter and out of the sidebar', async
   expect(app.container.querySelector('.ib-sidebar')?.textContent).not.toContain('Merged');
   expect(find('.ib-sidebar .ib-nav', 'Pull requests1')).toBeTruthy();
 
+  await chooseMenuItem(app.container, 'Sort by date', 'Oldest');
   await click('.ib-search-row button', 'Filter');
   expect(find('.ib-sheet button', 'Clear filters')).toBeTruthy();
   await click('.ib-filters button', 'StatusInbox');
@@ -6998,13 +7015,7 @@ test('the PR browser drops a merged PR from cached open results and marks it in 
   merged = true;
   await act(async () => changed?.());
   expect(row()).toBeNull();
-  const filter = app.container.querySelector<HTMLElement & { value: string }>(
-    '[aria-label="Review state"]',
-  )!;
-  await act(async () => {
-    filter.value = 'all';
-    filter.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  await chooseMenuItem(app.container, 'Review state', 'All states');
   await waitFor(() => expect(row()?.querySelector('[data-state="merged"]')).toBeTruthy());
 });
 
@@ -7029,9 +7040,13 @@ test('merge options stay outside the scroller and keep their values across dismi
   expect(query('.ib-merge header [aria-label="Refresh checks"]')).toBeTruthy();
   const controls = query('.ib-merge-controls');
   expect(controls.closest('.ib-pad')).toBeNull();
-  const toggle = query('.ib-merge-controls button');
+  await chooseMenuItem(app.container, 'Merge method', 'Create merge commit');
+  const toggle = query('.ib-merge-controls button[aria-haspopup="dialog"]');
   const title = () => app.container.querySelector<InboxEditor>('[aria-label="Commit title"]')!;
-  await act(async () => toggle.click());
+  await act(async () => {
+    toggle.focus();
+    toggle.click();
+  });
   await waitFor(() => expect(title()).toBeTruthy());
   await act(async () => {
     title().editor.commands.setContent('Edited title');
@@ -7056,7 +7071,12 @@ test('merge options stay outside the scroller and keep their values across dismi
   await waitFor(() => expect(query('.ib-merge-options')).toBeNull());
   await act(async () => query('.ib-merge footer button:last-child').click());
   expect(inbox).toHaveBeenCalledWith(
-    expect.objectContaining({ deleteBranch: true, title: 'Edited title', verb: 'merge' }),
+    expect.objectContaining({
+      deleteBranch: true,
+      method: 'merge',
+      title: 'Edited title',
+      verb: 'merge',
+    }),
   );
 });
 
@@ -8117,23 +8137,16 @@ test('Device filters keep hidden threads out of counts, ordinary Done and triage
   await using app = await renderReact(<App />);
   const query = (selector: string) => app.container.querySelector<HTMLElement>(selector)!;
   const click = async (selector: string) => act(async () => query(selector).click());
-  const select = async (value: string) =>
-    act(async () => {
-      const picker = app.container.querySelector<HTMLElement & { value: string }>(
-        '[aria-label="Temporary notification view"]',
-      )!;
-      picker.value = value;
-      picker.dispatchEvent(new Event('change', { bubbles: true }));
-    });
   await waitFor(() => expect(query('.ib-entry .ib-item')).toBeTruthy());
   expect(app.container.querySelectorAll('.ib-entry')).toHaveLength(1);
   expect(query('.ib-entry .ib-item').textContent).toContain('Visible');
   const bulk = '.ib-search-row > .ib-notice-done:last-child';
   expect(query(bulk).title).toContain('1 notification ');
   inbox.mockClear();
-  await select('*');
+  await chooseMenuItem(app.container, 'Temporary notification view', 'All organizations');
   expect(query(bulk).title).toContain('2 notifications ');
-  await select('other');
+  await chooseMenuItem(app.container, 'Sort by date', 'Oldest');
+  await chooseMenuItem(app.container, 'Temporary notification view', 'other');
   expect(query('.ib-entry .ib-item').textContent).toContain('Outside device');
   expect(inbox).not.toHaveBeenCalled();
   await click(bulk);
@@ -8144,7 +8157,7 @@ test('Device filters keep hidden threads out of counts, ordinary Done and triage
     sync: false,
     verb: 'notification-action',
   });
-  await select('');
+  await chooseMenuItem(app.container, 'Temporary notification view', 'This device');
   await click('.ib-workspace [aria-label="Settings"]');
   const tab = [
     ...app.container.querySelectorAll<HTMLButtonElement>('.ib-settings nav button'),

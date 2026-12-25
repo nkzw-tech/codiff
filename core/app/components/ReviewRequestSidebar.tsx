@@ -1,10 +1,10 @@
-import { Button, Select } from '@nkzw/design';
+import { Button } from '@nkzw/design';
 import { ArrowsClockwiseIcon as ArrowsClockwise } from '@phosphor-icons/react/ArrowsClockwise';
 import { CircleDashedIcon as CircleDashed } from '@phosphor-icons/react/CircleDashed';
 import { GitMergeIcon as GitMerge } from '@phosphor-icons/react/GitMerge';
 import { GitPullRequestIcon as GitPullRequest } from '@phosphor-icons/react/GitPullRequest';
 import { XCircleIcon as XCircle } from '@phosphor-icons/react/XCircle';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { matchesShortcut } from '../../config/keymap.ts';
 import type { CodiffKeymap } from '../../config/types.ts';
 import { isNativeInputTarget } from '../../lib/keyboard.ts';
@@ -17,11 +17,12 @@ import type {
 import { useActiveReviews, useInboxRow, useMergedPullRequests } from '../data/inbox.ts';
 import type { useReviewProjects } from '../hooks/useReviewProjects.ts';
 import { useReviewRequests } from '../hooks/useReviewRequests.ts';
+import { ChoiceMenu } from './ChoiceMenu.tsx';
 import { sectionFor } from './inbox/model.ts';
 import { SidebarSearch } from './SidebarSearch.tsx';
 
 const filters = { all: 'All states', closed: 'Closed', merged: 'Merged', open: 'Open' };
-const sorts = { newest: 'Newest first', oldest: 'Oldest first', updated: 'Recently updated' };
+const sorts = { newest: 'Newest', oldest: 'Oldest', updated: 'Updated' };
 const defaultOptions = { filter: 'open', sort: 'updated' } as const;
 
 const readOptions = (key: string): { filter: ReviewRequestFilter; sort: ReviewRequestSort } => {
@@ -126,23 +127,21 @@ export function ReviewRequestSidebar({
         <ReviewRequestList
           active={active}
           currentUrl={currentSource.type === 'pull-request' ? currentSource.url : undefined}
-          key={project.id}
           noun={noun}
           onSelect={onSelect}
           project={project}
           projectPicker={
             projects.length > 1 ? (
-              <Select
-                aria-label="Review repository"
-                onChange={reviewProjects.select}
+              <ChoiceMenu
+                action={reviewProjects.select}
+                items={projects.map(({ host, id, path, remote }) => ({
+                  label: `${path} (${remote})`,
+                  title: `${host}/${path}`,
+                  value: id,
+                }))}
+                label="Review repository"
                 value={project.id}
-              >
-                {projects.map(({ host, id, path, remote }) => (
-                  <option key={id} title={`${host}/${path}`} value={id}>
-                    {path} ({remote})
-                  </option>
-                ))}
-              </Select>
+              />
             ) : null
           }
           root={root}
@@ -198,7 +197,12 @@ function ReviewRequestList({
   searching: boolean;
 }) {
   const storageKey = `codiff.reviewRequests.${root}:${project.id}`;
-  const [options, setOptions] = useState(() => readOptions(storageKey));
+  // Keep the repository menu mounted so focus returns to it after a switch.
+  const [choices, setChoices] = useState<Record<string, ReturnType<typeof readOptions>>>({});
+  const options = useMemo(
+    () => choices[storageKey] ?? readOptions(storageKey),
+    [choices, storageKey],
+  );
   const { filter, sort } = options;
   const { error, load, loading, page, retry } = useReviewRequests(
     { filter, projectId: project.id, search, sort },
@@ -220,7 +224,7 @@ function ReviewRequestList({
   });
 
   const changeOptions = (next: typeof options) => {
-    setOptions(next);
+    setChoices((current) => ({ ...current, [storageKey]: next }));
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
     } catch {
@@ -254,34 +258,32 @@ function ReviewRequestList({
           />
         </div>
         <div className="review-requests-filters">
-          <Select
-            aria-label="Review state"
-            onChange={(value) => changeOptions({ filter: value as ReviewRequestFilter, sort })}
+          <ChoiceMenu
+            action={(filter) => changeOptions({ filter, sort })}
+            items={(['open', 'merged', 'closed', 'all'] as const).map((value) => ({
+              label: filters[value],
+              value,
+            }))}
+            label="Review state"
             value={filter}
-          >
-            {(['open', 'merged', 'closed', 'all'] as const).map((value) => (
-              <option key={value} value={value}>
-                {filters[value]}
-              </option>
-            ))}
-          </Select>
-          <Select
-            aria-label="Sort reviews"
-            onChange={(value) => changeOptions({ filter, sort: value as ReviewRequestSort })}
+          />
+          <ChoiceMenu
+            action={(sort) => changeOptions({ filter, sort })}
+            align="end"
+            items={(['updated', 'newest', 'oldest'] as const).map((value) => ({
+              label: sorts[value],
+              value,
+            }))}
+            label="Sort reviews"
             value={sort}
-          >
-            {(['updated', 'newest', 'oldest'] as const).map((value) => (
-              <option key={value} value={value}>
-                {sorts[value]}
-              </option>
-            ))}
-          </Select>
+          />
         </div>
       </div>
       <div
         aria-busy={loading || searching}
         aria-label={noun}
         className="history-list review-requests-list"
+        key={storageKey}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
             return;

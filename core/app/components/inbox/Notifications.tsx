@@ -1,12 +1,4 @@
-import {
-  Avatar,
-  Button,
-  Disclosure,
-  DropdownMenu,
-  SearchField,
-  Select,
-  Typeahead,
-} from '@nkzw/design';
+import { Avatar, Button, Disclosure, DropdownMenu, SearchField, Typeahead } from '@nkzw/design';
 import { TypeaheadDataSource, TypeaheadDataSourceEntry } from '@nkzw/typeahead';
 import { ArrowBendUpLeftIcon } from '@phosphor-icons/react/ArrowBendUpLeft';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ArrowLeft';
@@ -14,7 +6,6 @@ import { ArrowUpRightIcon } from '@phosphor-icons/react/ArrowUpRight';
 import { AtIcon } from '@phosphor-icons/react/At';
 import { BellIcon } from '@phosphor-icons/react/Bell';
 import { BellSlashIcon } from '@phosphor-icons/react/BellSlash';
-import { CaretDownIcon } from '@phosphor-icons/react/CaretDown';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { ChatCircleIcon } from '@phosphor-icons/react/ChatCircle';
 import { CheckIcon } from '@phosphor-icons/react/Check';
@@ -54,10 +45,12 @@ import {
   useInboxSettings,
   useInboxJobs,
 } from '../../data/inbox.ts';
+import { ChoiceMenu } from '../ChoiceMenu.tsx';
 import { InboxEntry, InboxFolderHeading, InboxSection } from '../InboxListParts.tsx';
 import { MarkdownEditor, preloadMarkdownEditor, CommentMarkdown } from '../LazyMarkdownEditor.tsx';
 import { type Actions, elapsed, labels, message, sectionFor } from './model.ts';
 import { RightPanel, Sheet, useOperation } from './Parts.tsx';
+import { SortMenu } from './SortMenu.tsx';
 
 const folders = {
   Ignored: BellSlashIcon,
@@ -913,30 +906,27 @@ export function NotificationList({
             value={filter.query}
           />
           {(all.some((n) => n.hiddenBy) || owners.length > 1 || view) && (
-            <label
-              className="ib-row ib-notice-view"
+            <ChoiceMenu
+              action={changeView}
+              className="ib-notice-view"
+              icon={<LaptopIcon aria-hidden />}
+              items={[
+                { label: 'This device', value: '' },
+                { label: 'All organizations', value: '*' },
+                ...[...new Set([...owners, ...(view && view !== '*' ? [view] : [])])].map(
+                  (owner) => ({ label: owner, value: owner }),
+                ),
+              ]}
+              label="Temporary notification view"
               title="Temporary view. Device settings stay unchanged."
-            >
-              <LaptopIcon />
-              <Select aria-label="Temporary notification view" onChange={changeView} value={view}>
-                <option value="">This device</option>
-                <option value="*">All organizations</option>
-                {[...new Set([...owners, ...(view && view !== '*' ? [view] : [])])].map((owner) => (
-                  <option key={owner} value={owner}>
-                    {owner}
-                  </option>
-                ))}
-              </Select>
-            </label>
+              value={view}
+            />
           )}
           <Button onClick={() => show({ page: 'filters' })} size="small" variant="quiet">
             <FunnelIcon />
             Filter
           </Button>
-          <Button onClick={() => sort(!ascending)} size="small" variant="quiet">
-            {ascending ? 'Oldest' : 'Newest'}
-            <CaretDownIcon />
-          </Button>
+          <SortMenu ascending={ascending} onChange={sort} />
           {active && bulk(visible, view === '*' ? 'all organizations' : view || folder)}
         </div>
         {view && (

@@ -1,4 +1,4 @@
-import { Button, Select } from '@nkzw/design';
+import { Button } from '@nkzw/design';
 import { lazy, Suspense, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import type { CodiffKeymap } from '../../../config/types.ts';
 import type { InboxItem } from '../../../inbox.ts';
@@ -12,6 +12,7 @@ import type {
 } from '../../../types.ts';
 import { useComposerDraft, useInboxActions, useInboxItems } from '../../data/inbox.ts';
 import { useReviewSummaryDraft } from '../../hooks/useReviewSummaryDraft.ts';
+import { ChoiceMenu } from '../ChoiceMenu.tsx';
 import { MergePanelView } from '../MergePanel.tsx';
 import { RequestHeading } from '../review/RequestHeading.tsx';
 import { nonDefaultTarget, MergeTargetWarning, RevisionNotice } from '../review/ReviewNotices.tsx';
@@ -453,16 +454,17 @@ export function MergePanel({
       inQueue={selected.inQueue}
       item={item}
       method={
-        <Select
-          aria-label="Merge method"
-          onChange={(value) => setMethod(value as typeof method)}
-          rootClassName="ib-sp"
+        <ChoiceMenu
+          action={setMethod}
+          items={[
+            { label: 'Squash and merge', value: 'squash' },
+            { label: 'Rebase and merge', value: 'rebase' },
+            { label: 'Create merge commit', value: 'merge' },
+          ]}
+          label="Merge method"
+          side="top"
           value={method}
-        >
-          <option value="squash">Squash and merge</option>
-          <option value="rebase">Rebase and merge</option>
-          <option value="merge">Create merge commit</option>
-        </Select>
+        />
       }
       onDeleteBranchChange={check}
       onMerge={canMerge ? () => void merge(override ? 'override' : 'merge') : undefined}
