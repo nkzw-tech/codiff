@@ -19,6 +19,8 @@ export default defineConfig({
     void_worker: {
       optimizeDeps: {
         exclude: ['@nkzw/fate/server', '@nkzw/fate/server/drizzle', 'void-fate/server'],
+        // The SSR renderer and FateClient must share the same React instance.
+        include: ['react-fate'],
       },
     },
   },

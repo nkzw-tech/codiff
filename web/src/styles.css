@@ -1,119 +1,8 @@
-@font-face {
-  font-display: swap;
-  font-family: 'Fira Code';
-  font-style: normal;
-  font-weight: 400;
-  src: url('/fonts/firacode/FiraCode-Regular.woff2') format('woff2');
+html {
+  background: var(--nkzw-canvas);
 }
 
-@font-face {
-  font-display: swap;
-  font-family: 'Fira Code';
-  font-style: normal;
-  font-weight: 600 700;
-  src: url('/fonts/firacode/FiraCode-SemiBold.woff2') format('woff2');
-}
-
-:root {
-  --app-bg: #f8f8f6;
-  --code-bg: #ffffff;
-  --file-bg: rgb(255 255 255 / 0.78);
-  --file-border: rgb(17 17 17 / 0.09);
-  --inline-code-bg: rgb(242 242 242);
-  --sidebar-bg: rgb(255 255 255 / 0.58);
-  --sidebar-border: rgb(17 17 17 / 0.1);
-  --sidebar-text: rgb(17 17 17 / 0.76);
-  --text: #111111;
-  --font-mono: 'Fira Code', monospace;
-  --font-sans:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --app-bg: #141414;
-    --code-bg: #1c1c1c;
-    --file-bg: rgb(38 38 38 / 0.72);
-    --file-border: rgb(230 230 230 / 0.1);
-    --inline-code-bg: rgb(39 39 39);
-    --sidebar-bg: rgb(38 38 38 / 0.58);
-    --sidebar-border: rgb(230 230 230 / 0.1);
-    --sidebar-text: rgb(230 230 230 / 0.78);
-    --text: rgb(230 230 230);
-    color-scheme: dark;
-  }
-}
-
-/* Match the reset layer in core/App.css regardless of stylesheet order. */
-@layer nkzw.base {
-  *,
-  *::before,
-  *::after {
-    border: 0 solid;
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }
-
-  html {
-    -webkit-text-size-adjust: 100%;
-    background: var(--app-bg);
-    line-height: 1.5;
-    tab-size: 4;
-  }
-
-  h1,
-  h2,
-  h3,
-  h4,
-  h5,
-  h6 {
-    font-size: inherit;
-    font-weight: inherit;
-  }
-
-  a {
-    color: inherit;
-    text-decoration: inherit;
-  }
-
-  code,
-  kbd,
-  samp,
-  pre {
-    font-family: var(--font-mono);
-    font-feature-settings: normal;
-    font-variation-settings: normal;
-    font-size: 1em;
-  }
-
-  img {
-    display: block;
-    height: auto;
-    max-width: 100%;
-    vertical-align: middle;
-  }
-
-  html,
-  body,
-  #root {
-    height: 100%;
-  }
-
-  body {
-    -webkit-font-smoothing: antialiased;
-    background: var(--app-bg);
-    color: var(--text);
-    font-family: var(--font-sans);
-    margin: 0;
-    min-width: 320px;
-    overflow: hidden;
-  }
-}
 .codiff-web-root {
-  --nkzw-font: var(--font-sans);
-  --nkzw-mono: var(--font-mono);
   height: 100%;
 }
 
@@ -134,7 +23,7 @@
 
 .codiff-status {
   display: grid;
-  gap: 14px;
+  gap: var(--nkzw-space-16);
   max-width: 520px;
   text-align: center;
 }
@@ -146,7 +35,7 @@
 }
 
 .codiff-status p {
-  color: var(--sidebar-text);
+  color: var(--nkzw-muted);
 }
 
 .codiff-status-action {
@@ -154,227 +43,29 @@
 }
 
 .codiff-web-viewer-error {
-  background: var(--app-bg);
-  color: var(--text);
+  background: var(--nkzw-canvas);
+  color: var(--nkzw-text);
   min-height: 100%;
   padding: 24px;
 }
 
-.codiff-web-stats {
-  max-width: 1040px;
-  padding-bottom: 56px;
-  padding-top: 52px;
-}
-
-.codiff-web-stats-title {
-  margin-bottom: 28px;
-}
-
-.codiff-web-stats-title h1 {
-  color: var(--text);
-  font-size: clamp(32px, 5vw, 52px);
-  letter-spacing: 0;
-  line-height: 1;
-  margin: 0;
-}
-
-.codiff-web-stats-totals {
-  margin-bottom: 16px;
-}
-
-.codiff-web-stats-totals section,
-.codiff-web-stats-chart-card {
-  background: var(--file-bg);
-  border: 1px solid var(--file-border);
-  border-radius: calc(26px * var(--nkzw-radius-scale));
-}
-
-.codiff-web-stats-totals section {
-  display: flex;
-  flex-direction: column;
-  padding: 24px;
-}
-
-.codiff-web-stats-totals strong {
-  color: var(--text);
-  font-size: clamp(32px, 6vw, 54px);
-  letter-spacing: 0;
-  line-height: 1;
-}
-
-.codiff-web-stats-totals span {
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 700;
-  margin-top: 9px;
-}
-
-.codiff-web-stats-chart-card {
-  overflow: hidden;
-  padding: 22px 24px 14px;
-}
-
-.codiff-web-stats-chart-card > header {
-  align-items: flex-start;
-  display: flex;
-  gap: 24px;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.codiff-web-stats-chart-card h2 {
-  color: var(--text);
-  font-size: 16px;
-  margin: 0;
-}
-
-.codiff-web-stats-legend {
-  align-items: center;
-  color: var(--muted);
-  display: flex;
-  flex-wrap: wrap;
-  font-size: 13px;
-  gap: 14px;
-  justify-content: flex-end;
-}
-
-.codiff-web-stats-legend span {
-  align-items: center;
-  display: inline-flex;
-  gap: 6px;
-}
-
-.codiff-web-stats-legend span::before {
-  background: var(--stats-walkthroughs, #28a57a);
-  border-radius: 50%;
-  corner-shape: round;
-  content: '';
-  height: 8px;
-  width: 8px;
-}
-
-.codiff-web-stats-chart-scroll {
-  overflow-x: auto;
-}
-
-.codiff-web-stats-chart {
-  display: block;
-  min-width: 620px;
-  width: 100%;
-}
-
-.codiff-web-stats-grid-line {
-  stroke: var(--file-border);
-  stroke-width: 1;
-}
-
-.codiff-web-stats-line {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 3;
-  vector-effect: non-scaling-stroke;
-}
-
-.codiff-web-stats-line-walkthroughs {
-  stroke: var(--stats-walkthroughs, #28a57a);
-}
-
-.codiff-web-stats-point {
-  stroke: var(--file-bg);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.codiff-web-stats-point-walkthroughs {
-  fill: var(--stats-walkthroughs, #28a57a);
-}
-
-.codiff-web-stats-axis-label {
-  fill: var(--muted);
-  font: 11px var(--font-sans);
-}
-
-.codiff-web-stats-loading {
-  animation: codiff-dashboard-pulse 1.4s ease-in-out infinite alternate;
-  background: var(--file-bg);
-  border: 1px solid var(--file-border);
-  border-radius: calc(26px * var(--nkzw-radius-scale));
-  height: 420px;
-}
-
-@keyframes codiff-dashboard-pulse {
-  from {
-    opacity: 0.48;
-  }
-
-  to {
-    opacity: 0.85;
-  }
-}
-
-.codiff-web-stats-error {
-  background: var(--file-bg);
-  border: 1px solid var(--file-border);
-  border-radius: calc(26px * var(--nkzw-radius-scale));
-  color: var(--muted);
-  padding: 28px;
+/* Let the guide scroll with the document, while preserving the fixed review viewer. */
+body:has(.codiff-web-shell) {
+  overflow: visible;
 }
 
 .codiff-web-shell {
-  background: var(--app-bg);
-  color: var(--text);
-  height: 100dvh;
-  overflow: auto;
-}
-
-.codiff-web-header {
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
-  backdrop-filter: blur(24px) saturate(1.2);
-  background: var(--sidebar-bg);
-  border-bottom: 1px solid var(--sidebar-border);
-  position: sticky;
-  top: 0;
-  z-index: 50;
-}
-
-.codiff-web-header-inner {
-  align-items: center;
   display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  height: 58px;
-  justify-content: space-between;
-  margin: 0 auto;
-  max-width: 1120px;
-  padding: 0 20px;
+  flex-direction: column;
+  min-height: 100dvh;
 }
 
-.codiff-web-brand {
-  align-items: center;
-  color: var(--text);
-  display: inline-flex;
-  font-size: 15px;
-  font-weight: 700;
-  gap: 10px;
-  text-decoration: none;
-}
-
-.codiff-web-brand-icon {
-  border-radius: calc(9px * var(--nkzw-radius-scale));
-  display: block;
-  height: 28px;
-  object-fit: contain;
-  width: 28px;
-}
-
-.codiff-web-header-spacer {
-  display: flex;
+.codiff-web-account-pending {
   visibility: hidden;
 }
 
 .codiff-web-user-name {
-  color: var(--sidebar-text);
+  color: var(--nkzw-muted);
   font-size: 13px;
   font-weight: 600;
   max-width: 180px;
@@ -384,7 +75,6 @@
 }
 
 .codiff-web-user-menu-trigger {
-  margin-right: -8px;
   min-width: 0;
   padding-inline: 8px;
 }
@@ -417,321 +107,197 @@
 }
 
 .codiff-web-page {
-  margin: 0 auto;
-  max-width: 1120px;
-  padding: 56px 20px 88px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nkzw-space-16);
+  margin-inline: auto;
+  width: min(1120px, 100% - var(--nkzw-space-32));
+  padding-block: var(--nkzw-space-32) var(--nkzw-space-48);
+  margin-bottom: auto;
+  font: 400 16px/1.55 var(--nkzw-font);
 }
 
-.codiff-web-guide {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: minmax(0, 1fr);
+.codiff-web-page :is(h1, h2) {
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+
+.codiff-web-page h2 {
+  font-size: 24px;
+}
+
+.codiff-web-page p {
+  color: color-mix(in srgb, var(--nkzw-text) 74%, var(--nkzw-canvas));
+  text-wrap: pretty;
+}
+
+.codiff-web-page :is(strong, code) {
+  color: var(--nkzw-text);
+  font-weight: 600;
 }
 
 .codiff-web-guide-hero {
-  align-items: center;
   display: grid;
-  gap: 36px;
-  grid-template-columns: minmax(240px, 0.7fr) minmax(0, 1.3fr);
+  align-items: center;
+  grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.6fr);
+  gap: var(--nkzw-space-24);
+  margin-bottom: var(--nkzw-space-32);
+}
+
+.codiff-web-guide-intro {
+  display: grid;
+  justify-items: start;
+  gap: var(--nkzw-space-24);
+  padding-block-end: var(--nkzw-space-32);
+}
+
+.codiff-web-guide-intro h1 {
+  display: flex;
+  gap: var(--nkzw-space-16);
+  align-items: center;
+  font-size: clamp(52px, 6vw, 76px);
+  letter-spacing: -0.045em;
+}
+
+.codiff-web-guide-intro h1 img {
+  width: 1em;
+  height: 1em;
+}
+
+.codiff-web-guide-intro p {
+  text-wrap: balance;
+  max-width: 36ch;
+  font-size: clamp(18px, 1.7vw, 22px);
+  line-height: 1.45;
+  letter-spacing: -0.02em;
 }
 
 .codiff-web-guide-preview {
   display: grid;
   justify-items: center;
   min-width: 0;
-}
-
-.codiff-web-guide-preview picture {
-  display: block;
-  width: 100%;
+  --nkzw-height: 36px;
 }
 
 .codiff-web-guide-preview img {
   aspect-ratio: 1600 / 1052;
-  display: block;
-  object-fit: contain;
   width: 100%;
+  object-fit: contain;
 }
 
-.codiff-web-guide-preview .nkzw-segments {
-  margin-bottom: var(--nkzw-space-16);
-  --nkzw-height: 40px;
+.codiff-web-page :where(#install, #commands) {
+  scroll-margin-top: var(--nkzw-space-24);
 }
 
-.codiff-web-guide-intro {
-  padding: 24px 0 32px;
-}
-
-.codiff-web-guide-intro h1 {
-  color: var(--text);
-  font-size: clamp(42px, 8vw, 72px);
-  letter-spacing: 0;
-  line-height: 0.95;
-  margin: 0;
-}
-
-.codiff-web-guide-intro p,
-.codiff-web-guide-content > p {
-  color: var(--sidebar-text);
-  line-height: 1.6;
-}
-
-.codiff-web-guide-intro p {
-  font-size: 18px;
-  margin: 20px 0 0;
-  max-width: 620px;
-}
-
-.codiff-web-guide-cta {
-  display: flex;
-  margin-top: 28px;
-  min-height: 36px;
-}
-
-.codiff-web-hero-icon {
-  border-radius: calc(22px * var(--nkzw-radius-scale));
-  display: block;
-  height: 76px;
-  margin-bottom: 28px;
-  width: 76px;
-}
-
-.codiff-web-guide-section,
+.codiff-web-setup,
 .codiff-web-cli {
-  background: var(--file-bg);
-  border: 1px solid var(--file-border);
-  border-radius: calc(28px * var(--nkzw-radius-scale));
-  padding: 28px;
-}
-
-.codiff-web-guide-section {
-  display: grid;
-  gap: 20px;
-  grid-template-columns: 36px minmax(0, 1fr);
-}
-
-.codiff-web-step {
-  align-items: center;
-  background: var(--code-bg);
-  border: 1px solid var(--file-border);
-  border-radius: 50%;
-  corner-shape: round;
-  color: var(--text);
   display: flex;
-  font: 700 14px/1 var(--font-mono);
-  height: 36px;
-  justify-content: center;
-  width: 36px;
+  flex-direction: column;
+  gap: var(--nkzw-space-12);
 }
 
-.codiff-web-guide-content h2 {
-  color: var(--text);
-  font-size: 20px;
-  line-height: 1.2;
-  margin: 6px 0 14px;
-}
-
-.codiff-web-guide-content > p {
-  margin: 10px 0 0;
-}
-
-.codiff-web-guide-content code {
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-}
-
-.codiff-web-guide-content p code {
-  -webkit-box-decoration-break: clone;
-  background: var(--inline-code-bg);
-  border-radius: calc(8px * var(--nkzw-radius-scale));
+.codiff-web-setup p code {
+  background: var(--nkzw-subtle);
+  padding: 2px var(--nkzw-space-4);
+  border-radius: calc(var(--nkzw-radius) / 2);
   box-decoration-break: clone;
-  padding: 2px 4px;
-}
-
-.codiff-web-guide-content a {
-  color: var(--text);
-  text-underline-offset: 3px;
 }
 
 .codiff-web-command {
-  background: var(--code-bg);
-  border: 1px solid var(--file-border);
-  border-radius: calc(18px * var(--nkzw-radius-scale));
-  color: var(--text);
-  margin: 18px 0 0;
-  overflow-x: auto;
-  padding: 16px 18px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--nkzw-space-12);
+  padding-block: var(--nkzw-space-8);
+  font-size: 15px;
+}
+
+.codiff-web-setup .codiff-web-command {
+  margin-top: auto;
+  background: var(--nkzw-canvas);
+  border-radius: var(--nkzw-radius);
+  padding-inline: var(--nkzw-space-16) var(--nkzw-space-8);
 }
 
 .codiff-web-command code {
+  overflow-wrap: anywhere;
   font-size: 14px;
 }
 
-.codiff-web-command-list {
-  display: grid;
-  gap: 10px;
-  margin-top: 20px;
+.codiff-web-command-list .codiff-web-command {
+  grid-template-columns: minmax(216px, 0.35fr) 1fr auto;
 }
 
-.codiff-web-command-item {
-  align-items: baseline;
-  background: var(--code-bg);
-  border: 1px solid var(--file-border);
-  border-radius: calc(18px * var(--nkzw-radius-scale));
-  display: grid;
-  gap: 16px;
-  grid-template-columns: minmax(220px, 0.75fr) minmax(0, 1.25fr);
-  padding: 16px 18px;
+.codiff-web-command + .codiff-web-command {
+  border-top: 1px solid var(--nkzw-border);
 }
 
-.codiff-web-command-item code {
-  font-size: 14px;
-  font-weight: 700;
+.codiff-web-command .nkzw-stack {
+  position: relative;
 }
 
-.codiff-web-command-item p {
-  color: var(--sidebar-text);
-  line-height: 1.5;
-  margin: 0;
+.codiff-web-command textarea {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(70vw, 360px);
+  z-index: 1;
 }
 
-.codiff-web-footer {
-  border-top: 1px solid var(--sidebar-border);
-  color: var(--sidebar-text);
-  padding: 28px 20px;
+.codiff-web-stats {
+  max-width: 800px;
+  justify-items: start;
 }
 
-.codiff-web-footer-inner {
-  align-items: center;
-  display: flex;
-  gap: 16px;
-  justify-content: space-between;
-  margin: 0 auto;
-  max-width: 1120px;
+.codiff-web-stats h1 {
+  font-size: 40px;
 }
 
-.codiff-web-footer-credit {
-  align-items: center;
-  display: flex;
-  flex: 1 1 420px;
-  gap: 10px;
-  min-width: 0;
+.codiff-web-stats > :is(.nkzw-panel, .nkzw-shimmer) {
+  width: 100%;
 }
 
-.codiff-web-footer-github {
-  flex: 0 0 auto;
-}
-
-.codiff-web-footer-brand {
-  color: var(--text);
+.codiff-web-total {
   display: block;
-  flex: 0 0 auto;
-  transition:
-    opacity 120ms ease,
-    transform 120ms ease;
+  font-size: 48px;
+  letter-spacing: -0.05em;
 }
 
-.codiff-web-footer-brand:hover {
-  opacity: 0.78;
+.codiff-web-stats-loading {
+  height: 420px;
 }
 
-.codiff-web-footer-brand:active {
-  transform: scale(0.96);
-}
-
-.codiff-web-footer-brand:focus-visible,
-.codiff-web-footer a:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--text) 45%, transparent);
-  outline-offset: 3px;
-}
-
-.codiff-web-footer-logo {
-  display: block;
-  height: 42px;
-  width: 42px;
-}
-
-.codiff-web-footer p {
-  font-size: 13px;
-  line-height: 1.6;
-  margin: 0;
-  text-align: left;
-}
-
-.codiff-web-footer p a {
-  color: var(--text);
-  transition: opacity 120ms ease;
-}
-
-.codiff-web-footer p a:hover {
-  opacity: 0.7;
-}
-
-@media (max-width: 760px) {
-  .codiff-web-brand span {
-    display: none;
+@media (min-width: 900px) {
+  .codiff-web-page {
+    width: min(1120px, 100% - 2 * var(--nkzw-space-32));
   }
+}
 
-  .codiff-web-guide {
-    padding-top: 32px;
-  }
-
+@media (max-width: 799px) {
   .codiff-web-guide-hero {
-    gap: 0;
-    grid-template-columns: 1fr;
-  }
-
-  .codiff-web-guide-intro {
-    padding-bottom: 20px;
-  }
-
-  .codiff-web-guide-section,
-  .codiff-web-cli {
-    padding: 22px;
-  }
-
-  .codiff-web-guide-section {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--nkzw-space-12);
+    margin-bottom: var(--nkzw-space-16);
   }
-
-  .codiff-web-command-item {
-    gap: 8px;
-    grid-template-columns: 1fr;
+  .codiff-web-guide-intro {
+    justify-items: center;
+    gap: var(--nkzw-space-16);
+    padding-block-end: 0;
+    text-align: center;
   }
-
-  .codiff-web-header-inner {
-    padding: 0 12px;
+  .codiff-web-command-list .codiff-web-command {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--nkzw-space-4);
   }
-
+  .codiff-web-command-list .nkzw-stack {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .codiff-web-command p {
+    grid-column: 1 / -1;
+  }
   .codiff-web-user-name {
     display: none;
-  }
-
-  .codiff-web-stats {
-    padding-top: 36px;
-  }
-
-  .codiff-web-stats-chart-card {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
-  .codiff-web-stats-chart-card > header {
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .codiff-web-stats-legend {
-    justify-content: flex-start;
-  }
-
-  .codiff-web-footer-credit {
-    align-items: flex-start;
-    flex-basis: 100%;
-  }
-
-  .codiff-web-footer-github {
-    margin-left: auto;
   }
 }

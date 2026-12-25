@@ -14,7 +14,7 @@
   "dependencies": {
     "@nkzw/codiff-core": "workspace:*",
     "@nkzw/codiff-service": "workspace:*",
-    "@nkzw/design": "1.0.0",
+    "@nkzw/design": "1.1.0",
     "@phosphor-icons/react": "^2.1.10",
     "@void/react": "1.19.1",
     "better-auth": "^1.7.31",

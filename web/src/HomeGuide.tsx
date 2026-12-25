@@ -1,14 +1,15 @@
-import { SegmentedControl } from '@nkzw/design';
+import { Box, CopyButton, SegmentedControl } from '@nkzw/design';
+import { Grid } from '@nkzw/design/layout';
 import { DesktopIcon } from '@phosphor-icons/react/Desktop';
+import { DownloadSimpleIcon } from '@phosphor-icons/react/DownloadSimple';
 import { TerminalWindowIcon } from '@phosphor-icons/react/TerminalWindow';
 import { useState } from 'react';
-import { auth } from 'void/client/react';
 import darkPreview from './assets/codiff-dark.webp';
 import lightPreview from './assets/codiff-light.webp';
 import darkTerminal from './assets/codiff-tui-dark.webp';
 import lightTerminal from './assets/codiff-tui-light.webp';
 import icon from './assets/icon.webp';
-import SignInButton from './SignInButton.tsx';
+import { github } from './SiteShell.tsx';
 
 const previews = [
   {
@@ -28,131 +29,113 @@ const previews = [
 ];
 
 const cliCommands = [
-  {
-    command: 'codiff',
-    description: 'Open the current Git repository in Codiff.',
-  },
-  {
-    command: 'codiff -i',
-    description: 'Open Inbox to follow GitHub repositories and review pull requests.',
-  },
-  {
-    command: 'codiff --tui',
-    description: 'Review the current repository in your terminal.',
-  },
-  {
-    command: 'codiff -w',
-    description: 'Generate a walkthrough and open it in Codiff.',
-  },
-  {
-    command: 'codiff pr 75',
-    description: 'Open GitHub pull request 75 using the current repository.',
-  },
-  {
-    command: 'codiff --share pr 232',
-    description: 'Generate a walkthrough for pull request 232 and print its share URL.',
-  },
+  ['codiff', 'Review changes in the current repository.'],
+  ['codiff -i', 'Open Inbox to follow repositories and review pull requests.'],
+  ['codiff --tui', 'Review changes in your terminal.'],
+  ['codiff -w', 'Generate a walkthrough and open it in Codiff.'],
+  ['codiff pr 75', 'Open pull request 75 in the current repository.'],
+  ['codiff --share pr 232', 'Create a walkthrough for pull request 232 and print its share URL.'],
 ];
 
-export default function HomeGuide() {
-  const [preview, setPreview] = useState(previews[0]);
-  const { data: session, isPending } = auth.useSession();
+function Command({ command, description }: { command: string; description?: string }) {
+  return (
+    <div className="codiff-web-command">
+      <code>{command}</code>
+      {description && <p>{description}</p>}
+      <CopyButton iconOnly text={command} variant="quiet">
+        {'Copy ' + command}
+      </CopyButton>
+    </div>
+  );
+}
 
+function Preview() {
+  const [preview, setPreview] = useState(previews[0]);
+
+  return (
+    <aside aria-label="Codiff preview" className="codiff-web-guide-preview">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcSet={preview.dark} />
+        <img alt={preview.alt} draggable={false} src={preview.light} />
+      </picture>
+      <SegmentedControl
+        label="Preview interface"
+        onChange={(label) =>
+          setPreview(previews.find((option) => option.label === label) ?? previews[0])
+        }
+        options={previews.map(({ icon: Icon, label }) => ({
+          label: (
+            <>
+              <Icon aria-hidden size={16} />
+              {label}
+            </>
+          ),
+          value: label,
+        }))}
+        value={preview.label}
+      />
+    </aside>
+  );
+}
+
+export default function HomeGuide() {
   return (
     <main className="codiff-web-page codiff-web-guide">
       <div className="codiff-web-guide-hero">
         <section className="codiff-web-guide-intro">
-          <img alt="" className="codiff-web-hero-icon" draggable={false} src={icon} />
-          <h1>Codiff</h1>
-          <p>Review code in the desktop app or your terminal. Share walkthroughs on the web.</p>
-          <div className="codiff-web-guide-cta">
-            {!isPending && !session?.user ? (
-              <SignInButton size="large">Continue with GitHub</SignInButton>
-            ) : null}
-          </div>
+          <h1>
+            <img alt="" draggable={false} height={72} src={icon} width={72} />
+            Codiff
+          </h1>
+          <p>Review code on your desktop or in the terminal and share walkthroughs on the web.</p>
+          <a
+            className="nkzw-button"
+            data-nkzw-motion="subtle"
+            data-size="large"
+            href={github + '/releases/latest'}
+          >
+            <DownloadSimpleIcon aria-hidden size={18} weight="bold" />
+            Download Codiff
+          </a>
         </section>
-        <aside aria-label="Codiff preview" className="codiff-web-guide-preview">
-          <picture>
-            <source media="(prefers-color-scheme: dark)" srcSet={preview.dark} />
-            <img alt={preview.alt} draggable={false} src={preview.light} />
-          </picture>
-          <SegmentedControl
-            label="Preview interface"
-            onChange={(label) =>
-              setPreview(previews.find((option) => option.label === label) ?? previews[0])
-            }
-            options={previews.map(({ icon: Icon, label }) => ({
-              label: (
-                <>
-                  <Icon aria-hidden size={16} />
-                  {label}
-                </>
-              ),
-              value: label,
-            }))}
-            value={preview.label}
-            wide
-          />
-        </aside>
+        <Preview />
       </div>
 
-      <section className="codiff-web-guide-section">
-        <div className="codiff-web-step">1</div>
-        <div className="codiff-web-guide-content">
+      <Grid columns={2} id="install">
+        <Box as="section" className="codiff-web-setup">
           <h2>Install Codiff</h2>
-          <pre className="codiff-web-command">
-            <code>brew install --cask nkzw-tech/tap/codiff</code>
-          </pre>
-        </div>
-      </section>
-
-      <section className="codiff-web-guide-section">
-        <div className="codiff-web-step">2</div>
-        <div className="codiff-web-guide-content">
-          <h2>Install the terminal helper and agent skill</h2>
+          <p>Install the desktop app and command-line tool with Homebrew.</p>
           <p>
-            If you downloaded the macOS app directly, choose{' '}
-            <code>Codiff &gt; Install Terminal Helper</code> to enable the <code>codiff</code>{' '}
+            If you downloaded the Mac app directly, choose{' '}
+            <strong>Codiff → Install Terminal Helper</strong> to enable the <code>codiff</code>{' '}
             command.
           </p>
-          <p>
-            Choose <code>Codiff &gt; Install Skill</code> and select Codex, Claude Code, Pi,
-            OpenCode, or Antigravity.
-          </p>
-        </div>
-      </section>
+          <Command command="brew install --cask nkzw-tech/tap/codiff" />
+        </Box>
 
-      <section className="codiff-web-guide-section">
-        <div className="codiff-web-step">3</div>
-        <div className="codiff-web-guide-content">
-          <h2>Use Codiff from your agent</h2>
+        <Box as="section" className="codiff-web-setup">
+          <h2>Use Codiff with your agent</h2>
           <p>
-            Run <code>$codiff</code> to generate a local walkthrough within your agent session and
-            open it in Codiff.
+            Choose <strong>Codiff → Install Skill</strong> and select Codex, Claude Code, Pi,
+            OpenCode or Antigravity.
           </p>
           <p>
-            Run <code>$codiff share</code> to generate an immutable shared walkthrough on{' '}
-            <a href="https://codiff.dev">codiff.dev</a>. For example, run it as-is to share the
-            current changes, or run <code>$codiff share pr 131</code> to share a walkthrough of pull
-            request 131.
+            Run <code>$codiff</code> to open a local walkthrough or <code>$codiff share</code> to
+            publish a snapshot on codiff.dev.
           </p>
-        </div>
-      </section>
+          <Command command="$codiff share pr 131" />
+        </Box>
+      </Grid>
 
-      <section className="codiff-web-cli">
-        <div className="codiff-web-guide-content">
-          <h2>Command line</h2>
-          <p>Run these commands from within a Git repository.</p>
-          <div className="codiff-web-command-list">
-            {cliCommands.map(({ command, description }) => (
-              <article className="codiff-web-command-item" key={command}>
-                <code>{command}</code>
-                <p>{description}</p>
-              </article>
-            ))}
-          </div>
+      <Box as="section" className="codiff-web-cli" id="commands">
+        <h2>Command line</h2>
+        <p>Run these commands inside a Git repository.</p>
+        <div className="codiff-web-command-list">
+          {cliCommands.map(([command, description]) => (
+            <Command command={command} description={description} key={command} />
+          ))}
         </div>
-      </section>
+      </Box>
     </main>
   );
 }

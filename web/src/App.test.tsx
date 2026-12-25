@@ -113,7 +113,8 @@ test('renders stats inside the standard public shell and header', async () => {
   await act(async () => root.render(<StatsRoute />));
 
   expect(container.querySelector('.codiff-web-shell')).not.toBeNull();
-  expect(container.querySelector('.codiff-web-header')).not.toBeNull();
+  expect(container.querySelector('.nkzw-header[data-nkzw-align=center]')).not.toBeNull();
+  expect(container.querySelector('.nkzw-footer[data-nkzw-layout=inline]')).not.toBeNull();
   expect(container.querySelector('.codiff-web-stats')?.textContent).toBe('Stats');
 });
 
@@ -122,28 +123,28 @@ test('shows the aligned public guide and starts GitHub sign-in from the header',
 
   await act(async () => root.render(<App />));
 
-  expect(container.textContent).toContain('Review code in the desktop app or your terminal.');
+  expect(container.textContent).toContain('Review code on your desktop or in the terminal');
   expect(container.textContent).toContain('$codiff share');
   expect(container.textContent).toContain('$codiff share pr 131');
   expect(container.textContent).toContain('codiff --share pr 232');
   expect(container.textContent).not.toContain('codiff mr');
   expect(container.textContent).not.toContain('$codiff share mr');
-  const signInButtons = [...container.querySelectorAll('button')].filter(
-    (button) => button.textContent === 'Continue with GitHub',
+  const signIn = container.querySelector<HTMLButtonElement>(
+    'header [aria-label="Sign in with GitHub"]',
   );
-  expect(signInButtons).toHaveLength(2);
-  const footerCredit = container.querySelector('.codiff-web-footer-credit');
-  expect(footerCredit?.textContent).toContain(
-    'Created by Nakazawa Tech • Tokens sponsored by Cloudflare & OpenAI',
+  const footer = container.querySelector('.nkzw-footer');
+  expect(footer?.querySelector('.nkzw-nakazawa')?.getAttribute('href')).toBe(
+    'https://nakazawa.tech',
   );
-  expect(footerCredit?.querySelector('.codiff-web-footer-brand')).not.toBeNull();
-  expect(container.querySelector('.codiff-web-footer-tagline')).toBeNull();
-  const githubLink = container.querySelector<HTMLAnchorElement>('.codiff-web-footer-github');
-  expect(githubLink?.href).toBe('https://github.com/nkzw-tech/codiff');
-  expect(githubLink?.target).toBe('_blank');
-  expect(githubLink?.textContent).toBe('Star on GitHub');
-
-  await click(signInButtons[0]);
+  expect(container.querySelector('.codiff-web-guide-intro a')?.getAttribute('href')).toBe(
+    'https://github.com/nkzw-tech/codiff/releases/latest',
+  );
+  for (const region of ['header', 'footer']) {
+    expect(container.querySelector(region + ' .nkzw-site-github')?.getAttribute('href')).toBe(
+      'https://github.com/nkzw-tech/codiff',
+    );
+  }
+  await click(signIn!);
 
   expect(auth.signIn.social).toHaveBeenCalledWith({
     callbackURL: '/?source=homepage#guide',
@@ -184,7 +185,7 @@ test('shows the matching authenticated account menu and signs out', async () => 
 
   await act(async () => root.render(<App />));
 
-  expect(container.textContent).not.toContain('Continue with GitHub');
+  expect(container.querySelector('[aria-label="Sign in with GitHub"]')).toBeNull();
   expect(container.querySelector('.codiff-web-user-name')?.textContent).toBe('Ada Lovelace');
   expect(
     container.querySelector<HTMLImageElement>('.codiff-web-user-menu-trigger img.nkzw-avatar')?.src,
