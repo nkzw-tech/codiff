@@ -5,7 +5,7 @@ import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { Link } from '@void/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { auth } from 'void/client/react';
-import icon from './assets/icon.webp';
+import CodiffLogo from './CodiffLogo.tsx';
 import { signInWithGitHub } from './sharing/utils.ts';
 
 const useAvatarPreload = (url: null | string | undefined) => {
@@ -106,7 +106,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
         actions={<Account />}
         brand={
           <Link href="/">
-            <img alt="" draggable={false} height={32} src={icon} width={32} />
+            <CodiffLogo size={32} />
             Codiff
           </Link>
         }

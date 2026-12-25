@@ -8,7 +8,7 @@ import darkPreview from './assets/codiff-dark.webp';
 import lightPreview from './assets/codiff-light.webp';
 import darkTerminal from './assets/codiff-tui-dark.webp';
 import lightTerminal from './assets/codiff-tui-light.webp';
-import icon from './assets/icon.webp';
+import CodiffLogo from './CodiffLogo.tsx';
 import { github } from './SiteShell.tsx';
 
 const previews = [
@@ -84,7 +84,7 @@ export default function HomeGuide() {
       <div className="codiff-web-guide-hero">
         <section className="codiff-web-guide-intro">
           <h1>
-            <img alt="" draggable={false} height={72} src={icon} width={72} />
+            <CodiffLogo size={72} />
             Codiff
           </h1>
           <p>Review code on your desktop or in the terminal and share walkthroughs on the web.</p>
