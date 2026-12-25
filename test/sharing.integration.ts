@@ -131,6 +131,7 @@ test.each(pages)(
     expect(html).toContain('<title>Codiff</title>');
     expect(html).toContain('lang="en"');
     expect(html).toContain('/apple-touch-icon.png');
+    expect(html).toContain('/icon-dark.svg');
     const preloads = Array.from(
       html.matchAll(/rel="modulepreload" href="\/([^"]+)"/g),
       ([, file]) => file,

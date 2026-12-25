@@ -1,7 +1,10 @@
 # Codiff
 
 <p align="center">
-  <img alt="Codiff icon" src="./web/src/assets/icon.webp" width="76" height="76" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./web/public/icon-dark.svg" />
+    <img alt="Codiff icon" src="./web/src/assets/icon.webp" width="76" height="76" />
+  </picture>
 </p>
 
 <p align="center">

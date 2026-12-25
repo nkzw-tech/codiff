@@ -4,6 +4,19 @@ import { expect, test } from 'vitest';
 const readBuildFile = (path: string) =>
   readFile(new URL(`../web/dist/${path}`, import.meta.url), 'utf8');
 
+const iconPaths = (svg: string) =>
+  Array.from(svg.matchAll(/<path\b[^>]*\sd="([^"]+)"/g), ([, d]) => d);
+
+test('the dark web icon uses the desktop artwork paths', async () => {
+  const source = await readFile(
+    new URL('../electron/icons/Codiff.icon/Assets/codiff.svg', import.meta.url),
+    'utf8',
+  );
+  const original = iconPaths(source);
+  expect(original.length).toBeGreaterThan(0);
+  expect(iconPaths(await readBuildFile('client/icon-dark.svg'))).toEqual(original);
+});
+
 test('serves built assets outside the Worker', async () => {
   const config = JSON.parse(await readBuildFile('ssr/wrangler.json'));
   expect(config.compatibility_flags).toContain('new_module_registry');
@@ -13,6 +26,7 @@ test('serves built assets outside the Worker', async () => {
       '!/__assets-v2/*',
       '!/fonts/*',
       '!/icon.png',
+      '!/icon-dark.svg',
       '!/apple-touch-icon.png',
     ]),
   );

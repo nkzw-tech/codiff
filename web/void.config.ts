@@ -64,6 +64,12 @@ export default defineConfig({
     htmlAttrs: { lang: 'en' },
     link: [
       { href: '/icon.png', rel: 'icon' },
+      {
+        href: '/icon-dark.svg',
+        media: '(prefers-color-scheme: dark)',
+        rel: 'icon',
+        type: 'image/svg+xml',
+      },
       { href: '/apple-touch-icon.png', rel: 'apple-touch-icon' },
     ],
     meta: [

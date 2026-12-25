@@ -160,6 +160,11 @@ body:has(.codiff-web-shell) {
   letter-spacing: -0.045em;
 }
 
+.codiff-web-logo,
+.codiff-web-logo img {
+  display: block;
+}
+
 .codiff-web-guide-intro h1 img {
   width: 1em;
   height: 1em;

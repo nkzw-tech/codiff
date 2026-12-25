@@ -123,6 +123,13 @@ test('shows the aligned public guide and starts GitHub sign-in from the header',
 
   await act(async () => root.render(<App />));
 
+  for (const region of ['header', 'h1']) {
+    const logo = container.querySelector(region + ' picture')!;
+    expect(logo.querySelector('img')?.getAttribute('src')).toContain('icon.webp');
+    expect(
+      logo.querySelector('source[media="(prefers-color-scheme: dark)"]')?.getAttribute('srcset'),
+    ).toBe('/icon-dark.svg');
+  }
   expect(container.textContent).toContain('Review code on your desktop or in the terminal');
   expect(container.textContent).toContain('$codiff share');
   expect(container.textContent).toContain('$codiff share pr 131');
