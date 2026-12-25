@@ -1,6 +1,6 @@
 {
   "name": "@nkzw/codiff-service",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "Provider-neutral Codiff sharing service.",
   "license": "MIT",
   "author": {

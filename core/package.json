@@ -1,6 +1,6 @@
 {
   "name": "@nkzw/codiff-core",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "A fast diff viewer.",
   "license": "MIT",
   "author": {
