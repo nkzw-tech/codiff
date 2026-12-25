@@ -114,7 +114,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
       >
         <a href="/#install">Install</a>
         <a href="/#commands">Commands</a>
-        <a href={github + '#readme'}>Docs</a>
+        <a href="/guide/">Docs</a>
       </Header>
       {children}
       <Footer

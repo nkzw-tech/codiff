@@ -9,6 +9,8 @@
     "db:migrate:remote": "vp exec void db migrate --remote",
     "deploy": "vp exec void deploy --platform cloudflare",
     "dev": "vp dev",
+    "docs:build": "vitepress build guide",
+    "docs:dev": "vitepress dev guide --port 6003",
     "fate:generate": "node ../node_modules/react-fate/lib/cli.mjs generate"
   },
   "dependencies": {
@@ -34,6 +36,9 @@
     "oxc-transform-react": "^0.164.0",
     "typescript": "^7.1.2",
     "vite": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "vitepress": "2.0.0-alpha.21",
+    "vitepress-plugin-llms": "^1.15.0",
+    "vue": "^3.5.43"
   }
 }
