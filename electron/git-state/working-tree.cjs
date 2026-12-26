@@ -2,6 +2,7 @@
 
 const { readRepositoryChangeSignature } = require('../repository-watcher.cjs');
 const {
+  BINARY_DIFF_MARKER,
   createSection,
   createSummary,
   fileSort,
@@ -118,7 +119,7 @@ const splitPatchByPath = (rawPatch) => {
     const path = paths ? stripGitDiffPrefix(paths[1]) : null;
     if (path) {
       patches.set(path, {
-        binary: /Binary files .* differ/.test(patch),
+        binary: BINARY_DIFF_MARKER.test(patch),
         patch,
       });
     }

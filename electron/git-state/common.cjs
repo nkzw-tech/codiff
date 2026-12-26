@@ -619,6 +619,14 @@ const createPatchForNewFile = (path, contents) => {
     .concat(noNewline, '\n');
 };
 
+/**
+ * git/GitHub emit `Binary files a/x and b/x differ` as a diff metadata line.
+ * Anchor to the start of a line so the same text appearing inside a patch's
+ * added/removed/context lines (which are prefixed with `+`/`-`/space) does not
+ * misclassify a text file as binary.
+ */
+const BINARY_DIFF_MARKER = /^Binary files .* differ/m;
+
 /** @param {{showWhitespace?: boolean}} [options] @returns {Array<string>} */
 const getWhitespaceDiffArgs = (options = {}) =>
   options.showWhitespace === false ? ['--ignore-all-space'] : [];
@@ -662,7 +670,7 @@ const getPatch = async (repoRoot, item, kind, options = {}) => {
     item.status !== 'conflicted' ? rawPatch : diffStart === -1 ? '' : rawPatch.slice(diffStart);
 
   return {
-    binary: /Binary files .* differ/.test(patch),
+    binary: BINARY_DIFF_MARKER.test(patch),
     patch,
   };
 };
@@ -862,6 +870,7 @@ const gitOrEmpty = async (repoRoot, args) => {
 };
 
 module.exports = {
+  BINARY_DIFF_MARKER,
   EAGER_TEXT_FILE_LIMIT,
   IMAGE_FILE_LIMIT,
   MANUAL_TEXT_FILE_LIMIT,
