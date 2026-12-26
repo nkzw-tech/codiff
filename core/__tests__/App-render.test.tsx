@@ -72,6 +72,7 @@ HTMLDialogElement.prototype.close ??= function close() {
   this.open = false;
 };
 HTMLElement.prototype.scrollBy ??= function scrollBy() {};
+HTMLElement.prototype.scrollIntoView ??= function scrollIntoView() {};
 HTMLElement.prototype.scrollTo ??= function scrollTo() {};
 class StubWorker extends EventTarget {
   constructor(_scriptURL: string | URL, _options?: WorkerOptions) {
