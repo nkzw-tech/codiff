@@ -5,6 +5,7 @@ import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from '@phosphor-icons/react/ClockCounterClockwise';
 import { PathIcon } from '@phosphor-icons/react/Path';
 import { TreeStructureIcon as TreeStructure } from '@phosphor-icons/react/TreeStructure';
+import type { SearchPanelState } from '@pierre/diffs';
 import { Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { countHumanComments } from './app/components/BotComments.tsx';
@@ -20,7 +21,6 @@ import {
 } from './app/components/merge-request/GeneralComments.tsx';
 import { PullRequestMergePanel } from './app/components/MergePanel.tsx';
 import {
-  DiffSearchPanel,
   isPullRequestReviewActionDisabled,
   PullRequestMergeStatusBadge,
   RepositoryChangeBanner,
@@ -57,7 +57,6 @@ import { useNarrativeNavigation } from './app/components/walkthrough/useNarrativ
 import { WalkthroughDiffSurface } from './app/components/walkthrough/WalkthroughDiffSurface.tsx';
 import { WalkthroughProgress } from './app/components/walkthrough/WalkthroughProgress.tsx';
 import { useAppKeyboardShortcuts } from './app/hooks/useAppKeyboardShortcuts.ts';
-import { useDiffSearch } from './app/hooks/useDiffSearch.ts';
 import {
   getCodeFontLineHeight,
   normalizeCodeFontSizePreference,
@@ -73,9 +72,15 @@ import {
 import { useReviewFileState } from './app/hooks/useReviewState.ts';
 import { createDefaultConfig } from './config/defaults.ts';
 import { getAgentLabel } from './lib/app-constants.ts';
-import type { CodeViewInstance, ReviewComment, ReviewScrollTarget } from './lib/app-types.ts';
+import type {
+  CodeViewInstance,
+  ReviewComment,
+  ReviewScrollTarget,
+  ReviewSearchRequest,
+} from './lib/app-types.ts';
 import type { Command } from './lib/command-registry.ts';
-import { nextUnviewedPath, sortFiles } from './lib/files.ts';
+import { fileHasVisibleDiff } from './lib/diff.ts';
+import { fuzzyMatches, nextUnviewedPath, sortFiles } from './lib/files.ts';
 import {
   getPendingPullRequestReviewComments,
   getReviewCommentsFromState,
@@ -556,16 +561,19 @@ export function ReviewSurface({
 
   const productionFirst = snapshot.preferences.productionFirst ?? Boolean(request);
   const orderedFiles = useMemo(() => sortFiles(files, productionFirst), [files, productionFirst]);
-  const search = useDiffSearch({
-    files: orderedFiles,
-    fileSearchQuery,
-    showWhitespace: snapshot.preferences.showWhitespace,
-  });
-  const { visibleFiles } = search;
-  const selectedOrSearchPath = search.activeMatch?.filePath ?? selectedPath;
+  const visibleFiles = useMemo(
+    () =>
+      orderedFiles.filter(
+        (file) =>
+          fuzzyMatches(file.path, fileSearchQuery) &&
+          fileHasVisibleDiff(file, snapshot.preferences.showWhitespace),
+      ),
+    [fileSearchQuery, orderedFiles, snapshot.preferences.showWhitespace],
+  );
+  const [searchRequest, setSearchRequest] = useState<ReviewSearchRequest | null>(null);
   const visibleSelectedPath =
-    selectedOrSearchPath && visibleFiles.some((file) => file.path === selectedOrSearchPath)
-      ? selectedOrSearchPath
+    selectedPath && visibleFiles.some((file) => file.path === selectedPath)
+      ? selectedPath
       : (visibleFiles[0]?.path ?? null);
   const filter = useRef<HTMLInputElement>(null);
   const activeBlock = useRef<WalkthroughReviewTarget | null>(null);
@@ -584,7 +592,14 @@ export function ReviewSurface({
     theme: snapshot.preferences.theme,
   });
 
-  const closeSearch = search.closeSearch;
+  const closeSearch = useCallback(() => {
+    setSearchRequest((current) => ({ action: 'close', request: (current?.request ?? 0) + 1 }));
+  }, []);
+  const handleSearchStateChange = useCallback((nextState: SearchPanelState | undefined) => {
+    if (!nextState) {
+      setSearchRequest((current) => (current?.action === 'open' ? null : current));
+    }
+  }, []);
   const changeSidebarMode = useCallback(
     (mode: ReviewMode) => {
       justViewed.current = null;
@@ -977,7 +992,6 @@ export function ReviewSurface({
     normalizeCodeFontSizePreference(snapshot.preferences.codeFontSize),
   );
   const commonReviewProps = {
-    activeSearchMatch: search.activeMatch,
     agentId: snapshot.walkthrough.agent,
     agentLabel: getAgentLabel(snapshot.walkthrough.agent),
     codeQualityFindings: snapshot.codeQualityFindings,
@@ -1005,6 +1019,7 @@ export function ReviewSurface({
     onLoadSectionContents,
     onResolveThread: resolveDiscussion ?? noop,
     onSaveCommentEdit: updateExistingReviewComment,
+    onSearchStateChange: handleSearchStateChange,
     onSelectPathFromScroll: noop,
     onSubmitComment: submitComment,
     onToggleCollapsed: toggleCollapsed,
@@ -1014,7 +1029,7 @@ export function ReviewSurface({
     onUpdateSourceTitle: interactive?.onUpdateTitle,
     onUploadSourceDescriptionAsset: interactive?.onUploadDescriptionAsset,
     renderMarkdownAs: snapshot.preferences.renderMarkdownAs,
-    searchQuery: search.query,
+    searchRequest,
     showWhitespace: snapshot.preferences.showWhitespace,
     source: snapshot.repository.source,
     supportsReviewCommentActions: submitReviewComment != null,
@@ -1148,7 +1163,7 @@ export function ReviewSurface({
     if (sidebarMode === 'walkthrough' || sidebarMode === 'comments') {
       changeSidebarMode('tree');
     }
-    search.openSearch();
+    setSearchRequest((current) => ({ action: 'open', request: (current?.request ?? 0) + 1 }));
   };
   const walkthrough = sidebarMode === 'walkthrough';
   const toggleCurrentFile = () => {
@@ -1378,20 +1393,6 @@ export function ReviewSurface({
           }
         />
       ) : null}
-      {search.visible && (
-        <DiffSearchPanel
-          activeIndex={search.activeMatchIndex}
-          focusRequest={search.focusRequest}
-          keymap={keymap}
-          matchCount={search.matches.length}
-          onChange={search.updateQuery}
-          onClose={search.closeSearch}
-          onNext={() => search.moveMatch(1)}
-          onPrevious={() => search.moveMatch(-1)}
-          query={search.query}
-          visible
-        />
-      )}
       <CommandBar
         commands={commands}
         keymap={keymap}
@@ -1526,13 +1527,9 @@ export function ReviewSurface({
             <div className="empty-state">
               <div className="empty-panel squircle">
                 <strong>
-                  {snapshot.files.length === 0
-                    ? getEmptySourceTitle(source)
-                    : search.hasQuery
-                      ? 'No matches in diffs'
-                      : 'No matching files'}
+                  {snapshot.files.length === 0 ? getEmptySourceTitle(source) : 'No matching files'}
                 </strong>
-                <span>{search.query || fileSearchQuery}</span>
+                <span>{fileSearchQuery}</span>
               </div>
             </div>
           ) : (
@@ -1540,7 +1537,6 @@ export function ReviewSurface({
               {...commonReviewProps}
               allowViewedToggle
               files={visibleFiles}
-              forceExpandedPaths={search.matchPathSet}
               onSelectPathFromScroll={updateSelectedPathFromScroll}
               scrollTarget={treeScrollTarget}
               selectedPath={visibleSelectedPath}

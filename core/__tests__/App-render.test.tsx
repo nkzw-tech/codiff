@@ -437,16 +437,49 @@ test('typing during diff search keeps the current reads and loads each section o
   await using view = await renderReact(<App />);
   // Rendering the Edit buttons must not fetch full file contents.
   expect(load).not.toHaveBeenCalled();
+  const mod = navigator.platform.toLowerCase().includes('mac')
+    ? { metaKey: true }
+    : { ctrlKey: true };
+  await act(async () => {
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'f', ...mod }),
+    );
+  });
+  await waitFor(() => {
+    expect(view.container.querySelector('.diff-search-input')).not.toBeNull();
+  });
   const input = view.container.querySelector<HTMLInputElement>('.diff-search-input')!;
   await setInputValue(input, 'n');
   await setInputValue(input, 'needle');
   expect(load).toHaveBeenCalledTimes(3);
   await act(async () => gate.resolve());
   await waitFor(() =>
+    expect(view.container.querySelector('.diff-search-count')?.textContent).toBe('15'),
+  );
+  await act(async () => {
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }),
+    );
+  });
+  await waitFor(() =>
     expect(view.container.querySelector('.diff-search-count')?.textContent).toBe('1/15'),
   );
   expect(load).toHaveBeenCalledTimes(files.length);
   expect(new Set(load.mock.calls.map(([request]) => request.path)).size).toBe(files.length);
+
+  const matchCase = view.container.querySelector<HTMLButtonElement>('.diff-search-case')!;
+  expect(matchCase.getAttribute('aria-pressed')).toBe('false');
+  await setInputValue(input, 'Needle');
+  await waitFor(() =>
+    expect(view.container.querySelector('.diff-search-count')?.textContent).toBe('1/15'),
+  );
+  await act(async () => {
+    matchCase.click();
+  });
+  await waitFor(() => {
+    expect(matchCase.getAttribute('aria-pressed')).toBe('true');
+    expect(view.container.querySelector('.diff-search-count')?.textContent).toBe('0/0');
+  });
 });
 
 test('displays a diff while setup status and history are still pending', async () => {

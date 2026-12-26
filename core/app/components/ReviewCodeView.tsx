@@ -19,6 +19,8 @@ import type {
   FileDiffLoadedFiles,
   FileDiffMetadata,
   LineAnnotation,
+  SearchPanelState,
+  SearchSession,
   SelectedLineRange,
 } from '@pierre/diffs';
 import {
@@ -56,13 +58,13 @@ import type {
   CodeViewInstance,
   CodeViewItemMetadata,
   CodeQualityAnnotationMetadata,
-  DiffSearchMatch,
   ReviewAnnotationMetadata,
   ReviewComment,
   ReviewCommentAnnotationMetadata,
   ReviewIdentity,
   ReviewScrollBehavior,
   ReviewScrollTarget,
+  ReviewSearchRequest,
   WalkthroughNote,
 } from '../../lib/app-types.ts';
 import {
@@ -114,7 +116,6 @@ import {
 } from '../../lib/review-comments.ts';
 import { getReviewIdentity, isReviewIdentityViewed } from '../../lib/review-identity.ts';
 import { activeScrollItem } from '../../lib/review-scroll.ts';
-import { applySearchHighlights } from '../../lib/search-highlights.ts';
 import { getSourceKey } from '../../lib/source.ts';
 import type {
   ChangedFile,
@@ -148,12 +149,17 @@ import { MarkdownDiffView } from './MarkdownDiffView.tsx';
 import type { MarkdownDocumentEditorHandle } from './MarkdownDocumentEditor.tsx';
 import type { MarkdownEditorHandle } from './MarkdownEditor.tsx';
 import ReadOnlyMarkdown from './MarkdownPreviewDocument.tsx';
+import { DiffSearchPanel } from './Panels.tsx';
 import { ReadOnlyMarkdownView } from './ReadOnlyMarkdownView.tsx';
 import { ResolvedThreadDisclosure, ThreadResolutionButton } from './ResolvedThreadDisclosure.tsx';
 
 const emptyMarkdownPreviewSectionIds = new Set<string>();
 const emptyFindings: ReadonlyArray<PullRequestCodeQualityFinding> = [];
 const emptyExpandedReviewKeys = new Set<string>();
+const codeViewSearchOptions = {
+  disableShortcuts: true,
+  scrollBehavior: 'smooth-auto',
+} as const;
 // The preview wrapper is tiny and shares the existing read-only renderer.
 // Only suspend once, for the editor, even on the first document.
 export const preloadReviewMarkdown = preloadMarkdownEditor;
@@ -2398,17 +2404,6 @@ const reviewCommentAnchorIsVisibleInFileDiff = (
   !isLineReviewComment(comment) ||
   lineIsVisibleInFileDiff(fileDiff, comment.side, comment.lineNumber);
 
-const diffSearchMatchIsVisibleInFileDiff = (match: DiffSearchMatch, fileDiff: FileDiffMetadata) => {
-  if (match.lineNumber == null) {
-    return true;
-  }
-
-  return match.side
-    ? lineIsVisibleInFileDiff(fileDiff, match.side, match.lineNumber)
-    : lineIsVisibleInFileDiff(fileDiff, 'additions', match.lineNumber) ||
-        lineIsVisibleInFileDiff(fileDiff, 'deletions', match.lineNumber);
-};
-
 const dedupeReviewComments = (
   comments: ReadonlyArray<ReviewComment>,
 ): ReadonlyArray<ReviewComment> => {
@@ -2435,39 +2430,6 @@ const groupReviewCommentsBySection = (comments: ReadonlyArray<ReviewComment>) =>
     }
   }
   return map;
-};
-
-type RenderedSearchTarget = {
-  fileDiff: FileDiffMetadata;
-  itemId: string;
-  path: string;
-};
-
-const resolveRenderedSearchMatch = (
-  match: DiffSearchMatch | null,
-  itemMetadata: ReadonlyMap<string, CodeViewItemMetadata>,
-  searchTargetsByBaseItemId: ReadonlyMap<string, ReadonlyArray<RenderedSearchTarget>>,
-): DiffSearchMatch | null => {
-  if (!match) {
-    return null;
-  }
-
-  if (itemMetadata.has(match.itemId)) {
-    return match;
-  }
-
-  const candidates = searchTargetsByBaseItemId.get(match.itemId) ?? [];
-  const candidate =
-    candidates.find(
-      (candidate) =>
-        candidate.path === match.filePath &&
-        diffSearchMatchIsVisibleInFileDiff(match, candidate.fileDiff),
-    ) ??
-    candidates.find((candidate) => candidate.path === match.filePath) ??
-    candidates.find((candidate) => diffSearchMatchIsVisibleInFileDiff(match, candidate.fileDiff)) ??
-    candidates[0];
-
-  return candidate ? { ...match, itemId: candidate.itemId } : null;
 };
 
 // Estimate the rendered row index of a file line inside a diff item so comment
@@ -2599,7 +2561,6 @@ const isSameSelection = (a: SelectedLineRange, b: SelectedLineRange) =>
   a.start === b.start && a.end === b.end && a.side === b.side;
 
 export function ReviewCodeView({
-  activeSearchMatch,
   agentId,
   agentLabel,
   allowViewedToggle = false,
@@ -2619,7 +2580,6 @@ export function ReviewCodeView({
   files,
   focusCommentId,
   focusCommentRequest,
-  forceExpandedPaths,
   gitIdentity,
   highlighterOptions: configuredHighlighterOptions,
   hunkNavigation,
@@ -2643,6 +2603,7 @@ export function ReviewCodeView({
   onRefreshMarkdown,
   onResolveThread = noopResolveThread,
   onSaveCommentEdit,
+  onSearchStateChange,
   onSelectPathFromScroll,
   onSubmitComment,
   onToggleCollapsed,
@@ -2654,7 +2615,7 @@ export function ReviewCodeView({
   renderMarkdownAs = 'preview',
   reviewIdentityByPath,
   scrollTarget,
-  searchQuery,
+  searchRequest = null,
   selectedPath,
   showSourceDescription = true,
   showWhitespace,
@@ -2668,7 +2629,6 @@ export function ReviewCodeView({
   walkthroughNotes,
   wordWrap,
 }: {
-  activeSearchMatch: DiffSearchMatch | null;
   agentId: CodiffAgentBackend;
   agentLabel: string;
   allowViewedToggle?: boolean;
@@ -2688,7 +2648,6 @@ export function ReviewCodeView({
   files: ReadonlyArray<ChangedFile>;
   focusCommentId: string | null;
   focusCommentRequest: number;
-  forceExpandedPaths: ReadonlySet<string>;
   gitIdentity: GitIdentity | null;
   highlighterOptions?: CodeHighlighterOptions;
   hunkNavigation: HunkNavigationRequest | null;
@@ -2712,6 +2671,7 @@ export function ReviewCodeView({
   onRefreshMarkdown?: (file: ChangedFile, section: DiffSection) => Promise<boolean>;
   onResolveThread?: (threadId: string, resolved: boolean) => Promise<void> | void;
   onSaveCommentEdit: (commentId: string, body: string) => Promise<void> | void;
+  onSearchStateChange?: (state: SearchPanelState | undefined) => void;
   onSelectPathFromScroll: (viewer: CodeViewInstance) => void;
   onSubmitComment: (commentId: string) => void;
   onToggleCollapsed: (file: ChangedFile, isCollapsed: boolean, reviewKey: string) => void;
@@ -2723,7 +2683,7 @@ export function ReviewCodeView({
   renderMarkdownAs?: CodiffPreferences['renderMarkdownAs'];
   reviewIdentityByPath?: ReadonlyMap<string, ReviewIdentity>;
   scrollTarget: ReviewScrollTarget | null;
-  searchQuery: string;
+  searchRequest?: ReviewSearchRequest | null;
   selectedPath: string | null;
   showSourceDescription?: boolean;
   showWhitespace: boolean;
@@ -2782,16 +2742,13 @@ export function ReviewCodeView({
   const deferredTimersRef = useRef<Set<number>>(new Set());
   const handledScrollRequestRef = useRef<number | null>(null);
   const handledHunkNavRef = useRef<number | null>(hunkNavigation?.request ?? null);
+  const handledSearchRequestRef = useRef<number | null>(null);
   const emptyCommentDeleteTimersRef = useRef<Map<string, number>>(new Map());
   const activePointerIdsRef = useRef(new Set<number>());
   const pendingCommentBlursRef = useRef(new Map<string, () => void>());
   const pendingCommentBlurTimerRef = useRef<number | null>(null);
   const focusedCommentEditorIdRef = useRef<string | null>(null);
   const definitionHighlightFrameRef = useRef<number | null>(null);
-  const highlightFrameRef = useRef<number | null>(null);
-  const lastScrolledSearchMatchRef = useRef<{ itemId: string; match: DiffSearchMatch } | null>(
-    null,
-  );
   const ignoreNextLineSelectionEndRef = useRef(false);
   const navigatedSelectionRef = useRef<CodeViewLineSelection | null>(null);
   const [markdownPreviewSections, setMarkdownPreviewSections] = useState<
@@ -2943,12 +2900,12 @@ export function ReviewCodeView({
 
   const {
     commentTargetById,
+    fileDiffByItemId,
     firstItemByBlockId,
     firstItemByPath,
     itemBlockId,
     itemMetadata,
     items,
-    searchTargetsByBaseItemId,
     selectedHeaderItemIds,
   } = useMemo(() => {
     const nextItems: Array<CodeViewItem<ReviewAnnotationMetadata>> = [];
@@ -2956,11 +2913,11 @@ export function ReviewCodeView({
       string,
       { id: string; lineNumber?: number; side?: 'additions' | 'deletions' }
     >();
+    const nextFileDiffByItemId = new Map<string, FileDiffMetadata>();
     const nextFirstItemByBlockId = new Map<string, string>();
     const nextFirstItemByPath = new Map<string, string>();
     const nextItemBlockId = new Map<string, string>();
     const nextItemMetadata = new Map<string, CodeViewItemMetadata>();
-    const nextSearchTargetsByBaseItemId = new Map<string, Array<RenderedSearchTarget>>();
     const nextSelectedHeaderItemIds = new Set<string>();
     const fontLayoutKey = `line-height:${diffLineHeight}`;
 
@@ -3003,7 +2960,6 @@ export function ReviewCodeView({
       const reviewKey = reviewIdentity.key;
       const isViewed = isReviewIdentityViewed(viewed, reviewIdentity);
       const isCollapsed =
-        !forceExpandedPaths.has(file.path) &&
         !expandedReviewKeys.has(reviewKey) &&
         (isViewed || collapsed.has(reviewKey) || isGeneratedWalkthroughFile(file));
       const visibleSections = getVisibleDiffSections(file, showWhitespace);
@@ -3013,12 +2969,9 @@ export function ReviewCodeView({
       const blockCommentsBySection = groupReviewCommentsBySection(block.comments ?? []);
 
       for (const [index, { fileDiff, section }] of sections.entries()) {
-        const baseItemId = getItemId(section);
         const id = getBlockItemId(block, section);
         nextItemBlockId.set(id, block.id);
-        const searchTargets = nextSearchTargetsByBaseItemId.get(baseItemId) ?? [];
-        searchTargets.push({ fileDiff, itemId: id, path: file.path });
-        nextSearchTargetsByBaseItemId.set(baseItemId, searchTargets);
+        nextFileDiffByItemId.set(id, fileDiff);
         const markdownPreview = getMarkdownPreviewContents(file, section, fileDiff);
         const canRenderImage =
           onLoadImageContent != null && canRenderImagePreview(file.path, section);
@@ -3202,7 +3155,7 @@ export function ReviewCodeView({
           id,
           type: 'diff',
           version: getItemVersion(
-            `${reviewVersionPrefix}:${sectionStateVersionKey}:${
+            `${reviewVersionPrefix}:${fileDiff.cacheKey ?? ''}:${sectionStateVersionKey}:${
               showWhitespace ? 'ws' : 'ignore-ws'
             }:${diffStyle}:${getReviewCommentsDigest(sectionComments)}:${codeQualityAnnotations
               .map(({ metadata }) =>
@@ -3218,12 +3171,12 @@ export function ReviewCodeView({
 
     return {
       commentTargetById: nextCommentTargetById,
+      fileDiffByItemId: nextFileDiffByItemId,
       firstItemByBlockId: nextFirstItemByBlockId,
       firstItemByPath: nextFirstItemByPath,
       itemBlockId: nextItemBlockId,
       itemMetadata: nextItemMetadata,
       items: nextItems,
-      searchTargetsByBaseItemId: nextSearchTargetsByBaseItemId,
       selectedHeaderItemIds: nextSelectedHeaderItemIds,
     };
   }, [
@@ -3234,7 +3187,6 @@ export function ReviewCodeView({
     diffLineHeight,
     diffStyle,
     expandedReviewKeys,
-    forceExpandedPaths,
     getAnnotations,
     getPlaceholderFile,
     imagePreviewLayoutPassBySection,
@@ -3563,10 +3515,6 @@ export function ReviewCodeView({
     };
   }, [clearLineSelectingHost, setActiveCommentHighlight, sourceKey]);
 
-  const resolvedActiveSearchMatch = useMemo(
-    () => resolveRenderedSearchMatch(activeSearchMatch, itemMetadata, searchTargetsByBaseItemId),
-    [activeSearchMatch, itemMetadata, searchTargetsByBaseItemId],
-  );
   const getDefinitionDiffTarget = useCallback(
     (candidate: DefinitionCandidate) => {
       for (const item of items) {
@@ -3857,6 +3805,14 @@ export function ReviewCodeView({
           ignoreNextLineSelectionEndRef.current = context.item.type === 'diff';
           createCommentForRange(range, context);
         },
+        onItemCollapsedChange: (_item, nextItem) => {
+          if (nextItem.collapsed === false) {
+            const meta = itemMetadata.get(nextItem.id);
+            if (meta?.isCollapsed) {
+              onToggleCollapsed(meta.file, true, meta.reviewIdentity.key);
+            }
+          }
+        },
         onLineClick: (line, context) => {
           if (context.item.edit) {
             return;
@@ -4063,9 +4019,11 @@ export function ReviewCodeView({
             });
           }
         },
+        onSearchStateChange,
         overflow: wordWrap ? 'wrap' : 'scroll',
         parseDiffOptions: getDiffParseOptions(showWhitespace),
         preferredHighlighter: highlighterOptions.preferredHighlighter,
+        searchOptions: codeViewSearchOptions,
         stickyHeaders: true,
         theme: highlighterOptions.theme,
         themeType: theme,
@@ -4092,6 +4050,8 @@ export function ReviewCodeView({
       onLoadSection,
       onLoadSectionContents,
       onReady,
+      onSearchStateChange,
+      onToggleCollapsed,
       selectedHeaderItemIds,
       setActiveCommentHighlight,
       showWhitespace,
@@ -4402,10 +4362,8 @@ export function ReviewCodeView({
       // Fall back to the file header if the line isn't part of this diff.
       const lineNumber = scrollTarget.lineNumber;
       const side = meta.file.status === 'deleted' ? 'deletions' : 'additions';
-      const target = searchTargetsByBaseItemId
-        .get(getItemId(meta.section))
-        ?.find((entry) => entry.itemId === itemId);
-      if (target && lineIsVisibleInFileDiff(target.fileDiff, side, lineNumber)) {
+      const fileDiff = fileDiffByItemId.get(itemId);
+      if (fileDiff && lineIsVisibleInFileDiff(fileDiff, side, lineNumber)) {
         lineTarget = { lineNumber, side };
       }
     }
@@ -4459,13 +4417,13 @@ export function ReviewCodeView({
   }, [
     clearCommentLineHighlight,
     commentTargetById,
+    fileDiffByItemId,
     firstItemByBlockId,
     firstItemByPath,
     itemMetadata,
     requestScrollTargetIntoView,
     scrollTarget,
     selectNavigatedLines,
-    searchTargetsByBaseItemId,
     toggleMarkdownPreview,
   ]);
 
@@ -4732,26 +4690,6 @@ export function ReviewCodeView({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [createCommentForRange, isReadOnly, items]);
 
-  const scheduleSearchHighlights = useCallback(() => {
-    const viewer = codeViewRef.current?.getInstance();
-    if (!viewer) {
-      return;
-    }
-
-    if (highlightFrameRef.current != null) {
-      window.cancelAnimationFrame(highlightFrameRef.current);
-    }
-
-    highlightFrameRef.current = window.requestAnimationFrame(() => {
-      highlightFrameRef.current = null;
-      applySearchHighlights(
-        viewer.getRenderedItems().filter(({ item }) => !item.edit),
-        searchQuery,
-        resolvedActiveSearchMatch,
-      );
-    });
-  }, [resolvedActiveSearchMatch, searchQuery]);
-
   const updateRenderedIdentifierNavigation = useCallback(
     (active: boolean, viewer?: CodeViewInstance) => {
       const nextViewer = viewer ?? codeViewRef.current?.getInstance();
@@ -4806,9 +4744,6 @@ export function ReviewCodeView({
       if (definitionHighlightFrameRef.current != null) {
         window.cancelAnimationFrame(definitionHighlightFrameRef.current);
       }
-      if (highlightFrameRef.current != null) {
-        window.cancelAnimationFrame(highlightFrameRef.current);
-      }
       if (stickyHeaderFrameRef.current != null) {
         window.cancelAnimationFrame(stickyHeaderFrameRef.current);
       }
@@ -4817,9 +4752,8 @@ export function ReviewCodeView({
   );
 
   useEffect(() => {
-    scheduleSearchHighlights();
     scheduleStickyHeaderStateUpdate();
-  }, [items, scheduleSearchHighlights, scheduleStickyHeaderStateUpdate]);
+  }, [items, scheduleStickyHeaderStateUpdate]);
 
   useEffect(() => {
     if (!onFindDefinitions) {
@@ -4876,69 +4810,48 @@ export function ReviewCodeView({
   }, []);
   useEffect(() => invalidateDefinitionLookup, [invalidateDefinitionLookup]);
 
+  const previousSearchSourceKeyRef = useRef(sourceKey);
   useEffect(() => {
-    if (!activeSearchMatch) {
-      lastScrolledSearchMatchRef.current = null;
+    if (previousSearchSourceKeyRef.current !== sourceKey) {
+      previousSearchSourceKeyRef.current = sourceKey;
+      queueMicrotask(() => {
+        codeViewRef.current?.closeSearch();
+      });
+    }
+  }, [sourceKey]);
+
+  useEffect(() => {
+    if (!searchRequest || handledSearchRequestRef.current === searchRequest.request) {
       return;
     }
 
-    const handle = codeViewRef.current;
-    const viewer = handle?.getInstance();
-    if (!handle || !viewer || !resolvedActiveSearchMatch) {
+    if (!codeViewRef.current) {
       return;
-    }
-    const meta = itemMetadata.get(resolvedActiveSearchMatch.itemId);
-    if (resolvedActiveSearchMatch.lineNumber != null && meta?.isMarkdownPreview) {
-      const frame = requestAnimationFrame(
-        () => void toggleMarkdownPreview(meta.file, meta.section),
-      );
-      return () => cancelAnimationFrame(frame);
     }
 
-    // Walkthrough blocks re-resolve the match into a fresh object whenever the
-    // rendered items change, e.g. when opening a comment. Only scroll when the
-    // active match itself or its rendered item changes, so editing the diff
-    // while searching does not yank the view back to the match.
-    const lastScrolledSearchMatch = lastScrolledSearchMatchRef.current;
-    if (
-      lastScrolledSearchMatch?.match === activeSearchMatch &&
-      lastScrolledSearchMatch.itemId === resolvedActiveSearchMatch.itemId
-    ) {
-      scheduleSearchHighlights();
-      return;
-    }
-    lastScrolledSearchMatchRef.current = {
-      itemId: resolvedActiveSearchMatch.itemId,
-      match: activeSearchMatch,
+    handledSearchRequestRef.current = searchRequest.request;
+    let canceled = false;
+    queueMicrotask(() => {
+      if (canceled) {
+        return;
+      }
+      if (searchRequest.action === 'open') {
+        codeViewRef.current?.openSearch({ mode: 'find', scope: 'focused' });
+      } else {
+        codeViewRef.current?.closeSearch();
+      }
+    });
+    return () => {
+      canceled = true;
     };
+  }, [searchRequest]);
 
-    if (resolvedActiveSearchMatch.lineNumber == null) {
-      handle.scrollTo({
-        align: 'center',
-        behavior: 'smooth-auto',
-        id: resolvedActiveSearchMatch.itemId,
-        type: 'item',
-      });
-    } else {
-      handle.scrollTo({
-        align: 'center',
-        behavior: 'smooth-auto',
-        id: resolvedActiveSearchMatch.itemId,
-        lineNumber: resolvedActiveSearchMatch.lineNumber,
-        offset: DEFAULT_PADDING,
-        side: resolvedActiveSearchMatch.side,
-        type: 'line',
-      });
-    }
-
-    scheduleSearchHighlights();
-  }, [
-    activeSearchMatch,
-    itemMetadata,
-    resolvedActiveSearchMatch,
-    scheduleSearchHighlights,
-    toggleMarkdownPreview,
-  ]);
+  const renderSearchPanel = useCallback(
+    (search: SearchSession, inputRef: (node: HTMLInputElement | null) => void) => (
+      <DiffSearchPanel inputRef={inputRef} keymap={keymap} search={search} />
+    ),
+    [keymap],
+  );
 
   // Rendered as a non-virtualized element at the top of the CodeView scroll
   // content. Height changes (async markdown layout, editing) are re-measured
@@ -5264,7 +5177,6 @@ export function ReviewCodeView({
           onActiveBlockChange(activeBlockId);
         }
       }
-      scheduleSearchHighlights();
       scheduleStickyHeaderStateUpdate(viewer);
       if (definitionModifierActiveRef.current) {
         updateRenderedIdentifierNavigation(true, viewer);
@@ -5275,7 +5187,6 @@ export function ReviewCodeView({
       items,
       onActiveBlockChange,
       onSelectPathFromScroll,
-      scheduleSearchHighlights,
       scheduleStickyHeaderStateUpdate,
       updateRenderedIdentifierNavigation,
     ],
@@ -5297,6 +5208,7 @@ export function ReviewCodeView({
       renderAnnotation={renderAnnotation}
       renderCodeViewHeader={sourceDescriptionItemId ? renderCodeViewHeader : undefined}
       renderCustomHeader={renderCustomHeader}
+      renderSearchPanel={renderSearchPanel}
       style={codeViewStyle}
     />
   );
@@ -5323,6 +5235,7 @@ export function ReviewCodeView({
         renderAnnotation={renderAnnotation}
         renderCodeViewHeader={sourceDescriptionItemId ? renderCodeViewHeader : undefined}
         renderCustomHeader={renderCustomHeader}
+        renderSearchPanel={renderSearchPanel}
         style={codeViewStyle}
       />
     </WorkerPoolContextProvider>

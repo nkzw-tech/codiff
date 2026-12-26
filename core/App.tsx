@@ -4,7 +4,7 @@ import { ClockCounterClockwiseIcon as ClockCounterClockwise } from '@phosphor-ic
 import { GitPullRequestIcon as GitPullRequest } from '@phosphor-icons/react/GitPullRequest';
 import { PathIcon } from '@phosphor-icons/react/Path';
 import { TreeStructureIcon as TreeStructure } from '@phosphor-icons/react/TreeStructure';
-import type { FileDiffLoadedFiles } from '@pierre/diffs';
+import type { FileDiffLoadedFiles, SearchPanelState } from '@pierre/diffs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CommandBar } from './app/components/CommandBar.tsx';
 import { currentPR } from './app/components/inbox/model.ts';
@@ -16,7 +16,6 @@ import { OpenReviewSourceMenu } from './app/components/OpenReviewSourceMenu.tsx'
 import {
   AgentUnavailablePanel,
   CopyCommentsButton,
-  DiffSearchPanel,
   EarlierReviewDrafts,
   FirstRunPanel,
   isPullRequestReviewActionDisabled,
@@ -59,7 +58,6 @@ import { useAppKeyboardShortcuts } from './app/hooks/useAppKeyboardShortcuts.ts'
 import { useAppReviewComments } from './app/hooks/useAppReviewComments.ts';
 import { useAppWalkthrough } from './app/hooks/useAppWalkthrough.ts';
 import { createCodeEditingStore, useUnsavedCodeEditsGuard } from './app/hooks/useCodeEditing.ts';
-import { useDiffSearch } from './app/hooks/useDiffSearch.ts';
 import {
   getCodeFontLineHeight,
   normalizeCodeFontSizePreference,
@@ -85,6 +83,7 @@ import type {
   ReviewIdentity,
   ReviewScrollBehavior,
   ReviewScrollTarget,
+  ReviewSearchRequest,
   WalkthroughNote,
 } from './lib/app-types.ts';
 import { getCodeHighlighterOptions, getCodeThemeStyle } from './lib/code-view-options.ts';
@@ -95,7 +94,7 @@ import {
   shouldPreloadSectionContentsForSearch,
   updateDiffSection,
 } from './lib/diff.ts';
-import { nextUnviewedPath, sortFiles } from './lib/files.ts';
+import { fuzzyMatches, nextUnviewedPath, sortFiles } from './lib/files.ts';
 import {
   consumeReloadSelection,
   getChangedPaths,
@@ -408,27 +407,29 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     () => (state ? sortFiles(state.files, preferences.productionFirst ?? true) : []),
     [state, preferences.productionFirst],
   );
-  const {
-    activeMatch: activeDiffSearchMatch,
-    activeMatchIndex: effectiveActiveDiffSearchMatchIndex,
-    closeSearch: closeDiffSearch,
-    fileFilteredFiles,
-    focusRequest: diffSearchFocusRequest,
-    hasQuery: hasDiffSearchQuery,
-    matches: diffSearchMatches,
-    matchPathSet: diffSearchMatchPathSet,
-    moveMatch: moveDiffSearchMatch,
-    openSearch: openDiffSearch,
-    query: diffSearchQuery,
-    resetSearch: resetDiffSearch,
-    updateQuery: updateDiffSearchQuery,
-    visible: diffSearchVisible,
-    visibleFiles,
-  } = useDiffSearch({
-    files: orderedFiles,
-    fileSearchQuery,
-    showWhitespace,
-  });
+  const visibleFiles = useMemo(
+    () =>
+      orderedFiles.filter(
+        (file) =>
+          fuzzyMatches(file.path, fileSearchQuery) && fileHasVisibleDiff(file, showWhitespace),
+      ),
+    [fileSearchQuery, orderedFiles, showWhitespace],
+  );
+  const [hasDiffSearchQuery, setHasDiffSearchQuery] = useState(false);
+  const [diffSearchRequest, setDiffSearchRequest] = useState<ReviewSearchRequest | null>(null);
+  const openDiffSearch = useCallback(() => {
+    setDiffSearchRequest((current) => ({ action: 'open', request: (current?.request ?? 0) + 1 }));
+  }, []);
+  const resetDiffSearch = useCallback(() => {
+    setHasDiffSearchQuery(false);
+    setDiffSearchRequest((current) => ({ action: 'close', request: (current?.request ?? 0) + 1 }));
+  }, []);
+  const handleDiffSearchStateChange = useCallback((nextState: SearchPanelState | undefined) => {
+    setHasDiffSearchQuery(Boolean(nextState?.text.trim()));
+    if (!nextState) {
+      setDiffSearchRequest((current) => (current?.action === 'open' ? null : current));
+    }
+  }, []);
 
   const navigateHunks = useCallback((direction: 1 | -1) => {
     setHunkNavigation((current) => ({
@@ -972,7 +973,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     const generation = stateGenerationRef.current;
     const keys = loadingSectionKeysRef.current;
     const batch: Array<{ file: ChangedFile; key: string; section: DiffSection }> = [];
-    for (const file of fileFilteredFiles) {
+    for (const file of visibleFiles) {
       for (const section of file.sections) {
         if (!shouldPreloadSectionContentsForSearch(section)) {
           continue;
@@ -1046,7 +1047,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     };
   }, [
     hasDiffSearchQuery,
-    fileFilteredFiles,
+    visibleFiles,
     preferences.showWhitespace,
     state,
     setState,
@@ -1302,10 +1303,9 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     }
   }, [getReviewCommandTarget, openFile]);
 
-  const selectedOrSearchPath = activeDiffSearchMatch?.filePath ?? selectedPath;
   const visibleSelectedPath =
-    selectedOrSearchPath && visibleFiles.some((file) => file.path === selectedOrSearchPath)
-      ? selectedOrSearchPath
+    selectedPath && visibleFiles.some((file) => file.path === selectedPath)
+      ? selectedPath
       : (visibleFiles[0]?.path ?? null);
   const justViewed = useRef<ChangedFile | null>(null);
   const lastOrder = useRef(preferences.productionFirst);
@@ -2116,7 +2116,6 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
   // Props shared by the full review and the per-stop scoped diffs, so the two
   // render paths can't drift apart.
   const commonReviewProps = {
-    activeSearchMatch: activeDiffSearchMatch,
     agentId: activeAgentBackend,
     agentLabel,
     codeEditingStore,
@@ -2153,13 +2152,14 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     onReady: markInitialContentReady,
     onRefreshMarkdown: webPanel ? undefined : refreshMarkdownFile,
     onSaveCommentEdit: updateComment,
+    onSearchStateChange: handleDiffSearchStateChange,
     onSelectPathFromScroll: updateSelectedPathFromScroll,
     onSubmitComment: submitPullRequestComment,
     onToggleCollapsed: toggleCollapsed,
     onToggleViewed: toggleViewed,
     onUpdateComment: updateComment,
     renderMarkdownAs: preferences.renderMarkdownAs,
-    searchQuery: diffSearchQuery,
+    searchRequest: diffSearchRequest,
     showWhitespace,
     source: state.source,
     sourceDescriptionActions:
@@ -2195,7 +2195,6 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     return (
       <WalkthroughDiffSurface
         blocks={blocks}
-        forceExpandedPaths={diffSearchMatchPathSet}
         onActiveBlockChange={onActiveBlockChange}
         reviewProps={commonReviewProps}
         scrollTarget={blockScrollTarget}
@@ -2350,18 +2349,6 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
       <WalkthroughOutdatedBanner
         onDismiss={() => setWalkthroughFileError(null)}
         reason={walkthroughFileError?.reason ?? null}
-      />
-      <DiffSearchPanel
-        activeIndex={effectiveActiveDiffSearchMatchIndex}
-        focusRequest={diffSearchFocusRequest}
-        keymap={codiffConfig.keymap}
-        matchCount={diffSearchMatches.length}
-        onChange={updateDiffSearchQuery}
-        onClose={closeDiffSearch}
-        onNext={() => moveDiffSearchMatch(1)}
-        onPrevious={() => moveDiffSearchMatch(-1)}
-        query={diffSearchQuery}
-        visible={diffSearchVisible}
       />
       <CommandBar
         commands={commandBarCommands}
@@ -2546,11 +2533,9 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
             <p>
               {state.files.length === 0
                 ? getEmptySourceTitle(state.source)
-                : hasDiffSearchQuery
-                  ? 'No matches in diffs'
-                  : fileSearchQuery
-                    ? 'No matching files'
-                    : 'Whitespace-only changes hidden'}
+                : fileSearchQuery
+                  ? 'No matching files'
+                  : 'Whitespace-only changes hidden'}
             </p>
           </div>
         ) : state.files.length === 0 ? (
@@ -2587,10 +2572,9 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
         ) : visibleFiles.length === 0 ? (
           <div className="empty-state">
             <div className="empty-panel squircle">
-              <strong>{hasDiffSearchQuery ? 'No matches in diffs' : 'No matching files'}</strong>
+              <strong>No matching files</strong>
               <span>
-                {diffSearchQuery ||
-                  fileSearchQuery ||
+                {fileSearchQuery ||
                   (showWhitespace ? state.root : 'Whitespace-only changes hidden')}
               </span>
             </div>
@@ -2599,7 +2583,6 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
           <ReviewCodeView
             {...commonReviewProps}
             files={visibleFiles}
-            forceExpandedPaths={diffSearchMatchPathSet}
             scrollTarget={scrollTarget}
             selectedPath={visibleSelectedPath}
             walkthroughNotes={emptyWalkthroughNotes}

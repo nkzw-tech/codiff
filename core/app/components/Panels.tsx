@@ -14,14 +14,17 @@ import { CheckCircleIcon as CheckCircle } from '@phosphor-icons/react/CheckCircl
 import { PaperPlaneTiltIcon as PaperPlaneTilt } from '@phosphor-icons/react/PaperPlaneTilt';
 import { PowerIcon as Power } from '@phosphor-icons/react/Power';
 import { SealQuestionIcon as SealQuestion } from '@phosphor-icons/react/SealQuestion';
+import { TextAaIcon as TextAa } from '@phosphor-icons/react/TextAa';
 import { WarningOctagonIcon as WarningOctagon } from '@phosphor-icons/react/WarningOctagon';
 import { XIcon as X } from '@phosphor-icons/react/X';
+import type { SearchSession } from '@pierre/diffs';
 import { Copy as LucideCopy } from 'lucide-react';
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
@@ -330,83 +333,91 @@ export function AgentUnavailablePanel({
 }
 
 export function DiffSearchPanel({
-  activeIndex,
-  focusRequest,
+  inputRef,
   keymap,
-  matchCount,
-  onChange,
-  onClose,
-  onNext,
-  onPrevious,
-  query,
-  visible,
+  search,
 }: {
-  activeIndex: number;
-  focusRequest: number;
+  inputRef: (node: HTMLInputElement | null) => void;
   keymap: CodiffKeymap;
-  matchCount: number;
-  onChange: (query: string) => void;
-  onClose: () => void;
-  onNext: () => void;
-  onPrevious: () => void;
-  query: string;
-  visible: boolean;
+  search: SearchSession;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!visible) {
-      return;
-    }
-
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
-  }, [focusRequest, visible]);
+  const { caseSensitive, currentMatchIndex, matchCount, searching, text } = useSyncExternalStore(
+    search.subscribe,
+    search.getSnapshot,
+    search.getSnapshot,
+  );
 
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>) => {
+      if (event.nativeEvent.isComposing) {
+        return;
+      }
+
       if (matchesShortcut(event, keymap, 'closeSearch')) {
         event.preventDefault();
-        onClose();
+        search.close();
         return;
       }
 
       if (matchesShortcut(event, keymap, 'prevSearchMatch')) {
         event.preventDefault();
-        onPrevious();
+        search.navigate('previous');
         return;
       }
 
       if (matchesShortcut(event, keymap, 'nextSearchMatch')) {
         event.preventDefault();
-        onNext();
+        search.navigate('next');
       }
     },
-    [keymap, onClose, onNext, onPrevious],
+    [keymap, search],
   );
 
+  const matchLabel = text
+    ? matchCount > 0
+      ? currentMatchIndex != null
+        ? `${currentMatchIndex + 1}/${matchCount}`
+        : `${matchCount}`
+      : searching
+        ? '…'
+        : '0/0'
+    : '';
+
   return (
-    <div className={`diff-search-panel${visible ? ' visible' : ''}`}>
+    <div
+      aria-label="Find in diffs"
+      className="diff-search-panel"
+      ref={search.panelRef}
+      role="search"
+    >
       <SearchField
         className="diff-search-input"
-        label="Search diffs"
-        onChange={onChange}
+        label="Find in diffs"
+        onChange={(value) => search.setState({ text: value })}
         onKeyDown={handleKeyDown}
-        placeholder="Find in diffs"
         ref={inputRef}
-        value={query}
+        value={text}
       />
-      <span className="diff-search-count">
-        {query.trim() ? (matchCount > 0 ? `${activeIndex + 1}/${matchCount}` : '0/0') : ''}
+      <span aria-live="polite" className="diff-search-count">
+        {matchLabel}
       </span>
+      <Button
+        aria-label="Match case"
+        aria-pressed={caseSensitive}
+        className="diff-search-case"
+        icon={<TextAa aria-hidden className="diff-search-icon" size={15} weight="bold" />}
+        iconOnly
+        onClick={() => search.setState({ caseSensitive: !caseSensitive })}
+        title="Match case"
+        type="button"
+        variant="quiet"
+      />
       <Button
         aria-label="Previous match"
         disabled={matchCount === 0}
         icon={<CaretUp aria-hidden className="diff-search-icon" size={15} weight="bold" />}
         iconOnly
-        onClick={onPrevious}
+        onClick={() => search.navigate('previous')}
         title="Previous match"
         type="button"
         variant="quiet"
@@ -416,7 +427,7 @@ export function DiffSearchPanel({
         disabled={matchCount === 0}
         icon={<CaretDown aria-hidden className="diff-search-icon" size={15} weight="bold" />}
         iconOnly
-        onClick={onNext}
+        onClick={() => search.navigate('next')}
         title="Next match"
         type="button"
         variant="quiet"
@@ -425,7 +436,7 @@ export function DiffSearchPanel({
         aria-label="Close search"
         icon={<X aria-hidden className="diff-search-icon" size={15} weight="bold" />}
         iconOnly
-        onClick={onClose}
+        onClick={() => search.close()}
         title="Close"
         type="button"
         variant="quiet"

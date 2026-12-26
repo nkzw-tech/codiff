@@ -121,7 +121,7 @@ const wrapIdentifierNavigationText = (root: ShadowRoot) => {
         const parent = node.parentElement;
         return node.textContent &&
           identifierContainedPattern.test(node.textContent) &&
-          !parent?.closest(`[${identifierNavigationAttribute}], mark.codiff-search-mark`) &&
+          !parent?.closest(`[${identifierNavigationAttribute}]`) &&
           !isNonCodeSyntaxToken(parent)
           ? NodeFilter.FILTER_ACCEPT
           : NodeFilter.FILTER_REJECT;

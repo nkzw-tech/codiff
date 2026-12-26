@@ -9,7 +9,6 @@ import {
   getIdentifierFromPointerEvent,
   isNavigableIdentifierToken,
 } from '../lib/identifier-navigation.ts';
-import { applySearchHighlights } from '../lib/search-highlights.ts';
 
 test('finds identifiers at either edge of the clicked token', () => {
   expect(getIdentifierAtOffset('return formatGreeting(name)', 8)).toEqual({
@@ -143,26 +142,3 @@ test.each(['composed', 'shadow'] as const)(
     expect(root.querySelector('[data-codiff-identifier]')?.textContent).toBe('formatGreeting');
   },
 );
-
-test('searches across persistent identifier wrappers after releasing the modifier', () => {
-  const host = document.createElement('div');
-  const root = host.attachShadow({ mode: 'open' });
-  const column = document.createElement('div');
-  column.dataset.code = '';
-  const line = document.createElement('div');
-  line.dataset.line = '1';
-  line.textContent = 'return formatGreeting(name);';
-  column.append(line);
-  root.append(column);
-  const items = [{ element: host, id: 'file' }];
-
-  applyIdentifierNavigationState(items, true);
-  applyIdentifierNavigationState(items, false);
-  applySearchHighlights(items, 'formatGreeting(name)', null);
-  expect(root.querySelector('mark.codiff-search-mark')?.textContent).toBe('formatGreeting(name)');
-
-  applySearchHighlights(items, '', null);
-  applyIdentifierNavigationState(items, true);
-  expect(root.querySelector('[data-codiff-identifier]')?.textContent).toBe('formatGreeting');
-  expect(line.textContent).toBe('return formatGreeting(name);');
-});

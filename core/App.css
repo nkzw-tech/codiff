@@ -588,43 +588,53 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   -webkit-app-region: no-drag;
 }
 
+.code-view [data-search-panel] > [slot='search-panel'] {
+  margin-inline: auto var(--diffs-search-panel-inset-right, 16px);
+  max-width: calc(100% - var(--diffs-search-panel-inset-right, 16px) * 2);
+  width: fit-content;
+}
+
 .diff-search-panel {
   -webkit-app-region: no-drag;
   align-items: center;
   backdrop-filter: blur(24px) saturate(1.35);
-  background: color-mix(in srgb, var(--code-bg) 76%, transparent);
-  border: 1px solid var(--file-border);
+  background: color-mix(in srgb, var(--nkzw-surface) 83%, transparent);
+  border: 1px solid var(--nkzw-border);
   border-radius: calc(17px * var(--nkzw-radius-scale));
   box-shadow: 0 18px 58px -34px rgb(0 0 0 / 0.72);
   color: var(--text);
   corner-shape: var(--nkzw-shape);
   display: grid;
   gap: 4px;
-  grid-template-columns: minmax(140px, 240px) 54px repeat(3, 28px);
-  min-height: 38px;
-  opacity: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(50px, auto) repeat(4, 28px);
+  max-width: 100%;
   padding: 4px;
-  pointer-events: none;
-  position: fixed;
-  right: 18px;
-  top: 18px;
-  transform: translateX(calc(100% + 28px));
-  transition:
-    opacity 160ms ease,
-    transform 280ms cubic-bezier(0.2, 0.82, 0.22, 1);
-  z-index: 22;
-}
-
-.diff-search-panel.visible {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateX(0);
+  width: min(436px, calc(100vw - 32px));
+  width: min(436px, calc(100cqi - 12px));
 }
 
 .diff-search-count {
   font: 12px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
+}
+
+.diff-search-panel .nkzw-button {
+  height: 28px;
+  min-width: 0;
+  padding: 0;
+  width: 28px;
+}
+
+.diff-search-panel .nkzw-button svg {
+  height: 15px;
+  width: 15px;
+}
+
+.diff-search-panel .nkzw-button[aria-pressed='true'] {
+  background: var(--nkzw-selected);
+  color: var(--nkzw-accent);
 }
 
 .diff-search-icon {
@@ -632,16 +642,11 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   flex: none;
 }
 
-.codiff-search-mark {
-  background: rgb(255 216 92 / 0.65);
-  border-radius: 3px;
-  color: inherit;
-  padding: 0 1px;
-}
-
-.codiff-search-mark.active {
-  background: rgb(255 176 46 / 0.96);
-  box-shadow: 0 0 0 1px rgb(255 142 36 / 0.4);
+@media (prefers-reduced-transparency: reduce) {
+  .diff-search-panel {
+    backdrop-filter: none;
+    background: var(--nkzw-surface);
+  }
 }
 
 .sidebar,
@@ -1420,6 +1425,8 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 
 .code-view {
   --codiff-diff-radius: calc(28px * var(--nkzw-radius-scale));
+  --diffs-search-panel-inset-right: 6px;
+  --diffs-search-panel-inset-top: 12px;
   background: var(--app-bg);
   contain: strict;
   display: block;
@@ -3736,12 +3743,6 @@ diffs-container .review-comment-thread {
 }
 
 @media (max-width: 880px) {
-  .diff-search-panel {
-    grid-template-columns: minmax(120px, 1fr) 48px 28px 28px 28px;
-    left: 230px;
-    right: 10px;
-  }
-
   .code-view {
     font-size: 12px;
   }

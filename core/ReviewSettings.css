@@ -17,13 +17,3 @@
     display: none;
   }
 }
-
-.share-shell .diff-search-panel {
-  top: 46px;
-}
-@media (max-width: 580px) {
-  .share-shell .diff-search-panel {
-    left: 10px;
-    grid-template-columns: minmax(0, 1fr) 48px repeat(3, 28px);
-  }
-}
