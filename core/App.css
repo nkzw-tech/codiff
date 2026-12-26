@@ -2870,6 +2870,13 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   opacity: 0.65;
 }
 
+.codiff-file-header :is(.codiff-header-path, .codiff-file-old-path).search-match {
+  background: var(--diffs-find-active-bg, rgb(255 176 46 / 0.55));
+  border-radius: 3px;
+  color: var(--text);
+  opacity: 1;
+}
+
 .codiff-file-old-path {
   color: var(--muted);
   font: 11px/1.35 var(--font-mono);

@@ -412,6 +412,129 @@ const renderAppForOpenFileShortcut = async (file: ChangedFile) => {
   };
 };
 
+const openDiffSearch = async (container: HTMLElement) => {
+  await act(async () => dispatchModifiedKey('f'));
+  await waitFor(() => expect(container.querySelector('.diff-search-input')).not.toBeNull());
+  return container.querySelector<HTMLInputElement>('.diff-search-input')!;
+};
+
+const pressSearchKey = async (input: HTMLInputElement, key: string, shiftKey = false) => {
+  await act(async () => {
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, shiftKey }),
+    );
+  });
+};
+
+test('find reopens immediately after Escape and after the close button', async () => {
+  await using view = await renderAppForOpenFileShortcut(createChangedFile('app.ts'));
+  const { container } = view;
+  await pressSearchKey(await openDiffSearch(container), 'Escape');
+  expect(container.querySelector('.diff-search-input')).toBeNull();
+  await openDiffSearch(container);
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Close search"]')!.click(),
+  );
+  expect(container.querySelector('.diff-search-input')).toBeNull();
+  await openDiffSearch(container);
+});
+
+const searchSection = (path: string, kind: 'staged' | 'unstaged', contents: string) => ({
+  ...createChangedFile(path, {
+    kind,
+    patch: `diff --git a/${path} b/${path}\n@@ -1 +1 @@\n-original\n+${contents}\n`,
+  }).sections[0]!,
+  loadState: 'ready' as const,
+  newFile: { contents: contents + '\n', name: path },
+  oldFile: { contents: 'original\n', name: path },
+});
+
+test('find reveals Markdown source and restores the preview when closed', async () => {
+  const path = 'notes.md';
+  await using view = await renderAppForOpenFileShortcut({
+    ...createChangedFile(path),
+    sections: [searchSection(path, 'unstaged', 'Changed')],
+  });
+  const { container } = view;
+  const preview = () => container.querySelector('.codiff-markdown-diff');
+  await waitFor(() => expect(preview()).not.toBeNull());
+  const input = await openDiffSearch(container);
+  await setInputValue(input, 'original');
+  await waitFor(() =>
+    expect(container.querySelector('.diff-search-count')?.textContent).toBe('1/1'),
+  );
+  expect(preview()).toBeNull();
+  await setInputValue(input, 'Changed');
+  await waitFor(() =>
+    expect(container.querySelector('.diff-search-count')?.textContent).toBe('1/1'),
+  );
+  await pressSearchKey(input, 'Escape');
+  await waitFor(() => expect(preview()).not.toBeNull());
+});
+
+test('find reveals a match in the second section of a viewed file', async () => {
+  const path = 'app.ts';
+  const file = createChangedFile(path);
+  window.localStorage.setItem('codiff:viewed:/repo', JSON.stringify({ [path]: file.fingerprint }));
+  await using view = await renderAppForOpenFileShortcut({
+    ...file,
+    sections: [searchSection(path, 'staged', 'first'), searchSection(path, 'unstaged', 'needle')],
+  });
+  const { container } = view;
+  expect(container.querySelector('.codiff-file-header.collapsed')).not.toBeNull();
+  await setInputValue(await openDiffSearch(container), 'needle');
+  await waitFor(() => {
+    expect(container.querySelector('.diff-search-count')?.textContent).toBe('1/1');
+    expect(container.querySelector('.codiff-file-header.collapsed')).toBeNull();
+  });
+  expect(container.querySelector('.codiff-file-header.viewed')).not.toBeNull();
+});
+
+test('find includes current and former paths and cycles between content and headers', async () => {
+  const path = 'src/Needle.ts';
+  await using view = await renderAppForOpenFileShortcut({
+    ...createChangedFile(path),
+    oldPath: 'src/before.ts',
+    sections: [searchSection(path, 'unstaged', 'needle')],
+  });
+  const { container } = view;
+  const input = await openDiffSearch(container);
+  const count = () => container.querySelector('.diff-search-count')?.textContent;
+  await setInputValue(input, 'before');
+  await waitFor(() => expect(count()).toBe('1/1'));
+  expect(container.querySelector('.codiff-file-old-path.search-match')).not.toBeNull();
+  await setInputValue(input, 'needle');
+  await waitFor(() => expect(count()).toBe('1/2'));
+  await pressSearchKey(input, 'Enter');
+  expect(count()).toBe('2/2');
+  expect(container.querySelector('.codiff-header-path.search-match')).not.toBeNull();
+  await pressSearchKey(input, 'Enter', true);
+  expect(count()).toBe('1/2');
+  await act(async () => container.querySelector<HTMLButtonElement>('.diff-search-case')!.click());
+  await waitFor(() => expect(count()).toBe('1/1'));
+  expect(container.querySelector('.codiff-header-path.search-match')).toBeNull();
+});
+
+test('find wraps across file paths using both navigation buttons', async () => {
+  const files = ['src/first.ts', 'src/second.ts'].map((path) => createChangedFile(path));
+  window.codiff = createCodiffMock({
+    getRepositoryState: async () => ({ ...repositoryState, files }),
+  });
+  await using view = await renderReact(<App />);
+  const { container } = view;
+  const count = () => container.querySelector('.diff-search-count')?.textContent;
+  await setInputValue(await openDiffSearch(container), 'src/');
+  await waitFor(() => expect(count()).toBe('1/2'));
+  const click = async (direction: 'Next' | 'Previous') =>
+    act(async () =>
+      container.querySelector<HTMLButtonElement>(`[aria-label="${direction} match"]`)!.click(),
+    );
+  await click('Previous');
+  expect(count()).toBe('2/2');
+  await click('Next');
+  expect(count()).toBe('1/2');
+});
+
 test('typing during diff search keeps the current reads and loads each section once', async () => {
   const files = Array.from({ length: 15 }, (_, index) => {
     const file = createChangedFile('search-' + index + '.ts');
@@ -437,18 +560,7 @@ test('typing during diff search keeps the current reads and loads each section o
   await using view = await renderReact(<App />);
   // Rendering the Edit buttons must not fetch full file contents.
   expect(load).not.toHaveBeenCalled();
-  const mod = navigator.platform.toLowerCase().includes('mac')
-    ? { metaKey: true }
-    : { ctrlKey: true };
-  await act(async () => {
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'f', ...mod }),
-    );
-  });
-  await waitFor(() => {
-    expect(view.container.querySelector('.diff-search-input')).not.toBeNull();
-  });
-  const input = view.container.querySelector<HTMLInputElement>('.diff-search-input')!;
+  const input = await openDiffSearch(view.container);
   await setInputValue(input, 'n');
   await setInputValue(input, 'needle');
   expect(load).toHaveBeenCalledTimes(3);
@@ -456,11 +568,7 @@ test('typing during diff search keeps the current reads and loads each section o
   await waitFor(() =>
     expect(view.container.querySelector('.diff-search-count')?.textContent).toBe('15'),
   );
-  await act(async () => {
-    input.dispatchEvent(
-      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }),
-    );
-  });
+  await pressSearchKey(input, 'Enter');
   await waitFor(() =>
     expect(view.container.querySelector('.diff-search-count')?.textContent).toBe('1/15'),
   );

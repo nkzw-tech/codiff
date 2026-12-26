@@ -17,14 +17,12 @@ import { SealQuestionIcon as SealQuestion } from '@phosphor-icons/react/SealQues
 import { TextAaIcon as TextAa } from '@phosphor-icons/react/TextAa';
 import { WarningOctagonIcon as WarningOctagon } from '@phosphor-icons/react/WarningOctagon';
 import { XIcon as X } from '@phosphor-icons/react/X';
-import type { SearchSession } from '@pierre/diffs';
 import { Copy as LucideCopy } from 'lucide-react';
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
@@ -43,6 +41,10 @@ import type {
   ReviewSummaryDraft,
   PullRequestReviewStatus,
 } from '../../types.ts';
+import {
+  useDiffSearchNavigation,
+  type DiffSearchNavigation,
+} from '../hooks/useDiffSearchNavigation.ts';
 import { useReviewSummaryDraft } from '../hooks/useReviewSummaryDraft.ts';
 import { MarkdownEditor } from './LazyMarkdownEditor.tsx';
 import type { MarkdownEditorHandle } from './MarkdownEditor.tsx';
@@ -335,17 +337,14 @@ export function AgentUnavailablePanel({
 export function DiffSearchPanel({
   inputRef,
   keymap,
-  search,
-}: {
+  ...navigation
+}: DiffSearchNavigation & {
   inputRef: (node: HTMLInputElement | null) => void;
   keymap: CodiffKeymap;
-  search: SearchSession;
 }) {
-  const { caseSensitive, currentMatchIndex, matchCount, searching, text } = useSyncExternalStore(
-    search.subscribe,
-    search.getSnapshot,
-    search.getSnapshot,
-  );
+  const { search } = navigation;
+  const { caseSensitive, currentMatchIndex, matchCount, navigate, searching, text, updateQuery } =
+    useDiffSearchNavigation(navigation);
 
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -361,16 +360,16 @@ export function DiffSearchPanel({
 
       if (matchesShortcut(event, keymap, 'prevSearchMatch')) {
         event.preventDefault();
-        search.navigate('previous');
+        navigate('previous');
         return;
       }
 
       if (matchesShortcut(event, keymap, 'nextSearchMatch')) {
         event.preventDefault();
-        search.navigate('next');
+        navigate('next');
       }
     },
-    [keymap, search],
+    [keymap, navigate, search],
   );
 
   const matchLabel = text
@@ -393,7 +392,7 @@ export function DiffSearchPanel({
       <SearchField
         className="diff-search-input"
         label="Find in diffs"
-        onChange={(value) => search.setState({ text: value })}
+        onChange={(value) => updateQuery({ text: value })}
         onKeyDown={handleKeyDown}
         ref={inputRef}
         value={text}
@@ -407,7 +406,7 @@ export function DiffSearchPanel({
         className="diff-search-case"
         icon={<TextAa aria-hidden className="diff-search-icon" size={15} weight="bold" />}
         iconOnly
-        onClick={() => search.setState({ caseSensitive: !caseSensitive })}
+        onClick={() => updateQuery({ caseSensitive: !caseSensitive })}
         title="Match case"
         type="button"
         variant="quiet"
@@ -417,7 +416,7 @@ export function DiffSearchPanel({
         disabled={matchCount === 0}
         icon={<CaretUp aria-hidden className="diff-search-icon" size={15} weight="bold" />}
         iconOnly
-        onClick={() => search.navigate('previous')}
+        onClick={() => navigate('previous')}
         title="Previous match"
         type="button"
         variant="quiet"
@@ -427,7 +426,7 @@ export function DiffSearchPanel({
         disabled={matchCount === 0}
         icon={<CaretDown aria-hidden className="diff-search-icon" size={15} weight="bold" />}
         iconOnly
-        onClick={() => search.navigate('next')}
+        onClick={() => navigate('next')}
         title="Next match"
         type="button"
         variant="quiet"

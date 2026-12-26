@@ -46,6 +46,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import agyIconUrl from '../../assets/agy.svg';
 import claudeIconUrl from '../../assets/claude.svg';
 import codexIconUrl from '../../assets/codex.svg';
@@ -140,6 +141,7 @@ import {
 } from '../hooks/useCodeEditing.ts';
 import { useCodeViewAnnotations } from '../hooks/useCodeViewAnnotations.ts';
 import { useCodeViewPlaceholderFile } from '../hooks/useCodeViewPlaceholderFile.ts';
+import type { PathMatch } from '../hooks/useDiffSearchNavigation.ts';
 import { usePendingReviewDraft } from '../hooks/usePendingReviewDraft.ts';
 import { renderComments } from './BotComments.tsx';
 import { DefinitionPopover } from './DefinitionPopover.tsx';
@@ -238,7 +240,9 @@ function CodeViewHeader({
   onToggleCollapsed,
   onToggleMarkdownPreview,
   onToggleViewed,
+  pathMatch,
   readOnly,
+  searching,
 }: {
   allowViewedToggle: boolean;
   canCreateFileComment: boolean;
@@ -253,7 +257,9 @@ function CodeViewHeader({
   onToggleCollapsed: (file: ChangedFile, isCollapsed: boolean, reviewKey: string) => void;
   onToggleMarkdownPreview: (file: ChangedFile, section: DiffSection) => void;
   onToggleViewed: (file: ChangedFile, isViewed: boolean, reviewIdentity: ReviewIdentity) => void;
+  pathMatch?: string;
   readOnly: boolean;
+  searching: boolean;
 }) {
   const {
     canRenderMarkdown,
@@ -303,7 +309,9 @@ function CodeViewHeader({
           <span className="codiff-file-path-row">
             <Path
               abbreviateHome={false}
-              className="codiff-header-path"
+              className={
+                pathMatch === file.path ? 'codiff-header-path search-match' : 'codiff-header-path'
+              }
               focusable={false}
               inline
               path={file.path}
@@ -340,7 +348,17 @@ function CodeViewHeader({
               </button>
             ) : null}
           </span>
-          {file.oldPath ? <span className="codiff-file-old-path">{file.oldPath}</span> : null}
+          {file.oldPath ? (
+            <span
+              className={
+                pathMatch === file.oldPath
+                  ? 'codiff-file-old-path search-match'
+                  : 'codiff-file-old-path'
+              }
+            >
+              {file.oldPath}
+            </span>
+          ) : null}
           {walkthroughNote ? (
             <span className="codiff-file-note">{walkthroughNote.reason}</span>
           ) : null}
@@ -373,7 +391,7 @@ function CodeViewHeader({
           <Button
             aria-pressed={isMarkdownPreview}
             className={`codiff-markdown-button${isMarkdownPreview ? ' active' : ''}`}
-            disabled={isEditing && !isMarkdownPreview}
+            disabled={(isEditing || searching) && !isMarkdownPreview}
             onClick={() => onToggleMarkdownPreview(file, section)}
             title={isMarkdownPreview ? 'View as Diff' : 'View as Markdown'}
             type="button"
@@ -2743,6 +2761,8 @@ export function ReviewCodeView({
   const handledScrollRequestRef = useRef<number | null>(null);
   const handledHunkNavRef = useRef<number | null>(hunkNavigation?.request ?? null);
   const handledSearchRequestRef = useRef<number | null>(null);
+  const [hasSearchQuery, setHasSearchQuery] = useState(false);
+  const [pathMatch, setPathMatch] = useState<PathMatch>();
   const emptyCommentDeleteTimersRef = useRef<Map<string, number>>(new Map());
   const activePointerIdsRef = useRef(new Set<number>());
   const pendingCommentBlursRef = useRef(new Map<string, () => void>());
@@ -2859,6 +2879,15 @@ export function ReviewCodeView({
   const stickyHeaderFrameRef = useRef<number | null>(null);
 
   const reviewBlocks = useMemo(() => blocks ?? createFileReviewBlocks(files), [blocks, files]);
+  // Most reviews can search the existing items without rebuilding the viewer.
+  const hasSearchableSectionsOutsideView = useMemo(
+    () =>
+      reviewBlocks.some(
+        ({ file }) => file && (file.sections.length > 1 || isMarkdownFilePath(file.path)),
+      ),
+    [reviewBlocks],
+  );
+  const showSearchSections = hasSearchQuery && hasSearchableSectionsOutsideView;
   const commentLookup = useMemo(() => {
     const map = new Map<string, ReviewComment>();
     for (const comment of comments) {
@@ -2964,7 +2993,10 @@ export function ReviewCodeView({
         (isViewed || collapsed.has(reviewKey) || isGeneratedWalkthroughFile(file));
       const visibleSections = getVisibleDiffSections(file, showWhitespace);
       const lineCount = getDiffLineCountFromVisibleSections(visibleSections);
-      const sections = isCollapsed ? visibleSections.slice(0, 1) : visibleSections;
+      // CodeView can reveal collapsed items, but it can't search omitted sections
+      // or the blank placeholder backing a rendered Markdown annotation.
+      const sections =
+        isCollapsed && !showSearchSections ? visibleSections.slice(0, 1) : visibleSections;
       const walkthroughNote = getBlockWalkthroughNote(block, walkthroughNotes);
       const blockCommentsBySection = groupReviewCommentsBySection(block.comments ?? []);
 
@@ -2983,6 +3015,7 @@ export function ReviewCodeView({
           isEditableWorkingTreeSection(source.type, file, section);
         const isMarkdownPreview =
           canRenderMarkdown &&
+          (!showSearchSections || editingMarkdownSections.has(section.id)) &&
           (markdownPreviewSections.get(section.id) ?? renderMarkdownAs === 'preview');
         const reviewVersionPrefix = `${isMarkdownFilePath(file.path) ? markdownContentsVersion : 0}:${itemVersionByKey[reviewKey] ?? 0}:${block.id}:${
           reviewIdentity.fingerprint
@@ -3199,6 +3232,7 @@ export function ReviewCodeView({
     onLoadImageContent,
     renderMarkdownAs,
     reviewBlocks,
+    showSearchSections,
     showWhitespace,
     source.type,
     viewed,
@@ -3779,6 +3813,17 @@ export function ReviewCodeView({
     };
   }, [onLoadSectionContents]);
 
+  const handleSearchStateChange = useCallback(
+    (state: SearchPanelState | undefined) => {
+      setHasSearchQuery(Boolean(state?.text && !state.canReplace));
+      if (!state) {
+        setPathMatch(undefined);
+      }
+      onSearchStateChange?.(state);
+    },
+    [onSearchStateChange],
+  );
+
   const codeViewOptions: CodeViewOptions<ReviewAnnotationMetadata, undefined> = useMemo(
     () =>
       ({
@@ -4019,7 +4064,7 @@ export function ReviewCodeView({
             });
           }
         },
-        onSearchStateChange,
+        onSearchStateChange: handleSearchStateChange,
         overflow: wordWrap ? 'wrap' : 'scroll',
         parseDiffOptions: getDiffParseOptions(showWhitespace),
         preferredHighlighter: highlighterOptions.preferredHighlighter,
@@ -4038,6 +4083,7 @@ export function ReviewCodeView({
       createCommentForRange,
       diffStyle,
       expandUnchanged,
+      handleSearchStateChange,
       highlighterOptions,
       isReadOnly,
       itemMetadata,
@@ -4050,7 +4096,6 @@ export function ReviewCodeView({
       onLoadSection,
       onLoadSectionContents,
       onReady,
-      onSearchStateChange,
       onToggleCollapsed,
       selectedHeaderItemIds,
       setActiveCommentHighlight,
@@ -4821,7 +4866,11 @@ export function ReviewCodeView({
   }, [sourceKey]);
 
   useEffect(() => {
-    if (!searchRequest || handledSearchRequestRef.current === searchRequest.request) {
+    if (!searchRequest) {
+      handledSearchRequestRef.current = null;
+      return;
+    }
+    if (handledSearchRequestRef.current === searchRequest.request) {
       return;
     }
 
@@ -4829,12 +4878,12 @@ export function ReviewCodeView({
       return;
     }
 
-    handledSearchRequestRef.current = searchRequest.request;
     let canceled = false;
     queueMicrotask(() => {
       if (canceled) {
         return;
       }
+      handledSearchRequestRef.current = searchRequest.request;
       if (searchRequest.action === 'open') {
         codeViewRef.current?.openSearch({ mode: 'find', scope: 'focused' });
       } else {
@@ -4846,11 +4895,28 @@ export function ReviewCodeView({
     };
   }, [searchRequest]);
 
+  // CodeView picks and reveals the initial result synchronously on setState.
+  // Publish hidden sections before the first keystroke reaches it.
+  const prepareSearch = useCallback(() => {
+    if (hasSearchableSectionsOutsideView) {
+      flushSync(() => setHasSearchQuery(true));
+    }
+  }, [hasSearchableSectionsOutsideView]);
+
   const renderSearchPanel = useCallback(
     (search: SearchSession, inputRef: (node: HTMLInputElement | null) => void) => (
-      <DiffSearchPanel inputRef={inputRef} keymap={keymap} search={search} />
+      <DiffSearchPanel
+        codeViewRef={codeViewRef}
+        firstItemByPath={firstItemByPath}
+        inputRef={inputRef}
+        itemMetadata={itemMetadata}
+        keymap={keymap}
+        onPathMatchChange={setPathMatch}
+        prepareSearch={prepareSearch}
+        search={search}
+      />
     ),
-    [keymap],
+    [firstItemByPath, itemMetadata, keymap, prepareSearch],
   );
 
   // Rendered as a non-virtualized element at the top of the CodeView scroll
@@ -5016,7 +5082,9 @@ export function ReviewCodeView({
             onToggleCollapsed={onToggleCollapsed}
             onToggleMarkdownPreview={toggleMarkdownPreview}
             onToggleViewed={onToggleViewed}
+            pathMatch={pathMatch?.id === item.id ? pathMatch.path : undefined}
             readOnly={isReadOnly}
+            searching={showSearchSections}
           />
           {editError ? (
             <div className="codiff-code-edit-error" role="alert">
@@ -5044,6 +5112,8 @@ export function ReviewCodeView({
       onOpenFile,
       onToggleCollapsed,
       onToggleViewed,
+      pathMatch,
+      showSearchSections,
       startCodeEdit,
       toggleMarkdownPreview,
     ],
