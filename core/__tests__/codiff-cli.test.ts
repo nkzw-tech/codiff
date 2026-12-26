@@ -1481,7 +1481,8 @@ test('OpenCode skill launcher links the project session from a repository subdir
   await writeFile(
     openCodePath,
     `#!/bin/sh
-printf '[{"id":"${sessionId}","directory":"%s"}]\\n' "$OPENCODE_SESSION_DIRECTORY"
+[ "$*" = "session list --format json --max-count 20" ] || exit 1
+printf '[{"id":"ses_codiffReview123","title":"Codiff review","directory":"%s"},{"id":"${sessionId}","directory":"%s"}]\\n' "$OPENCODE_SESSION_DIRECTORY" "$OPENCODE_SESSION_DIRECTORY"
 `,
   );
   await chmod(openCodePath, 0o755);

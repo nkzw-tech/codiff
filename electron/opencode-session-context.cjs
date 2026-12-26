@@ -41,35 +41,20 @@ const extractMessage = (value) => {
     return null;
   }
 
-  const info = 'info' in value ? value.info : null;
-  if (!info || typeof info !== 'object') {
-    return null;
-  }
+  const role = 'type' in value ? value.type : undefined;
+  if (role !== 'assistant' && role !== 'user') return null;
 
-  const role = 'role' in info ? info.role : undefined;
-  if (role !== 'assistant' && role !== 'user') {
-    return null;
-  }
-
-  const parts = 'parts' in value && Array.isArray(value.parts) ? value.parts : [];
-  const text = truncate(
-    cleanText(
-      parts
-        .map((part) =>
-          part &&
-          typeof part === 'object' &&
-          'type' in part &&
-          part.type === 'text' &&
-          'text' in part &&
-          typeof part.text === 'string'
-            ? part.text
-            : '',
-        )
-        .filter(Boolean)
-        .join('\n'),
-    ),
-    MAX_SESSION_MESSAGE_CHARS,
-  );
+  const content = 'content' in value && Array.isArray(value.content) ? value.content : [];
+  const body =
+    role === 'user'
+      ? 'text' in value && typeof value.text === 'string'
+        ? value.text
+        : ''
+      : content
+          .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+          .map((part) => part.text)
+          .join('\n');
+  const text = truncate(cleanText(body), MAX_SESSION_MESSAGE_CHARS);
   if (!text || isNoiseMessage(text)) {
     return null;
   }
@@ -172,7 +157,7 @@ const exportOpenCodeSession = (sessionId, timeoutMs = OPENCODE_EXPORT_TIMEOUT_MS
       output = openSync(path, 'w', 0o600);
       // OpenCode can truncate large exports when stdout is a pipe. Writing
       // directly to a file descriptor preserves the complete JSON document.
-      const child = spawn(getOpenCodeCommand(), ['export', '--pure', sessionId], {
+      const child = spawn(getOpenCodeCommand(), ['session', 'export', sessionId], {
         stdio: ['ignore', output, 'ignore'],
         windowsHide: true,
       });

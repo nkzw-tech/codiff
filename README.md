@@ -346,7 +346,7 @@ application menu:
 
 - `codex` (default) — the OpenAI Codex CLI, configured with `settings.openAIModel`.
 - `claude` — the [Claude Code](https://claude.com/claude-code) CLI, configured with `settings.claudeModel`.
-- `opencode` — the [OpenCode](https://opencode.ai/) CLI, configured with
+- `opencode` — the [OpenCode 2](https://opencode.ai/docs/cli/) CLI, configured with
   `settings.opencodeModel`.
 - `pi` — the Pi CLI, configured with `settings.piModel`.
 - `agy` — the Antigravity CLI, configured with `settings.agyModel` and

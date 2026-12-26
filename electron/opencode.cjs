@@ -1,9 +1,9 @@
 // @ts-check
 
-const { createServer } = require('node:net');
 const { homedir } = require('node:os');
 const { join } = require('node:path');
-const { resolveAgentCommandTransport } = require('./agent-command.cjs');
+const { parseJsonc } = require('./config.cjs');
+const { resolveAgentCommandTransport, stopChildProcess } = require('./agent-command.cjs');
 const { getCommandEnvironment } = require('./login-shell-environment.cjs');
 const {
   buildSchemaReminder,
@@ -18,9 +18,8 @@ const DEFAULT_OPENCODE_MODEL = 'opencode-default';
 const FALLBACK_OPENCODE_MODEL = DEFAULT_OPENCODE_MODEL;
 const OPENCODE_COMMAND_MODEL_PLACEHOLDER = '{{CODIFF_OPENCODE_MODEL}}';
 const OPENCODE_NOT_FOUND_CODE = 'OPENCODE_NOT_FOUND';
-const OPENCODE_STREAMING_UNAVAILABLE_CODE = 'OPENCODE_STREAMING_UNAVAILABLE';
 const OPENCODE_NOT_FOUND_MESSAGE =
-  'OpenCode CLI was not found. Install OpenCode and verify `opencode --version` works in Terminal. Codiff searches PATH, ~/.opencode/bin/opencode, /opt/homebrew/bin/opencode, and /usr/local/bin/opencode. If OpenCode is installed somewhere else, launch Codiff with `CODIFF_OPENCODE_PATH=/absolute/path/to/opencode codiff -w`.';
+  'OpenCode CLI was not found. Install OpenCode 2 and verify `opencode --version` works in Terminal. Codiff searches PATH, ~/.opencode/bin/opencode, /opt/homebrew/bin/opencode, and /usr/local/bin/opencode. If OpenCode is installed somewhere else, launch Codiff with `CODIFF_OPENCODE_PATH=/absolute/path/to/opencode codiff -w`.';
 
 /** @type {ReadonlyArray<{id: string; label: string}>} */
 const OPENCODE_MODELS = Object.freeze([
@@ -28,7 +27,8 @@ const OPENCODE_MODELS = Object.freeze([
   { id: 'anthropic/claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
   { id: 'openai/gpt-5.5', label: 'GPT-5.5' },
 ]);
-const OPENCODE_MODEL_PATTERN = /^[a-z0-9][a-z0-9._:-]*(?:\/[@a-z0-9][@a-z0-9._:-]*)+$/i;
+const OPENCODE_MODEL_PATTERN =
+  /^[a-z0-9][a-z0-9._:-]*(?:\/[@a-z0-9][@a-z0-9._:-]*)+(?:#[a-z0-9][a-z0-9._-]*)?$/i;
 
 /** @param {string} [detail] */
 const createOpenCodeNotFoundError = (detail) =>
@@ -85,19 +85,6 @@ const getOpenCodeLaunchError = (error) => {
   return error instanceof Error ? error : new Error(String(error ?? ''));
 };
 
-/** @param {unknown} error */
-const isOpenCodeStreamingUnavailableError = (error) =>
-  Boolean(
-    error &&
-    typeof error === 'object' &&
-    'code' in error &&
-    error.code === OPENCODE_STREAMING_UNAVAILABLE_CODE,
-  );
-
-/** @param {unknown} error */
-const createOpenCodeStreamingUnavailableError = (error) =>
-  Object.assign(getOpenCodeLaunchError(error), { code: OPENCODE_STREAMING_UNAVAILABLE_CODE });
-
 /** @param {unknown} value @returns {string} */
 const normalizeOpenCodeModel = (value) => {
   const model = typeof value === 'string' ? value.trim() : '';
@@ -108,7 +95,7 @@ const normalizeOpenCodeModel = (value) => {
 
 /** @param {unknown} value */
 const isOpenCodeModelAvailabilityError = (value) =>
-  /\b(?:ProviderModelNotFoundError|model[_ ]not[_ ]found|unknown model|invalid model|model is not available|not available for|not supported|does not have access|do not have access|don't have access|access to model)\b/i.test(
+  /\b(?:ProviderModelNotFoundError|model[_ ]not[_ ]found|unknown model|invalid model|model unavailable|model is not available|not available for|not supported|does not have access|do not have access|don't have access|access to model)\b/i.test(
     String(value ?? ''),
   ) ||
   /(?:\bmodel\b.{0,80}\b(?:403|404)\b|\b(?:403|404)\b.{0,80}\bmodel\b)/i.test(String(value ?? ''));
@@ -127,191 +114,24 @@ const renderOpenCodeCommand = (template, model) => {
   return template.replace(OPENCODE_COMMAND_MODEL_PLACEHOLDER, modelLine);
 };
 
-/** @param {string} output @returns {string} */
-const readOpenCodeText = (output) => {
-  /** @type {Map<string, string>} */
-  const parts = new Map();
-  for (const line of output.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    try {
-      const event = JSON.parse(line);
-      const part = event?.type === 'text' ? event.part : null;
-      if (part && typeof part.text === 'string') {
-        parts.set(typeof part.id === 'string' ? part.id : String(parts.size), part.text);
-      }
-    } catch {
-      // Keep compatibility with older OpenCode versions that may emit plain text.
-    }
-  }
-  return parts.size > 0 ? [...parts.values()].join('\n') : output;
-};
-
-/**
- * @param {string} output
- * @param {unknown} schema
- * @returns {string}
- */
-const normalizeOpenCodeOutput = (output, schema) =>
-  normalizeStructuredOutput(readOpenCodeText(output), schema, 'OpenCode');
-
-const reserveOpenCodePort = () =>
-  new Promise((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      const port = typeof address === 'object' && address ? address.port : null;
-      server.close((error) => {
-        if (error) {
-          reject(error);
-        } else if (port == null) {
-          reject(new Error('OpenCode could not reserve a local server port.'));
-        } else {
-          resolve(port);
-        }
-      });
-    });
+// Standalone runs read this overlay without changing the user's OpenCode service.
+// Keep provider and model settings while denying tools even for customized build agents.
+/** @param {string | undefined} content */
+const readOnlyConfig = (content) => {
+  const config = content?.trim() ? parseJsonc(content) : {};
+  const build = config.agents?.build;
+  const deny = { resource: '*', effect: 'deny' };
+  return JSON.stringify({
+    ...config,
+    agents: {
+      ...config.agents,
+      build: {
+        ...build,
+        permissions: [...(build?.permissions ?? []), { ...deny, action: '*' }],
+      },
+    },
+    policies: [...(config.policies ?? []), { ...deny, action: 'tool.use' }],
   });
-
-/** @param {string} output */
-const readOpenCodeServerText = (output) => {
-  try {
-    const response = JSON.parse(output);
-    if (response?.info?.error) {
-      throw new Error(
-        oneLine(
-          response.info.error?.data?.message || response.info.error?.name,
-          'OpenCode reported an error.',
-        ),
-      );
-    }
-    const parts = Array.isArray(response?.parts) ? response.parts : [];
-    const text = parts
-      .filter((part) => part?.type === 'text' && typeof part.text === 'string')
-      .map((part) => part.text)
-      .join('\n');
-    return text;
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return output;
-    }
-    throw error;
-  }
-};
-
-/**
- * @param {unknown} input
- * @param {string} sessionId
- * @param {(phase: import('../core/types.ts').WalkthroughProgressPhase) => void} onProgress
- * @param {{assistantMessageIds: Set<string>; textParts: Map<string, string>}} state
- */
-const handleOpenCodeProgressEvent = (input, sessionId, onProgress, state) => {
-  const event = /** @type {any} */ (input)?.payload || input;
-  const properties = event?.properties;
-  if (
-    !event ||
-    typeof event !== 'object' ||
-    typeof event.type !== 'string' ||
-    properties?.sessionID !== sessionId
-  ) {
-    return;
-  }
-
-  if (event.type === 'message.updated' && properties.info?.role === 'assistant') {
-    state.assistantMessageIds.add(properties.info.id);
-    return;
-  }
-
-  const messageId =
-    properties.assistantMessageID || properties.messageID || properties.part?.messageID;
-  const isAssistantMessage =
-    event.type.startsWith('session.next.') || state.assistantMessageIds.has(messageId);
-  if (!isAssistantMessage) {
-    return;
-  }
-
-  if (
-    event.type.startsWith('session.next.reasoning.') ||
-    (event.type === 'message.part.updated' &&
-      ['reasoning', 'step-start'].includes(properties.part?.type))
-  ) {
-    onProgress('agent-generation');
-    return;
-  }
-
-  if (
-    event.type === 'session.next.text.started' ||
-    event.type === 'session.next.text.delta' ||
-    (event.type === 'message.part.updated' && properties.part?.type === 'text')
-  ) {
-    onProgress('response-received');
-  }
-
-  if (
-    event.type === 'message.part.delta' &&
-    properties.field === 'text' &&
-    typeof properties.delta === 'string'
-  ) {
-    const partId = String(properties.partID || state.textParts.size);
-    state.textParts.set(partId, `${state.textParts.get(partId) || ''}${properties.delta}`);
-    onProgress('response-received');
-  }
-};
-
-/**
- * @param {Response} response
- * @param {string} sessionId
- * @param {(phase: import('../core/types.ts').WalkthroughProgressPhase) => void} onProgress
- * @param {{assistantMessageIds: Set<string>; textParts: Map<string, string>}} state
- */
-const consumeOpenCodeEventStream = async (response, sessionId, onProgress, state) => {
-  if (!response.body) {
-    throw createOpenCodeStreamingUnavailableError(
-      new Error('OpenCode did not provide an event stream.'),
-    );
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    buffer += decoder.decode(value, { stream: true });
-    let frameEnd = buffer.search(/\r?\n\r?\n/);
-    while (frameEnd !== -1) {
-      const frame = buffer.slice(0, frameEnd);
-      const separator = buffer.slice(frameEnd).match(/^\r?\n\r?\n/)?.[0] || '\n\n';
-      buffer = buffer.slice(frameEnd + separator.length);
-      for (const line of frame.split(/\r?\n/)) {
-        if (!line.startsWith('data:')) {
-          continue;
-        }
-        const data = line.slice(5).trim();
-        if (!data) {
-          continue;
-        }
-        try {
-          handleOpenCodeProgressEvent(JSON.parse(data), sessionId, onProgress, state);
-        } catch {
-          // Ignore malformed diagnostics without exposing them to the renderer.
-        }
-      }
-      frameEnd = buffer.search(/\r?\n\r?\n/);
-    }
-  }
-};
-
-/** @param {string} model */
-const getOpenCodeServerModel = (model) => {
-  if (model === DEFAULT_OPENCODE_MODEL) {
-    return undefined;
-  }
-  const [providerID, ...modelParts] = model.split('/');
-  return { modelID: modelParts.join('/'), providerID };
 };
 
 /**
@@ -343,299 +163,132 @@ const runOpenCode = async (
   const timeoutMs = options.timeoutMs ?? OPENCODE_TIMEOUT_MS;
   const effectivePrompt = `${prompt}${buildSchemaReminder(schema)}`;
 
-  /** @param {string} openCodeModel */
-  const invokeOpenCodeCli = async (openCodeModel) => {
-    const environment = await getCommandEnvironment();
-    return /** @type {Promise<string>} */ (
-      new Promise((resolve, reject) => {
-        let stderr = '';
-        /** @type {Error | null} */
-        let stdinError = null;
-        let stdout = '';
-        let finished = false;
+  const environment = await getCommandEnvironment();
+  const env = {
+    ...environment,
+    OPENCODE_CONFIG_CONTENT: readOnlyConfig(environment.OPENCODE_CONFIG_CONTENT),
+    // OpenCode 2 prefers PWD over the process working directory.
+    PWD: repoRoot,
+  };
+  const transport = resolveAgentCommandTransport(options.commandTransport, getOpenCodeCommand);
 
-        const commandTransport = resolveAgentCommandTransport(
-          options.commandTransport,
-          getOpenCodeCommand,
-        );
-        const opencodeArgs = [
-          'run',
-          '--format',
-          'json',
-          '--pure',
-          '--agent',
-          'build',
-          '--dir',
-          repoRoot,
-          ...(openCodeModel === DEFAULT_OPENCODE_MODEL ? [] : ['--model', openCodeModel]),
-        ];
-        const child = commandTransport.spawn(commandTransport.command, opencodeArgs, {
-          cwd: repoRoot,
-          env: {
-            ...environment,
-            OPENCODE_PERMISSION: JSON.stringify({ '*': 'deny' }),
-          },
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
+  /** @param {string} openCodeModel @param {boolean} archive @returns {Promise<string>} */
+  const run = (openCodeModel, archive) =>
+    new Promise((resolve, reject) => {
+      const args = [
+        'run',
+        '--standalone',
+        '--format',
+        'json',
+        '--agent',
+        'build',
+        '--title',
+        'Codiff review',
+        ...(archive ? ['--archived'] : []),
+        ...(openCodeModel === DEFAULT_OPENCODE_MODEL ? [] : ['--model', openCodeModel]),
+      ];
+      const child = transport.spawn(transport.command, args, {
+        cwd: repoRoot,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      let pending = '';
+      let stderr = '';
+      let failure = '';
+      let response = '';
+      let finished = false;
+      const timer = setTimeout(() => {
+        finished = true;
+        stopChildProcess(child);
+        reject(new Error(timeoutMessage));
+      }, timeoutMs);
 
-        const timer = setTimeout(() => {
-          if (!finished) {
-            finished = true;
-            child.kill('SIGTERM');
-            reject(new Error(timeoutMessage));
-          }
-        }, timeoutMs);
+      // OpenCode writes newline-delimited events. A reconciled text part can
+      // contain just the remaining suffix, even when its id has already appeared.
+      /** @param {string} line */
+      const consume = (line) => {
+        let event;
+        try {
+          event = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (event?.type === 'error') {
+          failure = oneLine(event.error?.message, 'OpenCode reported an error.');
+        } else if (event?.type === 'step_start' && !response) {
+          options.onProgress?.('agent-generation');
+        } else if (
+          event?.type === 'text' &&
+          typeof event.part?.text === 'string' &&
+          event.part.text
+        ) {
+          if (!response) options.onProgress?.('response-received');
+          response += event.part.text;
+          options.onPartialText?.(event.part.text);
+        }
+      };
 
-        child.stdout.on('data', (chunk) => {
-          stdout += chunk.toString();
-        });
-        child.stderr.on('data', (chunk) => {
-          stderr += chunk.toString();
-        });
-        child.stdin.on('error', (error) => {
-          stdinError = error;
-        });
-        child.on('error', (error) => {
-          finished = true;
-          clearTimeout(timer);
-          reject(getOpenCodeLaunchError(error));
-        });
-        child.on('close', (code, signal) => {
-          if (finished) {
-            return;
-          }
-
-          finished = true;
-          clearTimeout(timer);
-
-          if (code !== 0) {
-            reject(
-              new Error(
+      child.stdout.setEncoding('utf8').on('data', (chunk) => {
+        if (finished) return;
+        const lines = (pending + chunk).split('\n');
+        pending = lines.pop() ?? '';
+        for (const line of lines) consume(line);
+      });
+      child.stderr.setEncoding('utf8').on('data', (chunk) => {
+        stderr += chunk;
+      });
+      child.stdin.on('error', (error) => {
+        stderr ||= error.message;
+      });
+      child.on('error', (error) => {
+        finished = true;
+        clearTimeout(timer);
+        reject(getOpenCodeLaunchError(error));
+      });
+      child.on('close', (code, signal) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        if (pending) consume(pending);
+        if (failure || code !== 0) {
+          reject(
+            new Error(
+              failure ||
                 oneLine(
-                  stderr || stdout || stdinError?.message,
+                  stderr,
                   signal
                     ? `OpenCode was terminated by ${signal}.`
                     : `OpenCode exited with code ${code}.`,
                 ),
-              ),
-            );
-            return;
-          }
-
-          try {
-            resolve(normalizeOpenCodeOutput(stdout, schema));
-          } catch (error) {
-            reject(error);
-          }
-        });
-
-        child.stdin.end(effectivePrompt, () => {});
-      })
-    );
-  };
-
-  /** @param {string} openCodeModel */
-  const invokeOpenCodeServer = async (openCodeModel) => {
-    const commandTransport = resolveAgentCommandTransport(
-      options.commandTransport,
-      getOpenCodeCommand,
-    );
-    const port = await reserveOpenCodePort();
-    const environment = await getCommandEnvironment();
-    const child = commandTransport.spawn(
-      commandTransport.command,
-      ['serve', '--pure', '--hostname=127.0.0.1', `--port=${port}`],
-      {
-        cwd: repoRoot,
-        env: {
-          ...environment,
-          OPENCODE_PERMISSION: JSON.stringify({ '*': 'deny' }),
-        },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
-    const abortController = new AbortController();
-    let baseUrl = '';
-    let sessionId = '';
-    let startupOutput = '';
-    let timeout;
-
-    try {
-      baseUrl = await new Promise((resolve, reject) => {
-        let settled = false;
-        const finish = (callback, value) => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          callback(value);
-        };
-        timeout = setTimeout(
-          () => {
-            finish(
-              reject,
-              createOpenCodeStreamingUnavailableError(
-                new Error('Timed out waiting for the OpenCode event server to start.'),
-              ),
-            );
-          },
-          Math.min(timeoutMs, 5_000),
-        );
-        child.stdout.on('data', (chunk) => {
-          startupOutput += chunk.toString();
-          for (const line of startupOutput.split(/\r?\n/)) {
-            const match = line.match(/opencode server listening.*\bon\s+(https?:\/\/\S+)/);
-            if (match) {
-              clearTimeout(timeout);
-              finish(resolve, match[1]);
-              return;
-            }
-          }
-        });
-        child.stderr.on('data', (chunk) => {
-          startupOutput += chunk.toString();
-        });
-        child.on('error', (error) => {
-          clearTimeout(timeout);
-          finish(reject, createOpenCodeStreamingUnavailableError(error));
-        });
-        child.on('close', (code, signal) => {
-          clearTimeout(timeout);
-          finish(
-            reject,
-            createOpenCodeStreamingUnavailableError(
-              new Error(
-                oneLine(
-                  startupOutput,
-                  signal
-                    ? `OpenCode event server was terminated by ${signal}.`
-                    : `OpenCode event server exited with code ${code}.`,
-                ),
-              ),
             ),
           );
-        });
-      });
-
-      timeout = setTimeout(() => abortController.abort(new Error(timeoutMessage)), timeoutMs);
-      const directory = new URLSearchParams({ directory: repoRoot });
-      const request = async (path, init) => {
+          return;
+        }
         try {
-          return await fetch(`${baseUrl}${path}?${directory}`, {
-            ...init,
-            signal: abortController.signal,
-          });
+          resolve(normalizeStructuredOutput(response, schema, 'OpenCode'));
         } catch (error) {
-          if (abortController.signal.aborted) {
-            throw abortController.signal.reason;
-          }
-          throw createOpenCodeStreamingUnavailableError(error);
+          reject(error);
         }
-      };
-      const sessionResponse = await request('/session', {
-        body: JSON.stringify({
-          agent: 'build',
-          permission: [{ action: 'deny', pattern: '*', permission: '*' }],
-          title: 'Codiff walkthrough',
-        }),
-        headers: { 'content-type': 'application/json' },
-        method: 'POST',
       });
-      if (!sessionResponse.ok) {
-        throw createOpenCodeStreamingUnavailableError(
-          new Error(
-            oneLine(
-              await sessionResponse.text(),
-              `OpenCode session creation failed with status ${sessionResponse.status}.`,
-            ),
-          ),
-        );
-      }
-      const session = await sessionResponse.json();
-      sessionId = typeof session?.id === 'string' ? session.id : '';
-      if (!sessionId) {
-        throw createOpenCodeStreamingUnavailableError(
-          new Error('OpenCode session creation did not return a session ID.'),
-        );
-      }
+      child.stdin.end(effectivePrompt);
+    });
 
-      const eventResponse = await request('/event', {
-        headers: { accept: 'text/event-stream' },
-      });
-      if (
-        !eventResponse.ok ||
-        !eventResponse.headers.get('content-type')?.includes('text/event-stream')
-      ) {
-        throw createOpenCodeStreamingUnavailableError(
-          new Error(`OpenCode event streaming is unavailable (${eventResponse.status}).`),
-        );
-      }
-      const progressState = { assistantMessageIds: new Set(), textParts: new Map() };
-      const eventStream = consumeOpenCodeEventStream(
-        eventResponse,
-        sessionId,
-        options.onProgress,
-        progressState,
-      ).catch(() => {});
-
-      const model = getOpenCodeServerModel(openCodeModel);
-      const promptResponse = await request(`/session/${encodeURIComponent(sessionId)}/message`, {
-        body: JSON.stringify({
-          agent: 'build',
-          ...(model ? { model } : {}),
-          parts: [{ text: effectivePrompt, type: 'text' }],
-          tools: {},
-        }),
-        headers: { 'content-type': 'application/json' },
-        method: 'POST',
-      });
-      const responseText = await promptResponse.text();
-      if (!promptResponse.ok) {
-        if ([404, 405].includes(promptResponse.status)) {
-          throw createOpenCodeStreamingUnavailableError(
-            new Error(`OpenCode streaming prompt is unavailable (${promptResponse.status}).`),
-          );
-        }
-        throw new Error(
-          oneLine(responseText, `OpenCode request failed with status ${promptResponse.status}.`),
-        );
-      }
-
-      const output = readOpenCodeServerText(responseText);
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      const streamedText = [...progressState.textParts.values()].join('\n');
-      abortController.abort();
-      await eventStream;
-      return normalizeStructuredOutput(output || streamedText, schema, 'OpenCode');
-    } finally {
-      clearTimeout(timeout);
-      if (baseUrl && sessionId) {
-        await fetch(
-          `${baseUrl}/session/${encodeURIComponent(sessionId)}?${new URLSearchParams({
-            directory: repoRoot,
-          })}`,
-          { method: 'DELETE', signal: AbortSignal.timeout(500) },
-        ).catch(() => {});
-      }
-      abortController.abort();
-      if (!child.killed) {
-        child.kill('SIGTERM');
-      }
-    }
-  };
-
+  // Early 2.x releases reject --archived during argument parsing, before admission.
+  let archive = true;
   /** @param {string} openCodeModel */
   const invokeOpenCode = async (openCodeModel) => {
-    if (!options.onProgress) {
-      return invokeOpenCodeCli(openCodeModel);
-    }
     try {
-      return await invokeOpenCodeServer(openCodeModel);
+      return await run(openCodeModel, archive);
     } catch (error) {
-      if (!isOpenCodeStreamingUnavailableError(error)) {
+      if (
+        !archive ||
+        !(error instanceof Error) ||
+        !error.message.includes('Unrecognized flag: --archived in command opencode run')
+      ) {
         throw error;
       }
-      return invokeOpenCodeCli(openCodeModel);
+      archive = false;
+      return run(openCodeModel, false);
     }
   };
 

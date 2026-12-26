@@ -19,7 +19,7 @@ const { readOpenCodeSessionContext } = require('../opencode-session-context.cjs'
 
 const sessionId = 'ses_121b4816bffebMr9YE52O4870p';
 
-test('reads the linked session through the OpenCode export command', async () => {
+test('reads the linked session through OpenCode 2 session export', async () => {
   await using directory = await createTemporaryDirectory('codiff-opencode-session-test-');
   const commandPath = join(directory.path, 'opencode');
   await using _environment = createTemporaryEnvironment({ CODIFF_OPENCODE_PATH: commandPath });
@@ -27,13 +27,26 @@ test('reads the linked session through the OpenCode export command', async () =>
   await writeFile(
     commandPath,
     `#!/bin/sh
+[ "$*" = "session export ${sessionId}" ] || exit 1
 printf '%s' '${JSON.stringify({
       info: { id: sessionId },
       messages: [
         {
-          info: { role: 'user' },
-          parts: [{ text: 'Keep the creating session attached.', type: 'text' }],
+          type: 'user',
+          text: 'Keep the creating session attached.',
         },
+        { type: 'agent-switched', agent: 'build' },
+        {
+          type: 'assistant',
+          content: [
+            { type: 'reasoning', text: 'internal' },
+            { type: 'text', text: 'Here is' },
+            { type: 'tool', text: 'ignored' },
+            { type: 'text', text: 'the change.' },
+          ],
+        },
+        { type: 'user', text: '/codiff' },
+        { type: 'idle', outcome: 'completed' },
       ],
     })}'
 `,
@@ -41,7 +54,10 @@ printf '%s' '${JSON.stringify({
   await chmod(commandPath, 0o755);
 
   await expect(readOpenCodeSessionContext(sessionId)).resolves.toMatchObject({
-    messages: [{ role: 'user', text: 'Keep the creating session attached.' }],
+    messages: [
+      { role: 'user', text: 'Keep the creating session attached.' },
+      { role: 'assistant', text: 'Here is the change.' },
+    ],
     source: {
       threadId: sessionId,
       type: 'opencode-session-excerpt',
@@ -89,8 +105,8 @@ printf '%s' '${JSON.stringify({
       info: { id: 'ses_differentSession123' },
       messages: [
         {
-          info: { role: 'user' },
-          parts: [{ text: 'Wrong session.', type: 'text' }],
+          type: 'user',
+          text: 'Wrong session.',
         },
       ],
     })}'

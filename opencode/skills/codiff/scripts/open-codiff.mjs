@@ -63,7 +63,7 @@ const getOpenCodeCommand = () => {
 const findOpenCodeSessionIdForCwd = (cwd) => {
   const result = spawnSync(
     getOpenCodeCommand(),
-    ['session', 'list', '--format', 'json', '--max-count', '20', '--pure'],
+    ['session', 'list', '--format', 'json', '--max-count', '20'],
     {
       cwd,
       encoding: 'utf8',
@@ -85,6 +85,7 @@ const findOpenCodeSessionIdForCwd = (cwd) => {
       if (
         !candidate ||
         typeof candidate !== 'object' ||
+        candidate.title === 'Codiff review' ||
         typeof candidate.id !== 'string' ||
         !sessionIdPattern.test(candidate.id) ||
         typeof candidate.directory !== 'string'
