@@ -625,7 +625,7 @@ function Conversation({
             onClick={() => void openDiff()}
             type="button"
           >
-            Open diff
+            Review
           </button>
         )}
         <Button disabled={busy || pending} onClick={() => act(n, restore ? 'restore' : 'done')}>
@@ -837,7 +837,6 @@ export function NotificationList({
           />
           {(all.some((n) => n.hiddenBy) || owners.length > 1 || view) && (
             <ChoiceMenu
-              action={changeView}
               className="ib-notice-view"
               icon={<LaptopIcon aria-hidden />}
               items={[
@@ -848,6 +847,7 @@ export function NotificationList({
                 ),
               ]}
               label="Temporary notification view"
+              onChange={changeView}
               title="Temporary view. Device settings stay unchanged."
               value={view}
             />
@@ -1075,7 +1075,7 @@ export function NotificationDecision({
           onClick={() => void open(item)}
           type="button"
         >
-          Open diff
+          Review
         </button>
         <span className="ib-sp" />
         <Button

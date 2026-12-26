@@ -43,7 +43,7 @@ export function OpenDiffLink({
     <a
       aria-busy={opening || undefined}
       aria-disabled={disabled || undefined}
-      aria-label={withTitle ? undefined : 'Open diff for #' + item.number}
+      aria-label={withTitle ? undefined : 'Review #' + item.number}
       className={withTitle ? 'ib-entry-link' : 'ib-open-diff'}
       href={disabled ? undefined : item.url + '/files'}
       onClick={(event) => {
@@ -58,7 +58,7 @@ export function OpenDiffLink({
           <Title item={item} />
         </span>
       )}
-      <span className={withTitle ? 'ib-open-diff' : undefined}>Open diff</span>
+      <span className={withTitle ? 'ib-open-diff' : undefined}>Review</span>
     </a>
   );
 }

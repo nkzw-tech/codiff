@@ -240,8 +240,12 @@ test('narrow pane layout and sticky header metrics resize together without losin
   const header = view.container.querySelector('.codiff-file-header')!;
   expect(header.children[0]?.classList.contains('codiff-header-toggle')).toBe(true);
   expect(header.children[1]?.classList.contains('codiff-file-details')).toBe(true);
-  expect(header.querySelector('.codiff-file-name')?.textContent).toBe('important-file.txt');
-  expect(header.querySelector('.codiff-file-path')?.getAttribute('title')).toBe(file.path);
+  expect(header.querySelector('.nkzw-path-part:last-child .nkzw-path-name')?.textContent).toBe(
+    'important-file.txt',
+  );
+  const label = header.querySelector('.codiff-header-path')!;
+  expect(label.getAttribute('aria-label')).toBe(file.path);
+  expect(label.hasAttribute('tabindex')).toBe(false);
   await act(async () => {
     width = 1200;
     resize!();

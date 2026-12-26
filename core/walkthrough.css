@@ -1138,16 +1138,6 @@
   gap: 4px;
   min-width: 0;
 }
-.wt-stage-file-path {
-  color: var(--text);
-  font: 12px/1.3 var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wt-stage-file-path .dir {
-  color: var(--muted);
-}
 .wt-stage-file.off .wt-stage-file-path {
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);

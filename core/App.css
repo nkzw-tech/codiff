@@ -336,9 +336,6 @@
   -webkit-app-region: no-drag;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 @supports (text-box: trim-both cap alphabetic) {
@@ -2862,21 +2859,8 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   transition: color 160ms ease;
 }
 
-.codiff-file-path:has(.codiff-file-name) {
-  display: flex;
-}
-
-.codiff-file-directory {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.codiff-file-name {
-  flex: none;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.codiff-file-header:is(.viewed, .collapsed) .codiff-header-path {
+  opacity: 0.65;
 }
 
 .codiff-file-old-path {
@@ -2962,6 +2946,8 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   flex: none;
   padding-inline: var(--nkzw-space-8);
   font: 600 var(--nkzw-size)/1.35 var(--nkzw-font);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .review-comment-thread {

@@ -1,4 +1,5 @@
 import { Avatar, Button } from '@nkzw/design';
+import { Path } from '@nkzw/design/path';
 import { ArrowBendUpLeftIcon } from '@phosphor-icons/react/ArrowBendUpLeft';
 import { PencilSimpleIcon } from '@phosphor-icons/react/PencilSimple';
 import { TrashIcon } from '@phosphor-icons/react/Trash';
@@ -80,10 +81,13 @@ export function ReviewTimeline({
   }, [focusedCommentId, focusedCommentRequest]);
   const path = (file: string, line?: number) => (
     <button className="ib-timeline-path" onClick={() => locate(file, line)} type="button">
-      <code>
-        {file}
-        {line != null && ':' + line}
-      </code>
+      <Path
+        abbreviateHome={false}
+        focusable={false}
+        inline
+        path={line == null ? file : file + ':' + line}
+        shortening="middle-ellipsis"
+      />
     </button>
   );
 

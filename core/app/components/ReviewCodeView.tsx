@@ -1,4 +1,5 @@
 import { Avatar, Badge, Button, Checkbox, CopyButton, SegmentedControl } from '@nkzw/design';
+import { Path } from '@nkzw/design/path';
 import { ArrowSquareOutIcon as ArrowSquareOut } from '@phosphor-icons/react/ArrowSquareOut';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
@@ -262,7 +263,6 @@ function CodeViewHeader({
   } = meta;
   const canOpenFile = file.status !== 'deleted';
   const canLoadSection = shouldLoadDiffSectionContents(section);
-  const directoryEnd = file.path.lastIndexOf('/') + 1;
 
   return (
     <div
@@ -295,12 +295,14 @@ function CodeViewHeader({
         </span>
         <span className="codiff-file-heading">
           <span className="codiff-file-path-row">
-            <span className="codiff-file-path" title={file.path}>
-              {directoryEnd > 0 ? (
-                <span className="codiff-file-directory">{file.path.slice(0, directoryEnd)}</span>
-              ) : null}
-              <span className="codiff-file-name">{file.path.slice(directoryEnd)}</span>
-            </span>
+            <Path
+              abbreviateHome={false}
+              className="codiff-header-path"
+              focusable={false}
+              inline
+              path={file.path}
+              shortening="middle-ellipsis"
+            />
             <CopyButton
               className="codiff-copy-path-button"
               copiedLabel="Path copied"

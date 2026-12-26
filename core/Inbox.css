@@ -46,19 +46,15 @@
   flex: 1;
   min-width: 0;
 }
-.ib button:not(:disabled),
-.ib summary,
-.ib select,
-.ib label:has(input[type='checkbox']) {
+.ib button:not(.nkzw-button):enabled,
+.ib summary {
   cursor: pointer;
 }
-.ib button:disabled {
+.ib button:not(.nkzw-button):disabled {
   cursor: default;
   opacity: 0.55;
 }
-.ib button:focus-visible,
-.ib input:focus-visible:not(.nkzw-search-field input),
-.ib select:focus-visible,
+.ib button:not(.nkzw-button):focus-visible,
 .ib .ib-editor:focus {
   outline: 2px solid var(--tree-selection-focus);
   outline-offset: 1px;
@@ -128,14 +124,6 @@
 .ib-waiting {
   color: var(--muted);
 }
-.ib
-  input:not(
-    [type='checkbox'],
-    [type='radio'],
-    .nkzw-input,
-    .nkzw-typeahead__input,
-    .nkzw-search-field input
-  ),
 .ib .ib-commit-title,
 .ib .ib-editor {
   min-width: 0;
@@ -276,10 +264,8 @@
   height: 13px;
 }
 .ib .ib-timeline-path {
-  font: 11.5px/1.5 var(--font-mono);
   max-width: 100%;
-  overflow-wrap: anywhere;
-  color: var(--sidebar-text);
+  min-width: 0;
 }
 .ib :is(.ib-timeline-link, .ib-timeline-path):enabled:hover {
   text-decoration: underline;
@@ -321,12 +307,6 @@
   width: 23px;
   height: 23px;
 }
-.ib input::placeholder {
-  color: var(--muted);
-}
-.ib input[type='checkbox'] {
-  accent-color: var(--tree-selection-focus);
-}
 .ib-list {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -360,12 +340,10 @@
   font-weight: 510;
 }
 .ib-nav:hover:not(:disabled),
-.ib-choice:hover,
-.ib-settings .nkzw-radio:hover {
+.ib-choice:hover {
   background: var(--hover-wash);
 }
-.ib-nav[aria-current='true'],
-.ib-settings .nkzw-radio:has(:checked) {
+.ib-nav[aria-current='true'] {
   background: var(--tree-selection-bg);
   border-color: color-mix(in srgb, var(--tree-selection-focus) 40%, transparent);
   color: var(--text);
@@ -406,6 +384,12 @@
 }
 .ib-details > footer > .nkzw-button {
   padding-inline: 9px;
+}
+.ib-details > .ib-pr-actions {
+  gap: 4px;
+}
+.ib-details > .ib-pr-actions > .nkzw-button {
+  padding-inline: 7px;
 }
 .ib-details > footer,
 .ib-detail-actions,
@@ -555,6 +539,17 @@
 }
 .ib-entry-link > .ib-open-diff {
   padding-block: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ib-entry:not(:hover, :has(:focus-visible)) .ib-entry-link > .ib-open-diff {
+    opacity: 0;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ib-entry-link > .ib-open-diff {
+      transition: opacity var(--nkzw-duration-fast) var(--nkzw-ease);
+    }
+  }
 }
 .ib-entry-meta {
   display: flex;
@@ -794,10 +789,6 @@ button.ib-title:hover:not(:disabled) {
 .ib-sheet > .nkzw-dialog-content > .ib-pad {
   flex-shrink: 1;
 }
-.ib-sheet > .nkzw-dialog-header h2 {
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
 .ib-side {
   padding: 0;
   gap: 0;
@@ -938,11 +929,6 @@ button.ib-title:hover:not(:disabled) {
   padding: 6px 10px;
   overflow-wrap: anywhere;
 }
-.ib-repository-menu code {
-  color: var(--muted);
-  user-select: text;
-  white-space: pre-wrap;
-}
 .ib-repository-menu strong {
   display: block;
   margin-bottom: 4px;
@@ -1016,16 +1002,12 @@ button.ib-title:hover:not(:disabled) {
   font: 500 11px var(--font-mono);
   justify-content: space-between;
 }
-.review-repository-path {
+a.review-repository-path {
   display: flex;
   min-width: 0;
 }
-.review-repository-path b {
-  flex: none;
-  max-width: 100%;
-  color: var(--sidebar-text);
-}
 .review-repository .ib-row {
+  flex: none;
   gap: 5px;
   max-width: 48%;
 }
@@ -1306,7 +1288,6 @@ button.ib-title:hover:not(:disabled) {
 .ib-settings .nkzw-settings > section {
   scrollbar-width: thin;
   overscroll-behavior: contain;
-  gap: var(--nkzw-space-12);
 }
 .ib-settings .nkzw-settings > section > * {
   flex: none;
@@ -1321,10 +1302,6 @@ button.ib-title:hover:not(:disabled) {
 .ib-settings .codiff-markdown-editor .ib-editor :is(h1, h2, h3, h4, h5, h6) {
   font: inherit;
   font-weight: 600;
-}
-.ib-settings .nkzw-settings .nkzw-heading {
-  margin-right: auto;
-  font-size: 15px;
 }
 .ib-credits {
   display: flex;
@@ -1406,10 +1383,6 @@ button.ib-title:hover:not(:disabled) {
   min-height: 28px;
   font-weight: 500;
 }
-.ib-settings .nkzw-form-field input[type='number'] {
-  max-width: 92px;
-  justify-self: end;
-}
 .ib-settings .nkzw-settings > section:has(.ib-shortcut-row) {
   gap: var(--nkzw-space-4);
 }
@@ -1482,8 +1455,9 @@ button.ib-title:hover:not(:disabled) {
   corner-shape: var(--nkzw-shape);
   background: var(--code-bg);
 }
-.ib .ib-shortcut-field input:not([type='checkbox']),
+.ib-shortcut-field input,
 .ib-shortcut-preview {
+  color: var(--text);
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -1650,7 +1624,16 @@ button.ib-title:hover:not(:disabled) {
 .ib-findings .ib-nav b {
   font: 600 11px/1.5 var(--font-mono);
 }
-.ib-findings .ib-nav:first-child {
+.ib-findings > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+}
+.ib-findings > header textarea {
+  grid-column: 1 / -1;
+}
+.ib-findings > header .ib-nav {
   align-items: center;
   gap: 6px;
   font-weight: 600;

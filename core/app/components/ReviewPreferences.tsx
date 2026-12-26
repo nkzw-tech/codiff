@@ -1,8 +1,8 @@
-import { Field, Select, Switch, TextField } from '@nkzw/design';
+import { AdaptiveSelect, Field, Slider, Switch, TextField } from '@nkzw/design';
 import { CommandIcon } from '@phosphor-icons/react/Command';
 import { GitDiffIcon } from '@phosphor-icons/react/GitDiff';
 import { MoonIcon } from '@phosphor-icons/react/Moon';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { CodiffSettings } from '../../config/types.ts';
 import type { ReviewPreferences } from '../../types.ts';
 import { CODE_FONT_SIZE_MAX, CODE_FONT_SIZE_MIN } from '../hooks/useDocumentAppearance.ts';
@@ -30,23 +30,27 @@ export function SettingChoice<T extends string>({
   value: T;
 }) {
   return (
-    <Field label={label} layout="inline">
-      {(control) => (
-        <Select {...control} onChange={(value) => set(value as T)} value={value}>
-          {options.map((o) => (
-            <option key={o} value={o}>
-              {o === 'app'
-                ? 'Desktop app'
-                : o === 'tui'
-                  ? 'Terminal'
-                  : o
-                    ? o[0].toUpperCase() + o.slice(1)
-                    : 'Ask on first launch'}
-            </option>
-          ))}
-        </Select>
-      )}
-    </Field>
+    <div className="nkzw-form-field" data-layout="inline">
+      <span className="nkzw-label">{label}</span>
+      <AdaptiveSelect
+        label={label}
+        onChange={set}
+        options={options.map((option) => ({
+          label:
+            option === 'app'
+              ? 'Desktop app'
+              : option === 'tui'
+                ? 'Terminal'
+                : option
+                  ? option[0].toUpperCase() + option.slice(1)
+                  : 'Ask on first launch',
+          value: option,
+        }))}
+        overflow="menu"
+        value={value}
+        wide
+      />
+    </div>
   );
 }
 
@@ -64,7 +68,6 @@ export function AppearanceSettings({
 }: SettingsProps & {
   input?: SettingsProps['set'];
 }) {
-  const [editingSize, setEditingSize] = useState<string | null>(null);
   return (
     <>
       <SettingChoice
@@ -86,26 +89,15 @@ export function AppearanceSettings({
           />
         )}
       </Field>
-      <Field label="Font size" layout="inline">
-        {(control) => (
-          <TextField
-            {...control}
-            max={CODE_FONT_SIZE_MAX}
-            min={CODE_FONT_SIZE_MIN}
-            onBlur={() => setEditingSize(null)}
-            onChange={(e) => {
-              if (e.target.value && e.target.validity.valid) {
-                setEditingSize(null);
-                input('codeFontSize', e.target.valueAsNumber);
-              } else {
-                setEditingSize(e.target.value);
-              }
-            }}
-            type="number"
-            value={editingSize ?? preferences.codeFontSize}
-          />
-        )}
-      </Field>
+      <Slider
+        label="Font size"
+        max={CODE_FONT_SIZE_MAX}
+        min={CODE_FONT_SIZE_MIN}
+        numberField="scrubber"
+        onChange={(value) => input('codeFontSize', value)}
+        unit="px"
+        value={preferences.codeFontSize}
+      />
     </>
   );
 }

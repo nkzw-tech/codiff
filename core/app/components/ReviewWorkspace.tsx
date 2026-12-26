@@ -1,4 +1,5 @@
 import { Button } from '@nkzw/design';
+import { Path } from '@nkzw/design/path';
 import { ChatsIcon } from '@phosphor-icons/react/Chats';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { GitBranchIcon } from '@phosphor-icons/react/GitBranch';
@@ -7,7 +8,6 @@ import { GitMergeIcon } from '@phosphor-icons/react/GitMerge';
 import { TrayIcon } from '@phosphor-icons/react/Tray';
 import { getShortcutLabel } from '../../config/keymap.ts';
 import type { CodiffKeymap } from '../../config/types.ts';
-import { splitRepositoryPath } from '../../lib/files.ts';
 import { PullRequestMergeStatusBadge } from './Panels.tsx';
 import { ReviewModeControl, type ReviewModeItem } from './ReviewModeControl.tsx';
 import { StatusLabel } from './Sheet.tsx';
@@ -133,16 +133,17 @@ export function ReviewNavigation<Mode extends string>({
   repository: string;
   repositoryUrl?: string;
 }) {
-  const parts = splitRepositoryPath(repository);
-  const Repository = repositoryUrl ? 'a' : 'span';
   return (
     <div className="review-navigation">
       <ReviewModeControl mode={mode} modes={modes} onModeChange={onModeChange} />
       <div className="ib ib-row review-repository">
-        <Repository className="review-repository-path" href={repositoryUrl} title={repository}>
-          <span className="ib-ellipsis">{parts.head}</span>
-          <b className="ib-ellipsis">{parts.tail}</b>
-        </Repository>
+        {repositoryUrl ? (
+          <a className="review-repository-path" href={repositoryUrl}>
+            <Path abbreviateHome={false} focusable={false} inline path={repository} />
+          </a>
+        ) : (
+          <Path className="review-repository-path" path={repository} />
+        )}
         {branch && (
           <span className="ib-row" title={baseRef ? `Merge into ${baseRef}` : branch}>
             <GitBranchIcon aria-hidden size={13} />

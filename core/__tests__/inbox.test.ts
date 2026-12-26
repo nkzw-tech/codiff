@@ -5,6 +5,7 @@ import {
   decisionFor,
   sectionFor,
   reviewedPR,
+  reviewMarkdown,
   inFolder,
   matchesFilter,
   selectScreen,
@@ -22,6 +23,54 @@ const item: InboxItem = {
   updatedAt: 400,
   url: 'https://github.com/org/project/pull/9',
 };
+test('Review Markdown preserves every finding and verification from the displayed revision', () => {
+  const markdown = reviewMarkdown({
+    ...item,
+    agentSummary: 'Two regressions.',
+    feedback: 'Unrelated comment draft',
+    findings: [
+      {
+        body: 'Keep the `name` intact.',
+        line: 14,
+        path: 'src/parser.ts',
+        title: '[P1] Missing names',
+      },
+      { body: 'Preserve the separator.', path: '`paths`', title: 'Split paths' },
+      { body: 'Include the new fixtures.', title: 'Missing coverage' },
+    ],
+    reviewComplete: false,
+    reviewExplanation: 'The parser drops input.',
+    verification: 'Unit tests failed.',
+  });
+  expect(markdown).toBe(
+    [
+      'Two regressions.',
+      'The parser drops input.',
+      '## Findings',
+      '### [P1] Missing names',
+      '`src/parser.ts:14`',
+      'Keep the `name` intact.',
+      '### Split paths',
+      '`` `paths` ``',
+      'Preserve the separator.',
+      '### Missing coverage',
+      'Include the new fixtures.',
+      '## Verification incomplete',
+      'Unit tests failed.',
+    ].join('\n\n'),
+  );
+});
+
+test('A partial review does not repeat the first finding as its summary', () => {
+  expect(
+    reviewMarkdown({
+      ...item,
+      agentSummary: 'Missing name',
+      findings: [{ body: 'Keep the name.', title: 'Missing name' }],
+    }),
+  ).toBe('## Findings\n\n### Missing name\n\nKeep the name.');
+});
+
 test('Inbox keeps snoozed and removed PRs out of the active folders', () => {
   const removed = { ...item, removed: true };
   const snoozed = { ...item, snoozedUntil: 500 };

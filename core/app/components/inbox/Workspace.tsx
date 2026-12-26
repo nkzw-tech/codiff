@@ -1,4 +1,4 @@
-import { Button, Notification, TextField } from '@nkzw/design';
+import { Button, CopyButton, Notification, TextField } from '@nkzw/design';
 import { CaretDownIcon } from '@phosphor-icons/react/CaretDown';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
@@ -32,6 +32,7 @@ import { InboxPreferences } from './InboxPreferences.tsx';
 import {
   currentPR,
   reviewedPR,
+  reviewMarkdown,
   message,
   selectScreen,
   type Screen,
@@ -126,11 +127,23 @@ function Findings({ item, locate }: { item: InboxItem; locate: (finding: InboxFi
   }
   return (
     <section className="ib ib-findings">
-      <button aria-expanded={open} className="ib-nav" onClick={() => toggle(!open)} type="button">
-        {open ? <CaretDownIcon /> : <CaretRightIcon />} Findings
-        <span className="ib-sp" />
-        {item.findings.length}
-      </button>
+      <header>
+        <button aria-expanded={open} className="ib-nav" onClick={() => toggle(!open)} type="button">
+          {open ? <CaretDownIcon /> : <CaretRightIcon />} Findings
+          <span className="ib-sp" />
+          {item.findings.length}
+        </button>
+        <CopyButton
+          copiedLabel="Review copied"
+          iconOnly
+          inline
+          size="small"
+          text={reviewMarkdown(item)}
+          variant="quiet"
+        >
+          Copy review as Markdown
+        </CopyButton>
+      </header>
       {open &&
         item.findings.map((f, i) => {
           const priority = /^\s*(?:\*\*)?\[(P\d+)\](?:\*\*)?\s*/i.exec(f.title);

@@ -156,6 +156,48 @@ export function reviewStatus(item: InboxItem) {
   return summary && summary !== agentSummary && !quietStatuses.has(summary) ? summary : undefined;
 }
 
+export function reviewMarkdown(item: InboxItem) {
+  const { findings, reviewComplete } = item;
+  if (!findings?.length) {
+    return '';
+  }
+
+  const summary = item.agentSummary?.trim();
+  const explanation = item.reviewExplanation?.trim();
+  const verification = item.verification?.trim();
+  const blocks: Array<string> = [];
+  // A partial review can use its first accepted finding as the summary.
+  if (summary && summary !== findings[0].title.trim() && summary !== explanation) {
+    blocks.push(summary);
+  }
+  if (explanation) {
+    blocks.push(explanation);
+  }
+  blocks.push('## Findings');
+  for (const { body, line, path, title } of findings) {
+    blocks.push('### ' + title.trim());
+    if (path) {
+      const location = path + (line ? ':' + line : '');
+      let fence = '`';
+      while (location.includes(fence)) {
+        fence += '`';
+      }
+      const pad = location.startsWith('`') || location.endsWith('`') ? ' ' : '';
+      blocks.push(fence + pad + location + pad + fence);
+    }
+    blocks.push(body.trim());
+  }
+  if (verification) {
+    blocks.push(
+      reviewComplete === false ? '## Verification incomplete' : '## Verification',
+      verification,
+    );
+  } else if (reviewComplete === false) {
+    blocks.push('Verification incomplete.');
+  }
+  return blocks.join('\n\n');
+}
+
 type Decision = {
   link?: 'workflows' | 'conflicts' | 'checks' | 'requirements';
   question: string;

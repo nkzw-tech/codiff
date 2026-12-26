@@ -1,4 +1,5 @@
 import { Button } from '@nkzw/design';
+import { Path } from '@nkzw/design/path';
 import { ArrowsClockwiseIcon as ArrowsClockwise } from '@phosphor-icons/react/ArrowsClockwise';
 import { CheckIcon as Check } from '@phosphor-icons/react/Check';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/GitBranch';
@@ -186,19 +187,6 @@ function ChangeTag({ file }: { file: CommitFile }) {
   );
 }
 
-function PathLabel({ path }: { path: string }) {
-  const cut = path.lastIndexOf('/');
-  if (cut === -1) {
-    return <span className="wt-stage-file-path">{path}</span>;
-  }
-  return (
-    <span className="wt-stage-file-path">
-      <span className="dir">{path.slice(0, cut + 1)}</span>
-      {path.slice(cut + 1)}
-    </span>
-  );
-}
-
 function StageFileRow({
   file,
   on,
@@ -216,7 +204,14 @@ function StageFileRow({
     >
       <CommitCheck state={on ? 'on' : 'off'} />
       <span className="wt-stage-file-main">
-        <PathLabel path={file.path} />
+        <Path
+          abbreviateHome={false}
+          className="wt-stage-file-path"
+          focusable={false}
+          inline
+          path={file.path}
+          shortening="middle-ellipsis"
+        />
         {file.note ? <span className="wt-stage-file-note">{file.note}</span> : null}
       </span>
       <ChangeTag file={file} />

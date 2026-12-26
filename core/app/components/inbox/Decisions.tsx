@@ -455,13 +455,13 @@ export function MergePanel({
       item={item}
       method={
         <ChoiceMenu
-          action={setMethod}
           items={[
             { label: 'Squash and merge', value: 'squash' },
             { label: 'Rebase and merge', value: 'rebase' },
             { label: 'Create merge commit', value: 'merge' },
           ]}
           label="Merge method"
+          onChange={setMethod}
           side="top"
           value={method}
         />

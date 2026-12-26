@@ -1,7 +1,8 @@
 import { Button } from '@nkzw/design';
+import { Path } from '@nkzw/design/path';
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from '@phosphor-icons/react/ClockCounterClockwise';
 import { GitPullRequestIcon as GitPullRequest } from '@phosphor-icons/react/GitPullRequest';
-import { PathIcon as Path } from '@phosphor-icons/react/Path';
+import { PathIcon } from '@phosphor-icons/react/Path';
 import { TreeStructureIcon as TreeStructure } from '@phosphor-icons/react/TreeStructure';
 import type { FileDiffLoadedFiles } from '@pierre/diffs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -2204,7 +2205,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
   const reviewModes = (
     [
       {
-        icon: <Path aria-hidden size={14} weight="bold" />,
+        icon: <PathIcon aria-hidden size={14} weight="bold" />,
         indicator: walkthroughUnread ? <span aria-hidden className="review-mode-dot" /> : undefined,
         label: 'Walkthrough',
         value: 'walkthrough',
@@ -2556,10 +2557,8 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
           <div className="empty-state">
             <div className="empty-panel squircle">
               <strong>{getEmptySourceTitle(state.source)}</strong>
-              {emptySourceDetail.kind === 'code' ? (
-                <code className="walkthrough-inline-code" title={emptySourceDetail.title}>
-                  {emptySourceDetail.text}
-                </code>
+              {emptySourceDetail.kind === 'path' ? (
+                <Path inline path={emptySourceDetail.path} />
               ) : (
                 <span>{emptySourceDetail.text}</span>
               )}

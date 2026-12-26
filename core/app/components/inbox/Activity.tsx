@@ -1,4 +1,5 @@
 import { Button, Disclosure, DropdownMenu } from '@nkzw/design';
+import { Path } from '@nkzw/design/path';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/ArrowUpRight';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
@@ -410,7 +411,7 @@ export function Details({
       <span className="ib-sp" />
       {active && (
         <>
-          <Button onClick={() => show({ item, page: 'review' })}>Review</Button>
+          <Button onClick={() => show({ item, page: 'review' })}>Write review</Button>
           <Button onClick={() => show({ item, page: 'merge' })}>
             <StatusLabel reserve="Merge queued">
               {item.queued ? 'Merge queued' : 'Merge'}
@@ -434,7 +435,7 @@ export function Details({
             onClick={() => void open(item)}
             type="button"
           >
-            Open Diff
+            Review
           </button>
         ) : (
           <GitHubLink item={item} />
@@ -518,7 +519,7 @@ export function Details({
         />
       </header>
       {body}
-      <footer className="ib-row">{footer}</footer>
+      <footer className="ib-row ib-pr-actions">{footer}</footer>
     </RightPanel>
   ) : (
     <Sheet close={close} footer={footer} side title={item.repo}>
@@ -664,7 +665,11 @@ export function RepositoryMenu({
     >
       <div id={description}>
         <strong>{repo}</strong>
-        {path ? <code>{path}</code> : <span className="ib-sub">No checkout selected</span>}
+        {path ? (
+          <Path path={path} shortening="middle-ellipsis" />
+        ) : (
+          <span className="ib-sub">No checkout selected</span>
+        )}
       </div>
       <hr />
       <DropdownMenu.Item
@@ -728,7 +733,7 @@ export function ItemMenu({
           }
         }}
       >
-        {inInbox ? 'Open diff' : 'PR summary'}
+        {inInbox ? 'Review' : 'PR summary'}
       </DropdownMenu.Item>
       <DropdownMenu.Item
         className="ib-nav"
@@ -742,7 +747,7 @@ export function ItemMenu({
       </DropdownMenu.Item>
       {!item.closed && item.status !== 'merged' && (
         <DropdownMenu.Item className="ib-nav" onClick={() => show({ item, page: 'review' })}>
-          Review
+          Write review
         </DropdownMenu.Item>
       )}
       <DropdownMenu.Item className="ib-nav" onClick={() => show({ item, page: 'agent' })}>

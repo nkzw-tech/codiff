@@ -685,6 +685,7 @@ test('shared walkthroughs switch between walkthrough and tree review modes', asy
   const repositoryLink = container.querySelector<HTMLAnchorElement>('.review-top-bar-repository');
   expect(repositoryLink?.getAttribute('href')).toBe('/cloudflare/voidzero/codiff-web');
   expect(repositoryLink?.textContent).toContain('cloudflare/voidzero/codiff-web');
+  expect(repositoryLink?.querySelector('[tabindex]')).toBeNull();
   expect(repositoryLink?.closest('.review-top-bar-left')).not.toBeNull();
   const branchBadge = container.querySelector<HTMLElement>('.review-top-bar-branch');
   expect(branchBadge?.textContent).toBe('main');

@@ -133,13 +133,13 @@ export function ReviewRequestSidebar({
           projectPicker={
             projects.length > 1 ? (
               <ChoiceMenu
-                action={reviewProjects.select}
                 items={projects.map(({ host, id, path, remote }) => ({
                   label: `${path} (${remote})`,
                   title: `${host}/${path}`,
                   value: id,
                 }))}
                 label="Review repository"
+                onChange={reviewProjects.select}
                 value={project.id}
               />
             ) : null
@@ -259,22 +259,22 @@ function ReviewRequestList({
         </div>
         <div className="review-requests-filters">
           <ChoiceMenu
-            action={(filter) => changeOptions({ filter, sort })}
             items={(['open', 'merged', 'closed', 'all'] as const).map((value) => ({
               label: filters[value],
               value,
             }))}
             label="Review state"
+            onChange={(filter) => changeOptions({ filter, sort })}
             value={filter}
           />
           <ChoiceMenu
-            action={(sort) => changeOptions({ filter, sort })}
             align="end"
             items={(['updated', 'newest', 'oldest'] as const).map((value) => ({
               label: sorts[value],
               value,
             }))}
             label="Sort reviews"
+            onChange={(sort) => changeOptions({ filter, sort })}
             value={sort}
           />
         </div>

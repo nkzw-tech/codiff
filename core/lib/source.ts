@@ -1,6 +1,5 @@
 import type { ReviewSource } from '../types.ts';
 import type { RepositoryLoadError } from './app-types.ts';
-import { abbreviateHomePath } from './files.ts';
 
 const rangeLabel = (source: Extract<ReviewSource, { type: 'range' }>) =>
   `${source.base}${source.symmetric ? '...' : '..'}${source.head}`;
@@ -168,11 +167,11 @@ export const getEmptySourceTitle = (source: ReviewSource) =>
 export const getEmptySourceDetail = (
   source: ReviewSource,
   root: string,
-): { kind: 'code' | 'text'; text: string; title?: string } =>
+): { kind: 'path'; path: string } | { kind: 'text'; text: string } =>
   source.type === 'commit'
     ? { kind: 'text', text: getShortRef(source.ref) }
     : source.type === 'branch' ||
         source.type === 'branch-diff' ||
         source.type === 'branch-working-tree'
       ? { kind: 'text', text: source.ref }
-      : { kind: 'code', text: abbreviateHomePath(root), title: root };
+      : { kind: 'path', path: root };

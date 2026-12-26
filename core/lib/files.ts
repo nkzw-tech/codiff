@@ -18,25 +18,6 @@ export const fileTreeSort = (
   right: { isDirectory: boolean; path: string; segments?: ReadonlyArray<string> },
 ) => compareTreePaths(left.path, right.path);
 
-export const abbreviateHomePath = (path: string) =>
-  path
-    .replace(/^\/Users\/[^/]+(?=\/|$)/, '~')
-    .replace(/^\/home\/[^/]+(?=\/|$)/, '~')
-    .replace(/^[A-Za-z]:[/\\]Users[/\\][^/\\]+(?=[/\\]|$)/, '~');
-
-/**
- * Splits a repository path into a shrinkable head and the repository's own
- * directory, so the sidebar can keep the repository name visible and put the
- * ellipsis in the middle when the full path overflows.
- */
-export const splitRepositoryPath = (path: string) => {
-  const homePath = abbreviateHomePath(path);
-  const separator = Math.max(homePath.lastIndexOf('/'), homePath.lastIndexOf('\\'));
-  return separator > 0
-    ? { head: homePath.slice(0, separator), tail: homePath.slice(separator) }
-    : { head: '', tail: homePath };
-};
-
 function compareTreePaths(leftPath: string, rightPath: string) {
   const leftParts = leftPath.split('/');
   const rightParts = rightPath.split('/');

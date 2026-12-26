@@ -16,7 +16,7 @@ In **Settings → Notifications**, choose **Mentions only**, **Participating & m
 
 GitHub security alerts in the selected scope appear in **Security**. Codiff keeps them out of automatic ignore rules and agent prompts. Explicitly muted or snoozed threads retain their local state. **Desktop alerts → Security alerts only** limits background alerts to recognized GitHub security events while the desktop app is open. Keep email enabled for critical messages. A normal comment about an urgent issue may have no security flag, and some GitHub emails have no corresponding inbox thread.
 
-Open a conversation to read an issue or PR and reply. **Open diff** goes to the PR review. For other notification types, use **Open on GitHub**. **Ignore conversation** keeps future updates in Ignored until you restore it. **Done** clears the current update. A later update can bring it back. Snooze keeps the thread hidden until the deadline.
+Open a conversation to read an issue or PR and reply. **Review** opens the changed files. For other notification types, use **Open on GitHub**. **Ignore conversation** keeps future updates in Ignored until you restore it. **Done** clears the current update. A later update can bring it back. Snooze keeps the thread hidden until the deadline.
 
 Choose **Teach Codiff** in the conversation menu or **Edit rules** in Settings. Select an outcome and scope, or edit the prompt directly. For example,
 

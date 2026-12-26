@@ -9,13 +9,13 @@ export function SortMenu({
 }) {
   return (
     <ChoiceMenu
-      action={(value) => onChange(value === 'oldest')}
       align="end"
       items={[
         { label: 'Newest', value: 'newest' },
         { label: 'Oldest', value: 'oldest' },
       ]}
       label="Sort by date"
+      onChange={(value) => onChange(value === 'oldest')}
       value={ascending ? 'oldest' : 'newest'}
     />
   );

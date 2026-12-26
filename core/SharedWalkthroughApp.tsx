@@ -1,8 +1,9 @@
 import { Button } from '@nkzw/design';
+import { Path } from '@nkzw/design/path';
 import { ArrowSquareOutIcon as ArrowSquareOut } from '@phosphor-icons/react/ArrowSquareOut';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from '@phosphor-icons/react/ClockCounterClockwise';
-import { PathIcon as Path } from '@phosphor-icons/react/Path';
+import { PathIcon } from '@phosphor-icons/react/Path';
 import { TreeStructureIcon as TreeStructure } from '@phosphor-icons/react/TreeStructure';
 import { Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -74,7 +75,7 @@ import { createDefaultConfig } from './config/defaults.ts';
 import { getAgentLabel } from './lib/app-constants.ts';
 import type { CodeViewInstance, ReviewComment, ReviewScrollTarget } from './lib/app-types.ts';
 import type { Command } from './lib/command-registry.ts';
-import { abbreviateHomePath, nextUnviewedPath, sortFiles } from './lib/files.ts';
+import { nextUnviewedPath, sortFiles } from './lib/files.ts';
 import {
   getPendingPullRequestReviewComments,
   getReviewCommentsFromState,
@@ -1062,17 +1063,8 @@ export function ReviewSurface({
     );
   };
 
-  const sourceLabel =
-    snapshot.repository.source.type === 'working-tree'
-      ? null
-      : getSourceLabel(snapshot.repository.source);
-  const rootLabel = repositoryUrl
-    ? snapshot.repository.root
-    : abbreviateHomePath(snapshot.repository.root);
-  const sourceExternalUrl =
-    snapshot.repository.source.type === 'pull-request'
-      ? (externalUrl ?? snapshot.repository.source.url)
-      : null;
+  const sourceLabel = getSourceLabel(source);
+  const sourceExternalUrl = source.type === 'pull-request' ? (externalUrl ?? source.url) : null;
   const repositoryLinkUrl = repositoryUrl ?? sourceExternalUrl;
   const walkthroughStatus =
     walkthroughRequestPending && interactive?.walkthroughStatus !== 'ready'
@@ -1104,7 +1096,7 @@ export function ReviewSurface({
   };
   const reviewModes = [
     {
-      icon: <Path aria-hidden size={14} weight="bold" />,
+      icon: <PathIcon aria-hidden size={14} weight="bold" />,
       label: 'Walkthrough',
       value: 'walkthrough',
     },
@@ -1302,7 +1294,7 @@ export function ReviewSurface({
                   {snapshot.branch}
                 </span>
               ) : null}
-              {sourceLabel ? (
+              {source.type !== 'working-tree' ? (
                 sourceExternalUrl ? (
                   <a
                     aria-label={`Open ${sourceLabel} in ${providerLabel}`}
@@ -1339,13 +1331,13 @@ export function ReviewSurface({
                 label={
                   request.number
                     ? (request.provider === 'gitlab' ? '!' : '#') + request.number
-                    : (sourceLabel ?? rootLabel)
+                    : sourceLabel
                 }
                 url={sourceExternalUrl ?? request.url}
               />
               <SourceDescriptionTitle
                 canEdit={request.canEditTitle === true || request.canEditDescription === true}
-                label={sourceLabel ?? rootLabel}
+                label={sourceLabel}
                 onUpdateTitle={interactive?.onUpdateTitle}
                 title={request.title || title || ''}
               />
@@ -1357,10 +1349,15 @@ export function ReviewSurface({
               rel="noreferrer"
               target={repositoryUrl ? undefined : '_blank'}
             >
-              {rootLabel}
+              <Path
+                abbreviateHome={!repositoryUrl}
+                focusable={false}
+                inline
+                path={snapshot.repository.root}
+              />
             </a>
           ) : (
-            <span className="review-top-bar-repository">{rootLabel}</span>
+            <Path className="review-top-bar-repository" path={snapshot.repository.root} />
           )
         }
         repositoryTooltip={snapshot.repository.root}
@@ -1415,7 +1412,7 @@ export function ReviewSurface({
             mode={sidebarMode}
             modes={reviewModes}
             onModeChange={changeSidebarMode}
-            repository={request.projectPath || rootLabel}
+            repository={request.projectPath || snapshot.repository.root}
             repositoryUrl={repositoryUrl}
           />
         )}

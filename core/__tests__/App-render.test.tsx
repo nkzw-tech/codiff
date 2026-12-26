@@ -956,9 +956,13 @@ test('top bar source menu opens the review source dialog', async () => {
   expect(document.querySelector('[role="menu"]')).toBeNull();
 });
 
-test('repository label is plain text and clicking it does nothing', async () => {
+test('local paths abbreviate the home directory and copy the absolute checkout without opening it', async () => {
+  const root = '/Users/ada/Projects/engine';
   const openRepositoryFolder = vi.fn(async () => {});
-  window.codiff = createCodiffMock({ openRepositoryFolder });
+  window.codiff = createCodiffMock({
+    getRepositoryState: async () => ({ ...repositoryState, launchPath: root, root }),
+    openRepositoryFolder,
+  });
 
   await using app = await renderReact(<App />);
   await waitFor(() => expect(app.container.querySelector('.app-shell')).not.toBeNull());
@@ -968,8 +972,17 @@ test('repository label is plain text and clicking it does nothing', async () => 
     throw new Error('Expected the repository label in the sidebar.');
   }
   expect(label.tagName).toBe('SPAN');
-  expect(label.textContent).toBe('/repo');
-  expect(label.getAttribute('title')).toBe('/repo');
+  expect(label.textContent).toBe('~/Projects/engine');
+  expect(label.getAttribute('aria-label')).toBe(root);
+  expect(app.container.querySelector('.empty-panel .nkzw-path')?.textContent).toBe(
+    '~/Projects/engine',
+  );
+  const setData = vi.fn();
+  const copy = new Event('copy', { bubbles: true, cancelable: true });
+  Object.defineProperty(copy, 'clipboardData', { value: { setData } });
+  label.dispatchEvent(copy);
+  expect(setData).toHaveBeenCalledWith('text/plain', root);
+  expect(label.tabIndex).toBe(0);
   expect(app.container.querySelector('a.review-repository-path')).toBeNull();
   expect(app.container.querySelector('button.review-repository-path')).toBeNull();
 
@@ -4182,6 +4195,7 @@ async function chooseMenuItem(container: HTMLElement, label: string, choice: str
   )!;
   await act(async () => item.click());
   expect(container.querySelector(`button[aria-label^="${label}: "]`)?.textContent).toBe(choice);
+  expect(document.activeElement).toBe(trigger);
 }
 
 test('keeps the review browser usable while opening requests and ignores stale reviews', async () => {
@@ -4566,7 +4580,7 @@ test('Inbox separates unreviewed PRs, preloads a hovered diff and selects detail
   expect(current()).toBe('#1:');
   expect(query('.ib-details .ib-checks summary').textContent).toBe('1 failed');
   expect(query('.ib-details .ib-pr-number').textContent).toBe('#1:');
-  expect(query('.ib-entry-link .ib-open-diff').textContent).toBe('Open diff');
+  expect(query('.ib-entry-link .ib-open-diff').textContent).toBe('Review');
   expect(query('.ib-entry + .ib-entry .ib-entry-link').getAttribute('href')).toBe(
     decision(2).url + '/files',
   );
@@ -4618,7 +4632,7 @@ test.each(['.ib-title', '.ib-pr-number', '.ib-open-diff'])(
     expect(link.getAttribute('aria-disabled')).toBe('true');
     expect(link.getAttribute('aria-busy')).toBe('true');
     expect(link.hasAttribute('href')).toBe(false);
-    expect(link.querySelector('.ib-open-diff')?.textContent).toBe('Open diff');
+    expect(link.querySelector('.ib-open-diff')?.textContent).toBe('Review');
     expect(query('.ib-details .ib-open-diff:disabled')).toBeTruthy();
     await act(async () => opening.resolve());
     expect(query('.ib-workspace').hidden).toBe(true);
@@ -5208,7 +5222,7 @@ test('Inbox separates previous reviews and keeps GitHub in the discussion panel'
   expect(query('.ib-history').textContent).toContain('Unverified');
   expect(query('.ib-history').textContent).toContain('Looks good');
   const openDiff = query('.ib-details button.ib-open-diff');
-  expect(openDiff.textContent).toBe('Open Diff');
+  expect(openDiff.textContent).toBe('Review');
   expect(openDiff.querySelector('svg')).toBeNull();
   expect(query('.ib-details a.nkzw-button')).toBeNull();
   await clickDetailAction(app.container, 'Discuss');
@@ -5982,7 +5996,7 @@ test('A notification decision opens the original conversation and leaves a singl
     verb: 'notification-thread',
     version: notification.version,
   });
-  expect(query('.ib-details').textContent).toContain('Open diff');
+  expect(query('.ib-details .ib-open-diff').textContent).toBe('Review');
   expect(query('.ib-details').textContent).not.toContain('Suggest reply');
   await click('.ib-details .ib-notice-more');
   expect(query('.ib-details').textContent).toContain('Why am I seeing this?');
@@ -6239,7 +6253,7 @@ test('Inbox repository menus change the checkout without changing the filter or 
   });
   expect(query('.ib-menu')).toBeNull();
   await rightClick(repo);
-  expect(query('.ib-menu code').textContent).toBe(path);
+  expect(query('.ib-menu .nkzw-path').getAttribute('aria-label')).toBe(path);
   expect(query('.ib-menu button').textContent).toBe('Change folder…');
   await choose();
   expect(selectRepositoryFolder).toHaveBeenCalledWith(path);
@@ -6247,14 +6261,14 @@ test('Inbox repository menus change the checkout without changing the filter or 
   await rightClick(repo);
   await choose();
   expect(query('.ib-menu [role="alert"]').textContent).toBe('No matching remote');
-  expect(query('.ib-menu code').textContent).toBe(path);
+  expect(query('.ib-menu .nkzw-path').getAttribute('aria-label')).toBe(path);
   await choose();
   expect(inbox).toHaveBeenCalledWith({ path: next, repo, verb: 'set-checkout' });
   expect(query('.ib-menu')).toBeNull();
   expect(query('.ib-sidebar [aria-current="true"] [title="owner/project"]')).toBeNull();
   expect(inbox).not.toHaveBeenCalledWith(expect.objectContaining({ verb: 'open' }));
   await rightClick(repo);
-  expect(query('.ib-menu code').textContent).toBe(next);
+  expect(query('.ib-menu .nkzw-path').getAttribute('aria-label')).toBe(next);
   await act(async () => {
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
   });
@@ -6561,7 +6575,7 @@ test('Workspace shortcuts switch panes and leave an open review dialog alone', a
   await switchPane('1');
   expect(pane.hidden).toBe(false);
   expect(setInboxVisible).toHaveBeenLastCalledWith(true);
-  await clickDetailAction(app.container, 'Review');
+  await clickDetailAction(app.container, 'Write review');
   await waitFor(() => expect(inboxEditor(app.container)).toBeTruthy());
   await switchPane('2');
   expect(pane.hidden).toBe(false);
@@ -6581,7 +6595,7 @@ test.each([
       inbox: inbox as Window['codiff']['inbox'],
     });
     await using app = await renderReact(<App />);
-    await clickDetailAction(app.container, 'Review');
+    await clickDetailAction(app.container, 'Write review');
     await waitFor(() => expect(inboxEditor(app.container)).toBeTruthy());
     const editor = inboxEditor(app.container);
     const primary = () =>
@@ -6638,7 +6652,7 @@ test('Inbox displays and submits AI findings in a GitHub blockquote', async () =
     inbox: inbox as Window['codiff']['inbox'],
   });
   await using app = await renderReact(<App />);
-  await clickDetailAction(app.container, 'Review');
+  await clickDetailAction(app.container, 'Write review');
   await waitFor(() =>
     expect(inboxEditor(app.container)?.querySelector('strong')?.textContent).toBe(
       '[P2] Empty filename',
@@ -6678,7 +6692,7 @@ test('Reopening an edited review preserves personal notes outside the AI quote',
     inbox: (async () => ({ ...inboxSnapshot, items: [item] })) as Window['codiff']['inbox'],
   });
   await using app = await renderReact(<App />);
-  await clickDetailAction(app.container, 'Review');
+  await clickDetailAction(app.container, 'Write review');
   await waitFor(() => expect(inboxEditor(app.container)?.querySelector('blockquote')).toBeTruthy());
   await act(async () => {
     inboxEditor(app.container).editor.commands.insertContentAt(0, '<p>I reproduced this.</p>');
@@ -6686,7 +6700,7 @@ test('Reopening an edited review preserves personal notes outside the AI quote',
   await act(async () =>
     app.container.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')!.click(),
   );
-  await clickDetailAction(app.container, 'Review');
+  await clickDetailAction(app.container, 'Write review');
   await waitFor(() =>
     expect(inboxEditor(app.container)?.firstElementChild?.textContent).toBe('I reproduced this.'),
   );
@@ -6722,11 +6736,11 @@ test.each(['failure', 'success'])(
     };
     await waitFor(() => expect(app.container.querySelector('.ib-item')).toBeTruthy());
     await click('[aria-label="More actions for #9"]');
-    await click('.ib-menu button', 'Review');
+    await click('.ib-menu button', 'Write review');
     await waitFor(() => expect(inboxEditor(app.container)).toBeTruthy());
     const dialog = app.container.querySelector('[role="dialog"].ib-review')!;
     expect(dialog.querySelector('.ib-title')?.textContent).toContain(item.title);
-    expect(dialog.textContent).not.toContain('Open diff');
+    expect(dialog.querySelector('.ib-open-diff')).toBeNull();
     await editMarkdown(
       inboxEditor(app.container),
       '<p>Please <strong>validate</strong> the filename.</p>',
@@ -7210,7 +7224,7 @@ test('Inbox keeps review drafts separate across repositories and PRs on the same
       .querySelector('a[href="' + item.url + '/files"]')!
       .closest('.ib-entry')!;
     await act(async () => row.querySelector<HTMLButtonElement>('.ib-item')!.click());
-    await clickDetailAction(app.container, 'Review');
+    await clickDetailAction(app.container, 'Write review');
     await waitFor(() => expect(draft()).toBeTruthy());
   };
   const close = () =>
@@ -7254,7 +7268,7 @@ test('Refresh in the Inbox review dialog keeps the draft but requires a new edit
   const draft = () => inboxEditor(app.container);
   const primary = () =>
     app.container.querySelector<HTMLButtonElement>('[role="dialog"] .ib-review-action > button')!;
-  await clickDetailAction(app.container, 'Review');
+  await clickDetailAction(app.container, 'Write review');
   await waitFor(() => expect(draft()).toBeTruthy());
   await editMarkdown(draft(), 'Keep this draft');
   snapshot = {
@@ -7372,7 +7386,7 @@ test('Inbox notifications keep edited reviews pinned and update rows independent
   const click = async (selector: string) =>
     act(async () => app.container.querySelector<HTMLButtonElement>(selector)!.click());
   const draft = () => inboxEditor(app.container);
-  await clickDetailAction(app.container, 'Review');
+  await clickDetailAction(app.container, 'Write review');
   await waitFor(() => expect(draft()).toBeTruthy());
   const input = draft();
   await editMarkdown(input, 'My draft');
@@ -7402,7 +7416,7 @@ test('Inbox notifications keep edited reviews pinned and update rows independent
   await submitEditor(input);
   expect(draft()).toBe(input);
   await click('[role="dialog"] [aria-label="Close"]');
-  await clickDetailAction(app.container, 'Review');
+  await clickDetailAction(app.container, 'Write review');
   expect(draft().textContent).toBe('New feedback');
   snapshot = { ...snapshot, items: [], subscriptions: [] };
   await act(async () => changed?.());
@@ -7485,7 +7499,7 @@ test('Review fills in a missing default branch from a live check for older Inbox
     inbox: inbox as Window['codiff']['inbox'],
   });
   await using app = await renderReact(<App />);
-  await clickDetailAction(app.container, 'Review');
+  await clickDetailAction(app.container, 'Write review');
   await waitFor(() =>
     expect(app.container.querySelector('.ib-target-warning')?.textContent).toBe(
       'Merges into release (default main)',
@@ -7494,7 +7508,7 @@ test('Review fills in a missing default branch from a live check for older Inbox
   expect(inbox.mock.calls.filter(([request]) => request.verb === 'checks')).toHaveLength(1);
 });
 
-test.each(['Review', 'Merge'])(
+test.each(['Write review', 'Merge'])(
   '%s warns only for a non-default target above the actions',
   async (action) => {
     let item = { ...inboxPR, baseRef: 'trunk', defaultBranch: 'trunk' };
@@ -7520,7 +7534,7 @@ test.each(['Review', 'Merge'])(
     await act(async () => changed?.());
     await waitFor(() => expect(warning()?.textContent).toBe('Merges into main (default trunk)'));
     const content = warning()?.closest('.nkzw-dialog-content');
-    if (action === 'Review') {
+    if (action === 'Write review') {
       expect(content?.lastElementChild).toBe(warning());
       expect(content?.nextElementSibling?.matches('.nkzw-dialog-footer')).toBe(true);
     } else {
@@ -7943,6 +7957,7 @@ test('Review & discuss opens the timeline, pending edits, and an independent rev
   expect(query('.ib-timeline').textContent).toContain('A general comment');
   expect(query('.ib-timeline').textContent).toContain('Pending thought');
   expect(query('.ib-timeline-path').textContent).toBe('src/app.ts:1');
+  expect(query('.ib-timeline-path').querySelector('[tabindex]')).toBeNull();
   expect(query('.ib-review-compose').parentElement).toBe(query('.ib-review'));
   await editMarkdown(inboxEditor(app.container), 'My draft');
   await click('[aria-label="Pop out review"]');
