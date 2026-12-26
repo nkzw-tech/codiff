@@ -8,9 +8,12 @@ import type { ChangedFile, ReviewSource } from '../../types.ts';
 export type { ReviewDiffBlock } from '../../app/components/ReviewCodeView.tsx';
 
 const codeViewMockState = vi.hoisted(() => ({
+  closeSearch: vi.fn(),
   hiddenAnnotationItemIds: new Set<string>(),
   lastItems: [] as ReadonlyArray<CodeViewItem<unknown>>,
   lastOptions: null as Record<string, unknown> | null,
+  navigateSearch: vi.fn(),
+  openSearch: vi.fn(),
   postRenderNodes: [] as Array<HTMLElement>,
   renderCount: 0,
   renderedElements: new Map<string, HTMLElement>(),
@@ -21,9 +24,12 @@ const codeViewMockState = vi.hoisted(() => ({
 export const codeViewMock = codeViewMockState;
 
 export const resetCodeViewMock = () => {
+  codeViewMock.closeSearch.mockClear();
   codeViewMock.hiddenAnnotationItemIds.clear();
   codeViewMock.lastItems = [];
   codeViewMock.lastOptions = null;
+  codeViewMock.navigateSearch.mockClear();
+  codeViewMock.openSearch.mockClear();
   codeViewMock.postRenderNodes = [];
   codeViewMock.renderedElements.clear();
   codeViewMock.renderCount = 0;
@@ -115,8 +121,12 @@ vi.mock('@pierre/diffs/react', async () => {
         ref,
         () => ({
           clearSelectedLines: () => {},
+          closeSearch: codeViewMock.closeSearch,
           getInstance: () => viewer,
           getItem: (id: string) => itemsRef.current.find((item) => item.id === id),
+          isSearchOpen: () => false,
+          navigateSearch: codeViewMock.navigateSearch,
+          openSearch: codeViewMock.openSearch,
           scrollTo: (target: { behavior?: string; id: string; offset?: number }) => {
             codeViewMock.scrollTo(target);
             const attempts = (scrollAttemptByIdRef.current.get(target.id) ?? 0) + 1;
@@ -189,7 +199,6 @@ type ReviewCodeViewHarnessProps = Partial<ComponentProps<typeof ReviewCodeView>>
 export function ReviewCodeViewHarness({ files, ...overrides }: ReviewCodeViewHarnessProps) {
   return (
     <ReviewCodeView
-      activeSearchMatch={null}
       agentId="codex"
       agentLabel="Codex"
       collapsed={new Set()}
@@ -199,7 +208,6 @@ export function ReviewCodeViewHarness({ files, ...overrides }: ReviewCodeViewHar
       files={files}
       focusCommentId={null}
       focusCommentRequest={0}
-      forceExpandedPaths={new Set()}
       gitIdentity={null}
       hunkNavigation={null}
       itemVersionByKey={{}}
@@ -217,7 +225,6 @@ export function ReviewCodeViewHarness({ files, ...overrides }: ReviewCodeViewHar
       onToggleViewed={() => {}}
       onUpdateComment={() => {}}
       scrollTarget={null}
-      searchQuery=""
       selectedPath={null}
       showWhitespace={false}
       source={source}

@@ -55,17 +55,9 @@ export type CodeViewInstance = NonNullable<
   ReturnType<CodeViewHandle<ReviewAnnotationMetadata, undefined>['getInstance']>
 >;
 
-export type DiffSearchMatch = {
-  filePath: string;
-  itemId: string;
-  lineNumber?: number;
-  side?: 'additions' | 'deletions';
-};
-
-export type DiffSearchResult = {
-  file: ChangedFile;
-  matchCount: number;
-  matches: ReadonlyArray<DiffSearchMatch>;
+export type ReviewSearchRequest = {
+  action: 'close' | 'open';
+  request: number;
 };
 
 export type ReviewScrollBehavior = 'instant' | 'smooth';

@@ -481,28 +481,6 @@ test('Markdown line comments remain visible and deep links open their source lin
   });
 });
 
-test('Markdown search opens source to reveal the matching line', async () => {
-  const file = createLoadedMarkdownFile('# Changed\n', 'markdown-search');
-  await using view = await renderReact(
-    <ReviewCodeViewHarness
-      activeSearchMatch={{
-        filePath: file.path,
-        itemId: `diff:${file.sections[0].id}`,
-        lineNumber: 1,
-        side: 'deletions',
-      }}
-      files={[file]}
-      searchQuery="Original"
-    />,
-  );
-  await waitFor(() => {
-    expect(view.container.querySelector('.codiff-markdown-diff')).toBeNull();
-    expect(codeViewMock.scrollTo).toHaveBeenCalledWith(
-      expect.objectContaining({ lineNumber: 1, side: 'deletions', type: 'line' }),
-    );
-  });
-});
-
 test('hunk navigation visits rendered Markdown changes', async () => {
   const file = createLoadedMarkdownFile('# Changed\n', 'markdown-hunks');
   const getRect = HTMLElement.prototype.getBoundingClientRect;
@@ -812,7 +790,6 @@ test('scroll selection updates reuse the diff items and annotations', async () =
     collapsed: new Set<string>(),
     comments: [],
     files: [firstFile, secondFile],
-    forceExpandedPaths: new Set<string>(),
     itemVersionByKey: {},
     viewed: {},
     walkthroughNotes: new Map(),
@@ -1046,119 +1023,37 @@ test('focused walkthrough blocks keep cross-side comments when their rendered an
   expect(textarea?.value).toBe(rangedComment.body);
 });
 
-test('focused walkthrough blocks resolve active search matches to rendered item ids', async () => {
-  const file = createChangedFileWithPatch(
-    'src/search.ts',
-    'diff --git a/src/search.ts b/src/search.ts\n@@ -1 +1 @@\n-old\n+needle\n',
+test('search requests drive CodeView search and sync collapsed reveals back to React state', async () => {
+  const file = createChangedFile('src/search.ts');
+  const onToggleCollapsed = vi.fn();
+  await using view = await renderReact(
+    <ReviewCodeViewHarness
+      collapsed={new Set([file.path])}
+      files={[file]}
+      onToggleCollapsed={onToggleCollapsed}
+      searchRequest={{ action: 'open', request: 1 }}
+    />,
   );
 
-  const container = document.createElement('div');
-  document.body.append(container);
-  let root: Root | null = null;
+  expect(codeViewMock.openSearch).toHaveBeenCalledWith({ mode: 'find', scope: 'focused' });
 
-  await using _resource = {
-    async [Symbol.asyncDispose]() {
-      if (root) {
-        await act(async () => root?.unmount());
-      }
-      container.remove();
-    },
-  };
-  await act(async () => {
-    root = createRoot(container);
-    root.render(
-      <ReviewCodeViewHarness
-        activeSearchMatch={{
-          filePath: file.path,
-          itemId: `diff:${file.sections[0].id}`,
-          lineNumber: 1,
-          side: 'additions',
-        }}
-        blocks={[{ file, id: 'walkthrough:s1:0', itemIdPrefix: 'walkthrough:s1:0' }]}
-        files={[file]}
-      />,
-    );
-  });
-  await waitFor(() => {
-    expect(codeViewMock.scrollTo).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: `walkthrough:s1:0:diff:${file.sections[0].id}`,
-        lineNumber: 1,
-        side: 'additions',
-        type: 'line',
-      }),
-    );
-  });
-});
+  const item = codeViewMock.lastItems[0]!;
+  const onItemCollapsedChange = codeViewMock.lastOptions?.onItemCollapsedChange as
+    | ((previous: typeof item, next: typeof item) => void)
+    | undefined;
+  expect(onItemCollapsedChange).toBeTypeOf('function');
+  onItemCollapsedChange?.(item, { ...item, collapsed: false });
+  expect(onToggleCollapsed).toHaveBeenCalledWith(file, true, file.path);
 
-test('focused walkthrough blocks keep the scroll position when a comment opens during search', async () => {
-  const file = createChangedFileWithPatch(
-    'src/search.ts',
-    'diff --git a/src/search.ts b/src/search.ts\n@@ -1,2 +1,2 @@\n-old\n-other\n+needle\n+other2\n',
+  await view.rerender(
+    <ReviewCodeViewHarness
+      collapsed={new Set()}
+      files={[file]}
+      onToggleCollapsed={onToggleCollapsed}
+      searchRequest={{ action: 'close', request: 2 }}
+    />,
   );
-  const activeSearchMatch = {
-    filePath: file.path,
-    itemId: `diff:${file.sections[0].id}`,
-    lineNumber: 1,
-    side: 'additions',
-  } as const;
-  const blocks: ReadonlyArray<ReviewDiffBlock> = [
-    { file, id: 'walkthrough:s1:0', itemIdPrefix: 'walkthrough:s1:0' },
-  ];
-  const comment = {
-    body: '',
-    filePath: file.path,
-    id: 'comment-1',
-    lineNumber: 2,
-    sectionId: file.sections[0].id,
-    side: 'additions',
-  } satisfies ReviewComment;
-
-  const container = document.createElement('div');
-  document.body.append(container);
-  let root: Root | null = null;
-
-  await using _resource = {
-    async [Symbol.asyncDispose]() {
-      if (root) {
-        await act(async () => root?.unmount());
-      }
-      container.remove();
-    },
-  };
-  await act(async () => {
-    root = createRoot(container);
-    root.render(
-      <ReviewCodeViewHarness
-        activeSearchMatch={activeSearchMatch}
-        blocks={blocks}
-        comments={[]}
-        files={[file]}
-      />,
-    );
-  });
-  await waitFor(() => {
-    expect(codeViewMock.scrollTo).toHaveBeenCalledWith(
-      expect.objectContaining({ lineNumber: 1, type: 'line' }),
-    );
-  });
-  codeViewMock.scrollTo.mockClear();
-
-  await act(async () => {
-    root?.render(
-      <ReviewCodeViewHarness
-        activeSearchMatch={activeSearchMatch}
-        blocks={blocks}
-        comments={[comment]}
-        files={[file]}
-      />,
-    );
-  });
-
-  expect(container.querySelector('textarea')).not.toBeNull();
-  expect(codeViewMock.scrollTo).not.toHaveBeenCalledWith(
-    expect.objectContaining({ lineNumber: 1, type: 'line' }),
-  );
+  expect(codeViewMock.closeSearch).toHaveBeenCalledOnce();
 });
 
 test('review comment drafts resync clean external updates and reset on comment switch', async () => {

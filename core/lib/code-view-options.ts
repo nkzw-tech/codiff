@@ -252,18 +252,6 @@ export const codeViewUnsafeCSS = `
     text-decoration-style: solid;
   }
 
-  .codiff-search-mark {
-    background: var(--diffs-find-highlight-bg, rgb(255 216 92 / 0.65));
-    border-radius: 3px;
-    color: inherit;
-    padding: 0 1px;
-  }
-
-  .codiff-search-mark.active {
-    background: var(--diffs-find-active-bg, rgb(255 176 46 / 0.96));
-    box-shadow: 0 0 0 1px rgb(255 142 36 / 0.4);
-  }
-
   @keyframes codiff-utility-pop {
     from {
       opacity: 0;

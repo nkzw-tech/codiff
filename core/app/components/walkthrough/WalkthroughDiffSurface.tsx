@@ -4,7 +4,6 @@ import { ReviewCodeView, type ReviewDiffBlock } from '../ReviewCodeView.tsx';
 import type { WalkthroughBlockScrollTarget } from './NarrativeWalkthroughView.tsx';
 
 const emptyFiles: ReadonlyArray<ChangedFile> = [];
-const emptyPaths = new Set<string>();
 const emptyWalkthroughNotes = new Map();
 
 type ReviewCodeViewProps = ComponentProps<typeof ReviewCodeView>;
@@ -15,7 +14,6 @@ type WalkthroughReviewProps = Omit<
   | 'bottomInset'
   | 'commitMetadata'
   | 'files'
-  | 'forceExpandedPaths'
   | 'onActiveBlockChange'
   | 'onSelectPathFromScroll'
   | 'scrollTarget'
@@ -29,7 +27,6 @@ const ignorePathScroll = () => {};
 export function WalkthroughDiffSurface({
   allowViewedToggle,
   blocks,
-  forceExpandedPaths = emptyPaths,
   onActiveBlockChange,
   reviewProps,
   scrollTarget,
@@ -38,7 +35,6 @@ export function WalkthroughDiffSurface({
 }: {
   allowViewedToggle?: boolean;
   blocks: ReadonlyArray<ReviewDiffBlock>;
-  forceExpandedPaths?: ReadonlySet<string>;
   onActiveBlockChange: (blockId: string) => void;
   reviewProps: WalkthroughReviewProps;
   scrollTarget: WalkthroughBlockScrollTarget | null;
@@ -54,7 +50,6 @@ export function WalkthroughDiffSurface({
         bottomInset={96}
         commitMetadata={null}
         files={emptyFiles}
-        forceExpandedPaths={forceExpandedPaths}
         onActiveBlockChange={onActiveBlockChange}
         onSelectPathFromScroll={ignorePathScroll}
         scrollTarget={scrollTarget}
