@@ -559,13 +559,16 @@ fn desktop_agents_read_the_handoff_and_generate_in_the_terminal() {
             r#"{"type":"USER_INPUT","content":"Original session note"}"#,
         )
         .unwrap();
-        let export = serde_json::json!({"info":{"id": open_id}, "messages":[{"info":{"role":"user"},"parts":[{"type":"text","text":"Original session note"}]}]});
+        let export = serde_json::json!({
+            "info": {"id": open_id},
+            "messages": [{"type": "user", "text": "Original session note"}],
+        });
         let script = format!(
             r#"#!/bin/sh
-case "$1" in
-  serve) echo 'unknown command serve' >&2; exit 1 ;;
-  export) echo '{export}'; exit 0 ;;
-esac
+if [ "$*" = "session export {open_id}" ]; then
+  echo '{export}'
+  exit 0
+fi
 cat > "$(dirname "$0")/prompt"
 echo '{output}'
 "#
