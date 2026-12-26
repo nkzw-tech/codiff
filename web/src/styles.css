@@ -178,6 +178,12 @@ body:has(.codiff-web-shell) {
   letter-spacing: -0.02em;
 }
 
+.codiff-web-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nkzw-space-12);
+}
+
 .codiff-web-guide-preview {
   display: grid;
   justify-items: center;
