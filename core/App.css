@@ -591,40 +591,82 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 .diff-search-panel {
   -webkit-app-region: no-drag;
   align-items: center;
-  backdrop-filter: blur(24px) saturate(1.35);
-  background: color-mix(in srgb, var(--code-bg) 76%, transparent);
-  border: 1px solid var(--file-border);
-  border-radius: calc(17px * var(--nkzw-radius-scale));
-  box-shadow: 0 18px 58px -34px rgb(0 0 0 / 0.72);
+  background: var(--app-bg);
+  border-bottom: 1px solid var(--sidebar-border);
   color: var(--text);
-  corner-shape: var(--nkzw-shape);
-  display: grid;
-  gap: 4px;
-  grid-template-columns: minmax(140px, 240px) 54px repeat(3, 28px);
-  min-height: 38px;
-  opacity: 0;
-  padding: 4px;
-  pointer-events: none;
-  position: fixed;
-  right: 18px;
-  top: 18px;
-  transform: translateX(calc(100% + 28px));
-  transition:
-    opacity 160ms ease,
-    transform 280ms cubic-bezier(0.2, 0.82, 0.22, 1);
-  z-index: 22;
+  contain: layout style paint;
+  display: none;
+  flex: none;
+  gap: 6px;
+  padding: 6px 12px;
 }
 
 .diff-search-panel.visible {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateX(0);
+  display: flex;
+}
+
+.diff-search-field {
+  flex: 0 1 280px;
+  min-width: 120px;
+}
+
+.diff-search-option {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: calc(10px * var(--nkzw-radius-scale));
+  color: var(--muted);
+  corner-shape: var(--nkzw-shape);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: 600 12px/1 var(--font-mono);
+  height: 26px;
+  justify-content: center;
+  min-width: 28px;
+  padding: 0 6px;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.diff-search-option:hover {
+  background: var(--hover-wash);
+  color: var(--text);
+}
+
+.diff-search-option[aria-pressed='true'] {
+  background: var(--tree-selection-bg);
+  border-color: color-mix(in srgb, var(--tree-selection-focus) 45%, transparent);
+  color: var(--text);
+}
+
+.diff-search-option:focus-visible {
+  outline: 2px solid var(--tree-selection-focus);
+  outline-offset: 1px;
+}
+
+.diff-search-option-word {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .diff-search-count {
+  color: var(--muted);
+  flex: none;
   font: 12px/1 var(--font-mono);
-  text-align: center;
+  font-variant-numeric: tabular-nums;
+  padding-inline: 4px;
   white-space: nowrap;
+}
+
+.diff-search-count:empty {
+  display: none;
+}
+
+.diff-search-close {
+  margin-left: auto;
 }
 
 .diff-search-icon {
@@ -1350,15 +1392,16 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 .review {
   background: var(--app-bg);
   display: flex;
+  flex-direction: column;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
   position: relative;
 }
 
-.review:has(> .earlier-review-drafts) {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
+.review > .wt-hybrid,
+.review > .review-source-loading {
+  flex: 1;
+  min-height: 0;
 }
 
 .earlier-review-drafts {
@@ -1366,6 +1409,7 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   border-bottom: 1px solid var(--file-border);
   border-radius: 0;
   background: transparent;
+  flex: none;
   font: 13px/1.5 var(--font-sans);
   max-height: 35vh;
   overflow: auto;
@@ -3737,9 +3781,12 @@ diffs-container .review-comment-thread {
 
 @media (max-width: 880px) {
   .diff-search-panel {
-    grid-template-columns: minmax(120px, 1fr) 48px 28px 28px 28px;
-    left: 230px;
-    right: 10px;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .diff-search-field {
+    flex: 1 1 120px;
   }
 
   .code-view {

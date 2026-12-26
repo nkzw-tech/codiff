@@ -333,24 +333,32 @@ export function DiffSearchPanel({
   activeIndex,
   focusRequest,
   keymap,
+  matchCase = false,
   matchCount,
   onChange,
   onClose,
   onNext,
   onPrevious,
+  onToggleMatchCase,
+  onToggleWholeWord,
   query,
   visible,
+  wholeWord = false,
 }: {
   activeIndex: number;
   focusRequest: number;
   keymap: CodiffKeymap;
+  matchCase?: boolean;
   matchCount: number;
   onChange: (query: string) => void;
   onClose: () => void;
   onNext: () => void;
   onPrevious: () => void;
+  onToggleMatchCase?: () => void;
+  onToggleWholeWord?: () => void;
   query: string;
   visible: boolean;
+  wholeWord?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -359,10 +367,11 @@ export function DiffSearchPanel({
       return;
     }
 
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
       inputRef.current?.select();
     });
+    return () => cancelAnimationFrame(frame);
   }, [focusRequest, visible]);
 
   const handleKeyDown = useCallback(
@@ -389,18 +398,41 @@ export function DiffSearchPanel({
 
   return (
     <div className={`diff-search-panel${visible ? ' visible' : ''}`}>
-      <SearchField
-        className="diff-search-input"
-        label="Search diffs"
-        onChange={onChange}
-        onKeyDown={handleKeyDown}
-        placeholder="Find in diffs"
-        ref={inputRef}
-        value={query}
-      />
-      <span className="diff-search-count">
-        {query.trim() ? (matchCount > 0 ? `${activeIndex + 1}/${matchCount}` : '0/0') : ''}
-      </span>
+      <div className="diff-search-field">
+        <SearchField
+          className="diff-search-input"
+          label="Search diffs"
+          onChange={onChange}
+          onKeyDown={handleKeyDown}
+          placeholder="Find in diffs"
+          ref={inputRef}
+          value={query}
+        />
+      </div>
+      {onToggleMatchCase && (
+        <button
+          aria-label="Match case"
+          aria-pressed={matchCase}
+          className="diff-search-option"
+          onClick={onToggleMatchCase}
+          title="Match case"
+          type="button"
+        >
+          Aa
+        </button>
+      )}
+      {onToggleWholeWord && (
+        <button
+          aria-label="Match whole word"
+          aria-pressed={wholeWord}
+          className="diff-search-option diff-search-option-word"
+          onClick={onToggleWholeWord}
+          title="Match whole word"
+          type="button"
+        >
+          ab
+        </button>
+      )}
       <Button
         aria-label="Previous match"
         disabled={matchCount === 0}
@@ -421,8 +453,12 @@ export function DiffSearchPanel({
         type="button"
         variant="quiet"
       />
+      <span className="diff-search-count">
+        {query.trim() ? (matchCount > 0 ? `${activeIndex + 1}/${matchCount}` : '0/0') : ''}
+      </span>
       <Button
         aria-label="Close search"
+        className="diff-search-close"
         icon={<X aria-hidden className="diff-search-icon" size={15} weight="bold" />}
         iconOnly
         onClick={onClose}

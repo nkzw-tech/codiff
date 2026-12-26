@@ -2,32 +2,61 @@ import type { ChangedFile } from '../types.ts';
 import type { DiffSearchMatch, DiffSearchResult } from './app-types.ts';
 import { getFirstVisibleSection, getItemId, getVisibleDiffSections } from './diff.ts';
 
-const countOccurrences = (text: string, normalizedQuery: string) => {
-  if (!normalizedQuery) {
-    return 0;
-  }
-
-  const normalizedText = text.toLowerCase();
-  let count = 0;
-  let index = normalizedText.indexOf(normalizedQuery);
-  while (index !== -1) {
-    count += 1;
-    index = normalizedText.indexOf(normalizedQuery, index + normalizedQuery.length);
-  }
-
-  return count;
+export type DiffSearchOptions = {
+  matchCase?: boolean;
+  wholeWord?: boolean;
 };
 
-const lineContainsQuery = (text: string | undefined, normalizedQuery: string) =>
-  text != null && text.toLowerCase().includes(normalizedQuery);
+const isWordCharacter = (character: string | undefined): boolean =>
+  character != null && /[\p{L}\p{N}_]/u.test(character);
+
+export const findDiffSearchMatches = (
+  text: string,
+  query: string,
+  options: DiffSearchOptions = {},
+): Array<readonly [number, number]> => {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return [];
+  }
+
+  const { matchCase = false, wholeWord = false } = options;
+  const haystack = matchCase ? text : text.toLowerCase();
+  const needle = matchCase ? trimmed : trimmed.toLowerCase();
+  const checkStartBoundary = wholeWord && isWordCharacter(needle[0]);
+  const checkEndBoundary = wholeWord && isWordCharacter(needle.at(-1));
+  const ranges: Array<readonly [number, number]> = [];
+  let index = haystack.indexOf(needle);
+
+  while (index !== -1) {
+    const end = index + needle.length;
+    const validStart = !checkStartBoundary || !isWordCharacter(haystack[index - 1]);
+    const validEnd = !checkEndBoundary || !isWordCharacter(haystack[end]);
+    if (validStart && validEnd) {
+      ranges.push([index, end]);
+      index = haystack.indexOf(needle, end);
+    } else {
+      index = haystack.indexOf(needle, index + 1);
+    }
+  }
+
+  return ranges;
+};
+
+const countOccurrences = (text: string, query: string, options: DiffSearchOptions) =>
+  findDiffSearchMatches(text, query, options).length;
+
+const lineContainsQuery = (text: string | undefined, query: string, options: DiffSearchOptions) =>
+  text != null && countOccurrences(text, query, options) > 0;
 
 export const getDiffSearchResult = (
   file: ChangedFile,
   showWhitespace: boolean,
   query: string,
+  options: DiffSearchOptions = {},
 ): DiffSearchResult | null => {
-  const normalizedQuery = query.trim().toLowerCase();
-  if (!normalizedQuery) {
+  const trimmedQuery = query.trim();
+  if (!trimmedQuery) {
     return null;
   }
 
@@ -45,8 +74,8 @@ export const getDiffSearchResult = (
   };
 
   const headerOccurrences =
-    countOccurrences(file.path, normalizedQuery) +
-    (file.oldPath ? countOccurrences(file.oldPath, normalizedQuery) : 0);
+    countOccurrences(file.path, trimmedQuery, options) +
+    (file.oldPath ? countOccurrences(file.oldPath, trimmedQuery, options) : 0);
 
   if (headerOccurrences > 0) {
     const section = getFirstVisibleSection(file, showWhitespace);
@@ -72,7 +101,7 @@ export const getDiffSearchResult = (
         if (content.type === 'context') {
           for (let index = 0; index < content.lines; index += 1) {
             const line = fileDiff.additionLines[content.additionLineIndex + index];
-            const occurrences = countOccurrences(line ?? '', normalizedQuery);
+            const occurrences = countOccurrences(line ?? '', trimmedQuery, options);
             if (occurrences > 0) {
               pushMatch(
                 {
@@ -93,7 +122,7 @@ export const getDiffSearchResult = (
 
         for (let index = 0; index < content.deletions; index += 1) {
           const line = fileDiff.deletionLines[content.deletionLineIndex + index];
-          const occurrences = countOccurrences(line ?? '', normalizedQuery);
+          const occurrences = countOccurrences(line ?? '', trimmedQuery, options);
           if (occurrences > 0) {
             pushMatch(
               {
@@ -109,7 +138,7 @@ export const getDiffSearchResult = (
 
         for (let index = 0; index < content.additions; index += 1) {
           const line = fileDiff.additionLines[content.additionLineIndex + index];
-          const occurrences = countOccurrences(line ?? '', normalizedQuery);
+          const occurrences = countOccurrences(line ?? '', trimmedQuery, options);
           if (occurrences > 0) {
             pushMatch(
               {
@@ -128,7 +157,10 @@ export const getDiffSearchResult = (
       }
     }
 
-    if (section.summary?.reason && lineContainsQuery(section.summary.reason, normalizedQuery)) {
+    if (
+      section.summary?.reason &&
+      lineContainsQuery(section.summary.reason, trimmedQuery, options)
+    ) {
       pushMatch(
         {
           filePath: file.path,
@@ -136,7 +168,7 @@ export const getDiffSearchResult = (
           lineNumber: 1,
           side: 'additions',
         },
-        countOccurrences(section.summary.reason, normalizedQuery),
+        countOccurrences(section.summary.reason, trimmedQuery, options),
       );
     }
   }

@@ -78,6 +78,7 @@ import {
   sectionLabel,
   workerHighlighterOptions,
 } from '../../lib/code-view-options.ts';
+import type { DiffSearchOptions } from '../../lib/diff-search.ts';
 import {
   canRenderImagePreview,
   getDiffLineCountFromVisibleSections,
@@ -2654,6 +2655,7 @@ export function ReviewCodeView({
   renderMarkdownAs = 'preview',
   reviewIdentityByPath,
   scrollTarget,
+  searchOptions,
   searchQuery,
   selectedPath,
   showSourceDescription = true,
@@ -2723,6 +2725,7 @@ export function ReviewCodeView({
   renderMarkdownAs?: CodiffPreferences['renderMarkdownAs'];
   reviewIdentityByPath?: ReadonlyMap<string, ReviewIdentity>;
   scrollTarget: ReviewScrollTarget | null;
+  searchOptions?: DiffSearchOptions;
   searchQuery: string;
   selectedPath: string | null;
   showSourceDescription?: boolean;
@@ -4748,9 +4751,10 @@ export function ReviewCodeView({
         viewer.getRenderedItems().filter(({ item }) => !item.edit),
         searchQuery,
         resolvedActiveSearchMatch,
+        searchOptions,
       );
     });
-  }, [resolvedActiveSearchMatch, searchQuery]);
+  }, [resolvedActiveSearchMatch, searchOptions, searchQuery]);
 
   const updateRenderedIdentifierNavigation = useCallback(
     (active: boolean, viewer?: CodeViewInstance) => {

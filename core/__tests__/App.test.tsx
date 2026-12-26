@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vite-plus/test';
-import { getDiffSearchResult } from '../lib/diff-search.ts';
+import { findDiffSearchMatches, getDiffSearchResult } from '../lib/diff-search.ts';
 import {
   canRenderImagePreview,
   getDiffLineCount,
@@ -354,6 +354,27 @@ test('diff search includes file path matches', () => {
     filePath: 'src/needle.ts',
     itemId: 'diff:src/needle.ts:unstaged',
   });
+});
+
+test('supports case-sensitive and whole-word diff search matching', () => {
+  expect(findDiffSearchMatches('Foo foo foobar _foo', 'foo')).toEqual([
+    [0, 3],
+    [4, 7],
+    [8, 11],
+    [16, 19],
+  ]);
+  expect(findDiffSearchMatches('Foo foo foobar _foo', 'foo', { matchCase: true })).toEqual([
+    [4, 7],
+    [8, 11],
+    [16, 19],
+  ]);
+  expect(findDiffSearchMatches('Foo foo foobar _foo', 'foo', { wholeWord: true })).toEqual([
+    [0, 3],
+    [4, 7],
+  ]);
+  expect(
+    findDiffSearchMatches('Foo foo foobar _foo', 'foo', { matchCase: true, wholeWord: true }),
+  ).toEqual([[4, 7]]);
 });
 
 test('diff line counts include additions and deletions across sections', () => {

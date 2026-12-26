@@ -415,15 +415,20 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     fileFilteredFiles,
     focusRequest: diffSearchFocusRequest,
     hasQuery: hasDiffSearchQuery,
+    matchCase: diffSearchMatchCase,
     matches: diffSearchMatches,
     matchPathSet: diffSearchMatchPathSet,
     moveMatch: moveDiffSearchMatch,
     openSearch: openDiffSearch,
     query: diffSearchQuery,
     resetSearch: resetDiffSearch,
+    searchOptions: diffSearchOptions,
+    toggleMatchCase: toggleDiffSearchMatchCase,
+    toggleWholeWord: toggleDiffSearchWholeWord,
     updateQuery: updateDiffSearchQuery,
     visible: diffSearchVisible,
     visibleFiles,
+    wholeWord: diffSearchWholeWord,
   } = useDiffSearch({
     files: orderedFiles,
     fileSearchQuery,
@@ -2159,6 +2164,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     onToggleViewed: toggleViewed,
     onUpdateComment: updateComment,
     renderMarkdownAs: preferences.renderMarkdownAs,
+    searchOptions: diffSearchOptions,
     searchQuery: diffSearchQuery,
     showWhitespace,
     source: state.source,
@@ -2351,18 +2357,6 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
         onDismiss={() => setWalkthroughFileError(null)}
         reason={walkthroughFileError?.reason ?? null}
       />
-      <DiffSearchPanel
-        activeIndex={effectiveActiveDiffSearchMatchIndex}
-        focusRequest={diffSearchFocusRequest}
-        keymap={codiffConfig.keymap}
-        matchCount={diffSearchMatches.length}
-        onChange={updateDiffSearchQuery}
-        onClose={closeDiffSearch}
-        onNext={() => moveDiffSearchMatch(1)}
-        onPrevious={() => moveDiffSearchMatch(-1)}
-        query={diffSearchQuery}
-        visible={diffSearchVisible}
-      />
       <CommandBar
         commands={commandBarCommands}
         keymap={codiffConfig.keymap}
@@ -2479,6 +2473,22 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
             onDiscard={deleteComment}
           />
         )}
+        <DiffSearchPanel
+          activeIndex={effectiveActiveDiffSearchMatchIndex}
+          focusRequest={diffSearchFocusRequest}
+          keymap={codiffConfig.keymap}
+          matchCase={diffSearchMatchCase}
+          matchCount={diffSearchMatches.length}
+          onChange={updateDiffSearchQuery}
+          onClose={closeDiffSearch}
+          onNext={() => moveDiffSearchMatch(1)}
+          onPrevious={() => moveDiffSearchMatch(-1)}
+          onToggleMatchCase={toggleDiffSearchMatchCase}
+          onToggleWholeWord={toggleDiffSearchWholeWord}
+          query={diffSearchQuery}
+          visible={diffSearchVisible}
+          wholeWord={diffSearchWholeWord}
+        />
         {isSwitchingSource ? (
           <ReviewSourceLoading />
         ) : browserReviewError && sidebarMode === 'pull-requests' ? (

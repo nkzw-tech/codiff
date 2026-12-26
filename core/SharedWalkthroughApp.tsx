@@ -1014,6 +1014,7 @@ export function ReviewSurface({
     onUpdateSourceTitle: interactive?.onUpdateTitle,
     onUploadSourceDescriptionAsset: interactive?.onUploadDescriptionAsset,
     renderMarkdownAs: snapshot.preferences.renderMarkdownAs,
+    searchOptions: search.searchOptions,
     searchQuery: search.query,
     showWhitespace: snapshot.preferences.showWhitespace,
     source: snapshot.repository.source,
@@ -1378,20 +1379,6 @@ export function ReviewSurface({
           }
         />
       ) : null}
-      {search.visible && (
-        <DiffSearchPanel
-          activeIndex={search.activeMatchIndex}
-          focusRequest={search.focusRequest}
-          keymap={keymap}
-          matchCount={search.matches.length}
-          onChange={search.updateQuery}
-          onClose={search.closeSearch}
-          onNext={() => search.moveMatch(1)}
-          onPrevious={() => search.moveMatch(-1)}
-          query={search.query}
-          visible
-        />
-      )}
       <CommandBar
         commands={commands}
         keymap={keymap}
@@ -1493,6 +1480,24 @@ export function ReviewSurface({
       </aside>
       <div aria-hidden className="sidebar-resizer" onPointerDown={resizeSidebar} />
       <main className="review codiff-web-review">
+        {search.visible && (
+          <DiffSearchPanel
+            activeIndex={search.activeMatchIndex}
+            focusRequest={search.focusRequest}
+            keymap={keymap}
+            matchCase={search.matchCase}
+            matchCount={search.matches.length}
+            onChange={search.updateQuery}
+            onClose={search.closeSearch}
+            onNext={() => search.moveMatch(1)}
+            onPrevious={() => search.moveMatch(-1)}
+            onToggleMatchCase={search.toggleMatchCase}
+            onToggleWholeWord={search.toggleWholeWord}
+            query={search.query}
+            visible
+            wholeWord={search.wholeWord}
+          />
+        )}
         {comparisonLoading ? (
           <ReviewSourceLoading />
         ) : sidebarMode === 'comments' ? (
