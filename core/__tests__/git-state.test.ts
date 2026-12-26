@@ -1684,6 +1684,28 @@ test('readWorkingTreeState marks modified binary files as binary sections', asyn
   });
 });
 
+test('working tree text diffs that mention the binary marker stay readable', async () => {
+  await withRepo(async (repo) => {
+    const marker = 'Binary files a/logo.png and b/logo.png differ';
+    await writeRepoFile(repo, 'notes.txt', 'Git output:\n');
+    await commitAll(repo, 'initial commit');
+    await writeRepoFile(repo, 'notes.txt', `Git output:\n${marker}\n`);
+    await git(repo, ['add', 'notes.txt']);
+    await writeRepoFile(repo, 'notes.txt', `Git output:\n${marker}\nReplace the logo.\n`);
+
+    const { sections } = (await readRepositoryState(repo)).files[0];
+    const loadedSection = await readDiffSectionContent(repo, { kind: 'staged', path: 'notes.txt' });
+
+    expect(sections).toMatchObject([
+      { binary: false, kind: 'staged', loadState: 'ready' },
+      { binary: false, kind: 'unstaged', loadState: 'ready' },
+    ]);
+    expect(sections[0].patch).toContain(`\n+${marker}\n`);
+    expect(sections[1].patch).toContain(`\n ${marker}\n+Replace the logo.\n`);
+    expect(loadedSection.binary).toBe(false);
+  });
+});
+
 test('readWorkingTreeState reads changed symlinks as link text', async () => {
   await withRepo(async (repo) => {
     await writeRepoFile(repo, 'target-v1.txt', 'target v1 contents\n');
@@ -1859,6 +1881,22 @@ test('readRepositoryState reads commit diffs from short hashes', async () => {
     expect(state.files.find((file) => file.path === 'file.txt')?.sections[0].patch).toContain(
       '+two',
     );
+  });
+});
+
+test('commit text diffs that mention the binary marker stay readable', async () => {
+  await withRepo(async (repo) => {
+    const marker = 'Binary files a/logo.png and b/logo.png differ';
+    await writeRepoFile(repo, 'notes.txt', 'Git output:\n');
+    await commitAll(repo, 'initial commit');
+    await writeRepoFile(repo, 'notes.txt', `Git output:\n${marker}\n`);
+    await commitAll(repo, 'document binary output');
+
+    const [section] = (await readRepositoryState(repo, { ref: 'HEAD', type: 'commit' })).files[0]
+      .sections;
+
+    expect(section).toMatchObject({ binary: false, loadState: 'ready' });
+    expect(section.patch).toContain(`\n+${marker}\n`);
   });
 });
 
