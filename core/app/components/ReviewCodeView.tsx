@@ -36,6 +36,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -44,6 +45,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type Ref,
   type SyntheticEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -2584,6 +2586,7 @@ export function ReviewCodeView({
   allowViewedToggle = false,
   blocks,
   bottomInset: customBottomInset,
+  captureAnchorRef,
   codeEditingStore,
   codeQualityFindings = emptyFindings,
   collapsed,
@@ -2652,6 +2655,7 @@ export function ReviewCodeView({
   allowViewedToggle?: boolean;
   blocks?: ReadonlyArray<ReviewDiffBlock>;
   bottomInset?: number;
+  captureAnchorRef?: Ref<() => ReviewScrollTarget['anchor']>;
   codeEditingStore?: CodeEditingStore;
   codeQualityFindings?: ReadonlyArray<PullRequestCodeQualityFinding>;
   collapsed: ReadonlySet<string>;
@@ -2717,6 +2721,7 @@ export function ReviewCodeView({
 }) {
   const highlighterOptions = configuredHighlighterOptions ?? workerHighlighterOptions;
   const codeViewRef = useRef<CodeViewHandle<ReviewAnnotationMetadata, undefined>>(null);
+  useImperativeHandle(captureAnchorRef, () => () => codeViewRef.current?.captureScrollAnchor(), []);
   const [codeViewElement, setCodeViewElement] = useState<HTMLDivElement | null>(null);
   const [viewportHeight, setViewportHeight] = useState(0);
   // Even a collapsed last file must be able to reach the active-file boundary.
@@ -4388,6 +4393,11 @@ export function ReviewCodeView({
     }
 
     const behavior = scrollTarget.behavior ?? 'instant';
+    if (scrollTarget.anchor) {
+      codeViewRef.current?.scrollToAnchor(scrollTarget.anchor, behavior);
+      handledScrollRequestRef.current = scrollTarget.request;
+      return;
+    }
     const commentTarget = scrollTarget.commentId
       ? commentTargetById.get(scrollTarget.commentId)
       : undefined;

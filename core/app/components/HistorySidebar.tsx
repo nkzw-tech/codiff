@@ -1,5 +1,5 @@
 import { Avatar } from '@nkzw/design';
-import { useCallback, useMemo, useRef } from 'react';
+import { type RefObject, useCallback, useMemo, useRef } from 'react';
 import { getShortRef, getSourceKey } from '../../lib/source.ts';
 import type { HistoryEntry, ReviewSource } from '../../types.ts';
 
@@ -32,6 +32,7 @@ export function HistorySidebar({
   entries,
   hasMore,
   historySource,
+  listRef: externalListRef,
   loading,
   onLoadMore,
   onSelectSource,
@@ -42,6 +43,7 @@ export function HistorySidebar({
   entries: ReadonlyArray<HistoryEntry>;
   hasMore: boolean;
   historySource: ReviewSource | null;
+  listRef?: RefObject<HTMLDivElement | null>;
   loading: boolean;
   onLoadMore: () => void;
   onSelectSource: (source: ReviewSource) => void;
@@ -51,7 +53,8 @@ export function HistorySidebar({
 }) {
   const currentSourceKey = getSourceKey(currentSource);
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const listRef = useRef<HTMLDivElement>(null);
+  const fallbackListRef = useRef<HTMLDivElement>(null);
+  const listRef = externalListRef ?? fallbackListRef;
   const rows = useMemo(() => {
     const pullRequestSource = historySource?.type === 'pull-request' ? historySource : null;
     const branchSource: Extract<ReviewSource, { type: 'branch-diff' }> | null =
@@ -226,7 +229,7 @@ export function HistorySidebar({
     if (element.scrollHeight - element.scrollTop - element.clientHeight < 120) {
       onLoadMore();
     }
-  }, [hasMore, loading, normalizedQuery, onLoadMore]);
+  }, [hasMore, listRef, loading, normalizedQuery, onLoadMore]);
 
   return (
     <div className="history-list" onScroll={maybeLoadMore} ref={listRef}>

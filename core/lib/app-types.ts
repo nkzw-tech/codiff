@@ -1,3 +1,4 @@
+import type { ScrollAnchor } from '@pierre/diffs';
 import type { CodeViewHandle } from '@pierre/diffs/react';
 import type { ReactNode } from 'react';
 import type { CodiffAgentBackend } from '../config/types.ts';
@@ -63,6 +64,7 @@ export type ReviewSearchRequest = {
 export type ReviewScrollBehavior = 'instant' | 'smooth';
 
 export type ReviewScrollTarget = {
+  anchor?: ScrollAnchor;
   behavior?: ReviewScrollBehavior;
   blockId?: string;
   commentId?: string;

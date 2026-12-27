@@ -1,6 +1,8 @@
-import { Button } from '@nkzw/design';
+import { Button, SegmentedControl } from '@nkzw/design';
 import { ArrowDownIcon } from '@phosphor-icons/react/ArrowDown';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { GitBranchIcon } from '@phosphor-icons/react/GitBranch';
+import { GitPullRequestIcon } from '@phosphor-icons/react/GitPullRequest';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { matchesShortcut } from '../../config/keymap.ts';
 import type { CodiffKeymap } from '../../config/types.ts';
 import type { SidebarMode, WalkthroughError } from '../../lib/app-types.ts';
@@ -21,8 +23,10 @@ export function Sidebar({
   findings,
   historyEntries,
   historyHasMore,
+  historyListRef,
   historyLoading,
   historySource,
+  historyTabs,
   keymap,
   mode,
   narrativeNavigation,
@@ -54,8 +58,15 @@ export function Sidebar({
   findings?: ReactNode;
   historyEntries: ReadonlyArray<HistoryEntry>;
   historyHasMore: boolean;
+  historyListRef: RefObject<HTMLDivElement | null>;
   historyLoading: boolean;
   historySource: ReviewSource | null;
+  historyTabs?: {
+    disabled: boolean;
+    error: string | null;
+    onSwitch: () => void;
+    pullRequest: Extract<ReviewSource, { type: 'pull-request' }>;
+  };
   keymap: CodiffKeymap;
   mode: SidebarMode;
   narrativeNavigation: NarrativeNavigation;
@@ -108,6 +119,43 @@ export function Sidebar({
 
   return (
     <>
+      {mode === 'history' && historyTabs && (
+        <>
+          <SegmentedControl
+            className="history-tabs"
+            disabled={historyTabs.disabled}
+            label="History source"
+            onChange={historyTabs.onSwitch}
+            options={[
+              {
+                label: (
+                  <>
+                    <GitPullRequestIcon size={14} />
+                    {historyTabs.pullRequest.provider === 'gitlab' ? 'MR !' : 'PR #'}
+                    {historyTabs.pullRequest.number}
+                  </>
+                ),
+                value: 'review',
+              },
+              {
+                label: (
+                  <>
+                    <GitBranchIcon size={14} />
+                    Local history
+                  </>
+                ),
+                value: 'local',
+              },
+            ]}
+            value={historySource?.type === 'pull-request' ? 'review' : 'local'}
+          />
+          {historyTabs.error && (
+            <div className="history-error" role="alert">
+              {historyTabs.error}
+            </div>
+          )}
+        </>
+      )}
       {mode === 'walkthrough' ? (
         total > 0 && (
           <div className="sidebar-progress">
@@ -134,10 +182,12 @@ export function Sidebar({
           entries={historyEntries}
           hasMore={historyHasMore}
           historySource={historySource}
+          listRef={historyListRef}
           loading={historyLoading}
           onLoadMore={onLoadMoreHistory}
           onSelectSource={onSelectSource}
           searchQuery={searchQuery}
+          showPullRequestWorkingTree={!historyTabs}
         />
       ) : mode === 'walkthrough' && narrativeWalkthrough ? (
         <NarrativeSidebar

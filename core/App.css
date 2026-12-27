@@ -927,6 +927,31 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   height: 100%;
 }
 
+.history-tabs {
+  flex: none;
+  margin: 10px 9px 0;
+}
+
+.history-tabs label {
+  flex: 1;
+  gap: 6px;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+@container sidebar (width < 268px) {
+  .history-tabs label svg {
+    display: none;
+  }
+}
+
+.history-error {
+  color: var(--danger);
+  font: 12px/1.4 var(--font-sans);
+  overflow-wrap: anywhere;
+  padding: 8px 12px 0;
+}
+
 .history-list {
   display: flex;
   flex-direction: column;

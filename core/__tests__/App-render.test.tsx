@@ -1567,6 +1567,153 @@ test('repository reload preserves a branch diff source even without a selected f
   expect(getRepositoryState).toHaveBeenCalledWith(source);
 });
 
+const historyReview = {
+  headSha: 'head',
+  number: 1513,
+  title: 'Fix the watcher',
+  type: 'pull-request',
+  url: 'https://github.com/owner/project/pull/1513',
+} satisfies ReviewSource;
+const historyEntry = (ref: string, subject: string) => ({
+  author: 'Reviewer',
+  committedAt: Date.now(),
+  parents: [],
+  ref,
+  subject,
+});
+async function openReviewHistory(container: HTMLElement) {
+  const history = () =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (button) => button.textContent === 'History',
+    );
+  await waitFor(() => expect(history()).toBeTruthy());
+  await act(async () => history()!.click());
+  const tab = (value: string) =>
+    container.querySelector<HTMLInputElement>(`.history-tabs input[value="${value}"]`)!;
+  return {
+    filter: () => container.querySelector<HTMLInputElement>('.sidebar-search')!,
+    list: () => container.querySelector<HTMLElement>('.history-list')!,
+    switchTo: (value: string) => act(async () => tab(value).click()),
+    tab,
+  };
+}
+
+test('History tabs restore each selection and filter and read local HEAD independently of PR history', async () => {
+  const getRepositoryHistory = vi.fn<Window['codiff']['getRepositoryHistory']>(
+    async (_, source) => ({
+      entries: source
+        ? [historyEntry('abc1234', 'Original change')]
+        : [historyEntry('ddd0000', 'Latest commit'), historyEntry('e999056', 'Watcher follow-up')],
+      root: '/repo',
+    }),
+  );
+  const getRepositoryState = vi.fn(async (source?: ReviewSource) => ({
+    ...repositoryState,
+    source: source ?? historyReview,
+  }));
+  window.codiff = createCodiffMock({ getRepositoryHistory, getRepositoryState });
+  await using app = await renderReact(<App />);
+  const { filter, list, switchTo, tab } = await openReviewHistory(app.container);
+  await waitFor(() => expect(list().textContent).toContain('Original change'));
+  expect(tab('review').checked).toBe(true);
+  expect(list().textContent).not.toContain('Uncommitted changes');
+  await setInputValue(filter(), 'Original');
+  list().scrollTop = 44;
+  await switchTo('local');
+  await waitFor(() => expect(tab('local').checked).toBe(true));
+  expect(getRepositoryState).toHaveBeenLastCalledWith({ ref: 'ddd0000', type: 'commit' });
+  expect(list().textContent).toContain('Uncommitted changes');
+  expect(list().textContent).not.toContain('Original change');
+  expect(filter().value).toBe('');
+  await setInputValue(filter(), 'Watcher');
+  await act(async () => list().querySelector<HTMLButtonElement>('.history-entry')!.click());
+  await switchTo('review');
+  await waitFor(() => expect(tab('review').checked).toBe(true));
+  expect(list().scrollTop).toBe(44);
+  expect(filter().value).toBe('Original');
+  expect(getRepositoryState).toHaveBeenLastCalledWith(historyReview);
+  expect(getRepositoryHistory).toHaveBeenCalledTimes(2);
+  await switchTo('local');
+  await waitFor(() => expect(tab('local').checked).toBe(true));
+  expect(getRepositoryState).toHaveBeenLastCalledWith({ ref: 'e999056', type: 'commit' });
+  expect(filter().value).toBe('Watcher');
+  expect(list().querySelector('.selected')?.textContent).toContain('Watcher follow-up');
+  expect(getRepositoryHistory).toHaveBeenCalledTimes(3);
+});
+
+test('switching history ignores late review entries and keeps the current tab usable on failure', async () => {
+  const pending =
+    Promise.withResolvers<Awaited<ReturnType<Window['codiff']['getRepositoryHistory']>>>();
+  const getRepositoryHistory = vi.fn<Window['codiff']['getRepositoryHistory']>(async (_, source) =>
+    source ? pending.promise : { entries: [], root: '/repo' },
+  );
+  const getRepositoryState = vi.fn(async (source?: ReviewSource) => ({
+    ...repositoryState,
+    source: source ?? historyReview,
+  }));
+  window.codiff = createCodiffMock({ getRepositoryHistory, getRepositoryState });
+  await using app = await renderReact(<App />);
+  const { list, switchTo, tab } = await openReviewHistory(app.container);
+  await waitFor(() => expect(getRepositoryHistory).toHaveBeenCalledOnce());
+  getRepositoryHistory.mockRejectedValueOnce(new Error('Checkout unavailable'));
+  await switchTo('local');
+  await waitFor(() =>
+    expect(app.container.querySelector('.history-error')?.textContent).toContain(
+      'Checkout unavailable',
+    ),
+  );
+  expect(tab('review').checked).toBe(true);
+  await switchTo('local');
+  await waitFor(() => expect(tab('local').checked).toBe(true));
+  expect(getRepositoryState).toHaveBeenLastCalledWith({ type: 'working-tree' });
+  await act(async () =>
+    pending.resolve({ entries: [historyEntry('abc1234', 'Late review commit')], root: '/repo' }),
+  );
+  expect(list().textContent).not.toContain('Late review commit');
+  expect(list().textContent).toContain('Uncommitted changes');
+  getRepositoryState.mockRejectedValueOnce(new Error('Review unavailable'));
+  await switchTo('review');
+  await waitFor(() =>
+    expect(app.container.querySelector('.history-error')?.textContent).toContain(
+      'Review unavailable',
+    ),
+  );
+  expect(tab('local').checked).toBe(true);
+  await switchTo('review');
+  await waitFor(() => expect(list().textContent).toContain('Late review commit'));
+  expect(app.container.querySelector('.history-error')).toBeNull();
+});
+
+test('returning to a revised PR reloads its commits instead of restoring the previous head', async () => {
+  const updated = { ...historyReview, headSha: 'new' };
+  window.codiff = createCodiffMock({
+    getRepositoryHistory: vi.fn(async (_, source?: ReviewSource) => ({
+      entries: [
+        source?.type === 'pull-request'
+          ? source.headSha === 'new'
+            ? historyEntry('new', 'Revised change')
+            : historyEntry('old', 'Original change')
+          : historyEntry('local', 'Local commit'),
+      ],
+      root: '/repo',
+    })),
+    getRepositoryState: vi.fn(async (source?: ReviewSource) => ({
+      ...repositoryState,
+      source: source?.type === 'pull-request' ? updated : (source ?? historyReview),
+    })),
+  });
+  await using app = await renderReact(<App />);
+  const { filter, list, switchTo, tab } = await openReviewHistory(app.container);
+  await waitFor(() => expect(list().textContent).toContain('Original change'));
+  await setInputValue(filter(), 'Original');
+  await switchTo('local');
+  await waitFor(() => expect(tab('local').checked).toBe(true));
+  await switchTo('review');
+  await waitFor(() => expect(list().textContent).toContain('Revised change'));
+  expect(list().textContent).not.toContain('Original change');
+  expect(filter().value).toBe('');
+});
+
 test('branch history keeps branch diff available after selecting uncommitted changes', async () => {
   const branchSource = {
     baseRef: 'base123',

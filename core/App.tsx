@@ -5,7 +5,7 @@ import { GitPullRequestIcon as GitPullRequest } from '@phosphor-icons/react/GitP
 import { PathIcon } from '@phosphor-icons/react/Path';
 import { TreeStructureIcon as TreeStructure } from '@phosphor-icons/react/TreeStructure';
 import type { FileDiffLoadedFiles, SearchPanelState } from '@pierre/diffs';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CommandBar } from './app/components/CommandBar.tsx';
 import { currentPR } from './app/components/inbox/model.ts';
 import { Sheet } from './app/components/inbox/Parts.tsx';
@@ -46,7 +46,7 @@ import {
 import { WalkthroughDiffSurface } from './app/components/walkthrough/WalkthroughDiffSurface.tsx';
 import { WalkthroughProgress } from './app/components/walkthrough/WalkthroughProgress.tsx';
 import { CodiffProvider } from './app/data/Provider.tsx';
-import { type DesktopInitial, historySourceKey } from './app/data/review.ts';
+import { type DesktopInitial, historySourceKey, type HistoryState } from './app/data/review.ts';
 import {
   useDesktopData,
   useReviewDocument,
@@ -181,6 +181,15 @@ const getReloadSourceForLaunch = (
     : undefined;
 };
 
+type HistoryTab = {
+  anchor?: ReviewScrollTarget['anchor'];
+  fileQuery: string;
+  history: HistoryState;
+  listTop: number;
+  query: string;
+  selection: ReviewSource;
+};
+
 export default function App(initial: DesktopInitial = {}) {
   return (
     <CodiffProvider {...initial}>
@@ -231,6 +240,18 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
   const scrollRequest = useRef(0);
   const [fileSearchQuery, setFileSearchQuery] = useState('');
   const [historySearchQuery, setHistorySearchQuery] = useState('');
+  const [otherHistoryTab, setOtherHistoryTab] = useState<HistoryTab | null>(null);
+  const [switchingHistory, setSwitchingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyListRef = useRef<HTMLDivElement>(null);
+  const captureAnchorRef = useRef<() => ReviewScrollTarget['anchor']>(null);
+  const restoreHistoryTop = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (restoreHistoryTop.current !== null && historyListRef.current) {
+      historyListRef.current.scrollTop = restoreHistoryTop.current;
+    }
+    restoreHistoryTop.current = null;
+  }, [otherHistoryTab]);
   const [isWindowFullScreen, setIsWindowFullScreen] = useState(false);
   const [browserReviewError, setBrowserReviewError] = useState<{
     message: string;
@@ -1566,13 +1587,20 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
       {
         force = false,
         fromBrowser = false,
+        historySwitch,
         throwOnError = false,
-      }: { force?: boolean; fromBrowser?: boolean; throwOnError?: boolean } = {},
+      }: {
+        force?: boolean;
+        fromBrowser?: boolean;
+        historySwitch?: { from: HistoryTab; to: HistoryTab };
+        throwOnError?: boolean;
+      } = {},
     ): Promise<void> => {
       const currentState = stateRef.current;
       const sourceKey = getSourceKey(source);
       const currentDisplaySource = readPendingSource() ?? currentState?.source;
       setBrowserReviewError(null);
+      setHistoryError(null);
       if (
         !force &&
         currentDisplaySource &&
@@ -1659,22 +1687,42 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
           stateRef.current = orderedState;
           setState(orderedState);
           setLoadError(null);
-          const nextHistorySource = getHistorySource(orderedState.source) ?? historySource;
-          if (
+          const targetHistory = historySwitch ? historySwitch.to.history.source : historySource;
+          const nextHistorySource = getHistorySource(orderedState.source) ?? targetHistory;
+          const resetHistory =
             nextHistorySource &&
-            (nextHistorySource.type === 'pull-request' || historySource?.type === 'pull-request') &&
-            (!historySource ||
-              historySourceKey(historySource) !== historySourceKey(nextHistorySource))
-          ) {
+            (nextHistorySource.type === 'pull-request' || targetHistory?.type === 'pull-request') &&
+            (!targetHistory ||
+              historySourceKey(targetHistory) !== historySourceKey(nextHistorySource));
+          if (historySwitch || resetHistory) {
+            // A response for the previous list must never overwrite the newly selected tab.
             historyRequestRef.current += 1;
-            setHistory({
-              entries: [],
-              hasMore: false,
-              loading: false,
-              needsLoad: true,
-              source: nextHistorySource,
-            });
+            const restore = resetHistory ? undefined : historySwitch?.to;
+            restoreHistoryTop.current = restore?.listTop ?? null;
+            setOtherHistoryTab(historySwitch?.from ?? null);
+            setHistorySearchQuery(restore?.query ?? '');
+            if (historySwitch) {
+              setFileSearchQuery(restore?.fileQuery ?? '');
+            }
+            setHistory(
+              restore
+                ? { ...restore.history, source: nextHistorySource }
+                : {
+                    entries: [],
+                    hasMore: false,
+                    limit: HISTORY_PAGE_SIZE,
+                    loading: false,
+                    needsLoad: true,
+                    source: nextHistorySource,
+                  },
+            );
+            if (restore?.anchor) {
+              setScrollTarget({ anchor: restore.anchor, request: ++scrollRequest.current });
+            }
           } else {
+            if (nextHistorySource && nextHistorySource.type !== 'pull-request') {
+              setOtherHistoryTab(null);
+            }
             setHistory({ source: nextHistorySource });
           }
           setCollapsed(nextCollapsed);
@@ -1705,7 +1753,15 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
         })
         .catch((error: unknown) => {
           if (sourceRequestRef.current === request) {
-            if (fromBrowser) {
+            if (historySwitch) {
+              setHistoryError(getRepositoryLoadError(error).message);
+              if (historySwitch.from.anchor) {
+                setScrollTarget({
+                  anchor: historySwitch.from.anchor,
+                  request: ++scrollRequest.current,
+                });
+              }
+            } else if (fromBrowser) {
               setBrowserReviewError({ message: getRepositoryLoadError(error).message, source });
             } else if (!throwOnError) {
               setLoadError(getRepositoryLoadError(error));
@@ -1746,6 +1802,83 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
       updateComment,
     ],
   );
+
+  const historyPR =
+    historySource?.type === 'pull-request'
+      ? historySource
+      : otherHistoryTab?.history.source?.type === 'pull-request'
+        ? otherHistoryTab.history.source
+        : null;
+
+  const switchHistory = async () => {
+    if (!state || !historyPR || switchingHistory || readPendingSource()) {
+      return;
+    }
+    const request = sourceRequestRef.current;
+    const from: HistoryTab = {
+      anchor: captureAnchorRef.current?.(),
+      fileQuery: fileSearchQuery,
+      history: {
+        entries: historyEntries,
+        hasMore: historyHasMore,
+        limit: historyLimit,
+        loading: false,
+        needsLoad: historyNeedsLoad || (historyLoading && !historyEntries.length),
+        source: historySource,
+      },
+      listTop: historyListRef.current?.scrollTop ?? 0,
+      query: historySearchQuery,
+      selection: state.source,
+    };
+    setHistoryError(null);
+    setSwitchingHistory(true);
+    try {
+      let to = otherHistoryTab;
+      if (historySource?.type === 'pull-request') {
+        // Read HEAD each time. The checkout may have advanced while the PR was open.
+        const limit = to?.history.limit ?? HISTORY_PAGE_SIZE;
+        const { entries } = await window.codiff.getRepositoryHistory(limit);
+        if (request !== sourceRequestRef.current) {
+          return;
+        }
+        const previous = to?.selection;
+        const resume =
+          previous?.type === 'working-tree' ||
+          (previous?.type === 'commit' && entries.some((entry) => entry.ref === previous.ref));
+        to = {
+          anchor: resume ? to?.anchor : undefined,
+          fileQuery: to?.fileQuery ?? '',
+          history: {
+            entries,
+            hasMore: entries.length >= limit,
+            limit,
+            loading: false,
+            needsLoad: false,
+            source: null,
+          },
+          listTop: resume && to ? to.listTop : 0,
+          query: to?.query ?? '',
+          selection: resume
+            ? previous
+            : entries.length
+              ? { ref: entries[0].ref, type: 'commit' }
+              : { type: 'working-tree' },
+        };
+      }
+      if (to) {
+        await selectSource(to.selection, {
+          force: true,
+          historySwitch: { from, to },
+        });
+      }
+    } catch (error) {
+      if (request === sourceRequestRef.current) {
+        setHistoryError(getRepositoryLoadError(error).message);
+      }
+    } finally {
+      setSwitchingHistory(false);
+    }
+  };
 
   const openReviewSource = useCallback(
     async (kind: OpenReviewSourceKind, value: string) => {
@@ -2388,8 +2521,19 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
             findings={workspace.findings}
             historyEntries={historyEntries}
             historyHasMore={historyHasMore}
+            historyListRef={historyListRef}
             historyLoading={historyLoading}
             historySource={historySource}
+            historyTabs={
+              !webPanel && historyPR
+                ? {
+                    disabled: switchingHistory || isSwitchingSource,
+                    error: historyError,
+                    onSwitch: switchHistory,
+                    pullRequest: historyPR,
+                  }
+                : undefined
+            }
             keymap={codiffConfig.keymap}
             mode={sidebarMode}
             narrativeNavigation={reviewNavigation}
@@ -2582,6 +2726,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
         ) : (
           <ReviewCodeView
             {...commonReviewProps}
+            captureAnchorRef={captureAnchorRef}
             files={visibleFiles}
             scrollTarget={scrollTarget}
             selectedPath={visibleSelectedPath}
