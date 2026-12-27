@@ -18,6 +18,7 @@ import {
   useInboxSubscriptions,
 } from '../../data/inbox.ts';
 import { MarkdownEditor } from '../LazyMarkdownEditor.tsx';
+import { ReviewTimeline as CommentTimeline } from '../review/ReviewTimeline.tsx';
 import {
   commentSnoozes,
   decisionFor,
@@ -43,6 +44,7 @@ import {
   useOperation,
 } from './Parts.tsx';
 import { ThreadLink } from './ReviewThreads.tsx';
+import { discussionTimeline, type useDiscussion } from './useDiscussion.ts';
 
 type Props = Actions & { item: InboxItem };
 function ReviewThreadRow({ item, notify }: Pick<Props, 'item' | 'notify'>) {
@@ -301,7 +303,7 @@ function DecisionGuide({
   );
 }
 
-function ReviewReport({
+export function ReviewReport({
   item,
   loading,
   notify,
@@ -378,6 +380,7 @@ function ReviewReport({
 
 export function Details({
   close,
+  discussion,
   embedded = false,
   item,
   loading,
@@ -386,6 +389,7 @@ export function Details({
   queue,
   show,
 }: Props & {
+  discussion?: ReturnType<typeof useDiscussion>;
   embedded?: boolean;
   loading?: boolean;
   queue?: (items: ReadonlyArray<InboxItem>) => Promise<void>;
@@ -447,6 +451,31 @@ export function Details({
         </div>
         <Meta item={item} />
       </div>
+      {discussion && (
+        <div className="ib-timeline">
+          <CommentTimeline
+            busy={busy || !!loading}
+            data={discussionTimeline(discussion, item.url, true)}
+            edit={(target) => {
+              if (target.kind === 'reply') {
+                show({ item, page: 'review', replyId: target.entry.id });
+              }
+            }}
+            head={item.headSha}
+            locate={(path, line) =>
+              void open(item, { finding: { body: '', line, path, title: path } })
+            }
+            onResolve={(entry) => {
+              if (entry.resolve) {
+                void run(entry.resolve);
+              }
+            }}
+            pending={[]}
+            quote={(entry) => show({ item, page: 'review', replyId: entry.id })}
+          />
+          {error}
+        </div>
+      )}
       <ReviewTimeline item={item} />
       <DecisionGuide item={item} loading={loading} open={open} />
       {stored && <ReviewThreadRow item={item} notify={notify} />}
@@ -497,7 +526,7 @@ export function Details({
         <span className="ib-sub">Waiting for Codex to release the thread</span>
       )}
       {item.reviewError && !reviewJob && <p className="ib-error">{item.reviewError}</p>}
-      {error}
+      {!discussion && error}
       <ReviewReport item={item} loading={loading} notify={notify} open={open} />
     </div>
   );

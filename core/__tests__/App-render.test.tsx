@@ -8404,3 +8404,106 @@ test('Device filters keep hidden threads out of counts, ordinary Done and triage
   expect(inbox).toHaveBeenCalledWith({ notificationOwners: ['team', 'other'], verb: 'settings' });
   expect(inbox).not.toHaveBeenCalledWith(expect.objectContaining({ verb: 'notification-preview' }));
 });
+
+test('Inbox keeps replies since my GitHub review visible in Details and while writing feedback', async () => {
+  const author = { login: 'sam' };
+  const inline = {
+    canReply: true,
+    canResolve: true,
+    filePath: 'src/app.ts',
+    line: 1,
+    outdated: false,
+    resolved: false,
+    rootId: 1,
+    threadId: 'one',
+  };
+  const read = vi.fn(async () => ({
+    entries: [
+      ...Array.from({ length: 12 }, (_, i) => ({
+        author,
+        body: 'Old note ' + i,
+        id: 'issue:' + i,
+        submittedAt: '01',
+      })),
+      {
+        author: { login: 'me' },
+        body: 'Can this handle empty names?',
+        id: 'github:1',
+        inline,
+        submittedAt: '02',
+      },
+      { author, body: 'Should we return zero?', id: 'github:2', inline, submittedAt: '04' },
+      { author: { login: 'ci[bot]' }, body: 'Build succeeded', id: 'issue:77', submittedAt: '05' },
+      { author: { login: 'leo' }, body: 'Do we need a test?', id: 'issue:78', submittedAt: '06' },
+    ],
+    lastReviewedAt: '03',
+    unavailable: [],
+  }));
+  const action = vi.fn(async () => {});
+  const inbox = vi.fn(async (_request: InboxRequest) => inboxSnapshot);
+  window.codiff = createCodiffMock({
+    actOnPullRequestThread: action,
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+    readPullRequestDiscussion: read,
+  });
+  await using app = await renderReact(<App />);
+  const panel = () => app.container.querySelector<HTMLElement>('.ib-details')!;
+  const notes = () => [...panel().querySelectorAll('article.ib-timeline-note')];
+  const click = async (node: Element) => {
+    expect(panel().contains(node)).toBe(true);
+    await act(async () => (node as HTMLButtonElement).click());
+  };
+  await waitFor(() => expect(panel().textContent).toContain('Should we return zero?'));
+  expect(panel().textContent).toContain('Do we need a test?');
+  expect(panel().textContent).toContain('Can this handle empty names?');
+  expect(panel().textContent).not.toContain('Build succeeded');
+  expect(notes()).toHaveLength(3);
+  expect(panel().querySelector('.ib-earlier')?.textContent).toContain('12');
+  await click(panel().querySelector('.ib-earlier')!);
+  expect(notes()).toHaveLength(8);
+  expect(panel().textContent).toContain('Old note 7');
+  expect(panel().textContent).not.toContain('Old note 6');
+  await click(panel().querySelector('.ib-earlier')!);
+  expect(notes()).toHaveLength(13);
+  await click(panel().querySelector('[aria-expanded=true].ib-earlier')!);
+  expect(notes()).toHaveLength(3);
+  await click(notes()[1].querySelector('.ib-timeline-link')!);
+  await waitFor(() => expect(inboxEditor(app.container, 'Comment draft')).toBeTruthy());
+  expect(panel().textContent).toContain('Reply to sam');
+  expect(read).toHaveBeenCalledTimes(1);
+  const editor = inboxEditor(app.container, 'Comment draft');
+  await editMarkdown(editor, 'Yes, return zero.');
+  await submitEditor(editor);
+  await waitFor(() =>
+    expect(action).toHaveBeenCalledWith({
+      action: 'reply',
+      body: 'Yes, return zero.',
+      rootId: 1,
+      threadId: 'one',
+      url: inboxPR.url,
+    }),
+  );
+  await waitFor(() => expect(inboxEditor(app.container)?.textContent).toBe(inboxPR.feedback));
+  const review = inboxEditor(app.container);
+  await editMarkdown(review, 'My changes');
+  await click(notes()[2].querySelector('.ib-timeline-link')!);
+  await waitFor(() => expect(inboxEditor(app.container, 'Comment draft')).toBeTruthy());
+  const comment = inboxEditor(app.container, 'Comment draft');
+  await editMarkdown(comment, 'Yes please');
+  await submitEditor(comment);
+  await waitFor(() =>
+    expect(action).toHaveBeenCalledWith({
+      action: 'comment',
+      body: '@leo Yes please',
+      url: inboxPR.url,
+    }),
+  );
+  await waitFor(() => expect(inboxEditor(app.container)?.textContent).toBe('My changes'));
+  expect(inbox.mock.calls.some(([r]) => r.verb === 'review' || r.verb === 'open')).toBe(false);
+  await click(panel().querySelector('[aria-label="Close"]')!);
+  await clickDetailAction(app.container, 'Write review');
+  await waitFor(() => expect(inboxEditor(app.container)?.textContent).toBe('My changes'));
+  expect(panel().textContent).toContain('Should we return zero?');
+  expect(panel().textContent).toContain('Request changes');
+});

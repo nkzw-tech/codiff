@@ -24,7 +24,7 @@ test('GitHub discussion joins every page, preserves replies and scopes actions t
 const fs=require('node:fs');
 const args=process.argv.slice(2);
 const response=value=>process.stdout.write(JSON.stringify(value));
-const page=(id,number,isResolved)=>({data:{repository:{pullRequest:{reviewThreads:{nodes:[{id,isResolved,viewerCanResolve:!isResolved,viewerCanReply:true,comments:{nodes:[{databaseId:number}]}}]}}}}});
+const page=(id,number,isResolved)=>({data:{viewer:{login:'alex'},repository:{pullRequest:{reviewThreads:{nodes:[{id,isResolved,viewerCanResolve:!isResolved,viewerCanReply:true,comments:{nodes:[{databaseId:number}]}}]}}}}});
 if(args.includes('POST')){
   fs.appendFileSync('writes',args.join(' ')+fs.readFileSync(0,'utf8'));
   response({});
@@ -36,14 +36,15 @@ else if(args.includes('graphql')){
   if(args.includes('number=99'))process.exit(1);
   response([page('A',40,true),page('B',50,false)]);
 }else if(args.at(-1).includes('/issues/'))response([[{id:1,created_at:'01',body:'Hello',user:{type:'Bot',login:'ci'}}],[{id:2,created_at:'05',body:'Follow up'}]]);
-else if(args.at(-1).includes('/reviews?'))response([[{id:1,submitted_at:'03',body:'Changes here',user:{type:'Bot',login:'ci'},state:'CHANGES_REQUESTED'},{id:3,state:'PENDING',body:'Private'},{id:5,submitted_at:'07',state:'APPROVED',body:''}]]);
-else response([[{id:40,user:{type:'Bot',login:'ci'},body:'Old',path:'a.ts',original_line:42,created_at:'02'},{id:50,subject_type:'file',path:'b.ts',body:'New',created_at:'04'}],[{id:51,in_reply_to_id:50,body:'Reply',path:'b.ts',created_at:'06'}]]);
+else if(args.at(-1).includes('/reviews?'))response([[{id:1,submitted_at:'03',body:'Changes here',user:{type:'Bot',login:'ci'},state:'CHANGES_REQUESTED'},{id:2,submitted_at:'04',state:'COMMENTED',body:'',user:{login:'Alex'}},{id:4,submitted_at:'06',state:'COMMENTED',body:'',user:{login:'alex'}},{id:3,submitted_at:'10',user:{login:'alex'},state:'PENDING',body:'Private'},{id:5,submitted_at:'07',state:'APPROVED',body:''}]]);
+else response([[{id:40,user:{type:'Bot',login:'ci'},body:'Old',path:'a.ts',original_line:42,created_at:'02'},{id:50,pull_request_review_id:2,subject_type:'file',path:'b.ts',body:'New',created_at:'04'}],[{id:51,pull_request_review_id:4,in_reply_to_id:50,body:'Reply',path:'b.ts',created_at:'06'}]]);
 `,
   );
   await chmod(gh, 0o755);
   await using _env = createTemporaryEnvironment({ CODIFF_GH_PATH: gh });
   const url = 'https://github.com/owner/project/pull/9';
-  const { entries, unavailable } = await readPullRequestDiscussion(dir.path, url);
+  const { entries, unavailable, lastReviewedAt } = await readPullRequestDiscussion(dir.path, url);
+  expect(lastReviewedAt).toBe('04');
   expect(unavailable).toEqual([]);
   expect(entries.map((e) => e.id)).toEqual([
     'issue:1',
@@ -73,9 +74,12 @@ else response([[{id:40,user:{type:'Bot',login:'ci'},body:'Old',path:'a.ts',origi
   ).rejects.toThrow('no longer');
   await actOnPullRequestThread(dir.path, { ...thread, action: 'resolve' });
   await actOnPullRequestThread(dir.path, { ...thread, action: 'reply', body: 'Good point.' });
+  await actOnPullRequestThread(dir.path, { action: 'comment', body: '@alex Confirmed.', url });
   const writes = await readFile(join(dir.path, 'writes'), 'utf8');
   expect(writes).toContain('id=B');
   expect(writes).not.toContain('id=A');
   expect(writes).toContain('repos/owner/project/pulls/9/comments/50/replies');
   expect(writes).toContain('Good point.');
+  expect(writes).toContain('repos/owner/project/issues/9/comments');
+  expect(writes).toContain('@alex Confirmed.');
 });

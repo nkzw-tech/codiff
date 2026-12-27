@@ -432,6 +432,7 @@ type Destination = {
   finding?: InboxFinding;
   page: Detail;
   previousDraft?: string;
+  replyId?: string;
 };
 export type OpenTarget = InboxItem | Pick<InboxItem, 'id' | 'repo'>;
 type Panel =

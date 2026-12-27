@@ -5,7 +5,6 @@ import type { InboxItem } from '../../../inbox.ts';
 import type { ReviewComment } from '../../../lib/app-types.ts';
 import { isDraftFromEarlierRevision } from '../../../lib/review-comments.ts';
 import type {
-  PullRequestDiscussionEntry,
   PullRequestReviewEvent,
   PullRequestReviewStatus,
   ReviewSummaryDraft,
@@ -17,11 +16,11 @@ import { MergePanelView } from '../MergePanel.tsx';
 import { RequestHeading } from '../review/RequestHeading.tsx';
 import { nonDefaultTarget, MergeTargetWarning, RevisionNotice } from '../review/ReviewNotices.tsx';
 import { ReviewPanel } from '../review/ReviewPanel.tsx';
-import type { TimelineEntry } from '../review/ReviewTimeline.tsx';
 import { usePanelClose } from '../review/useOperation.tsx';
+import { ReviewReport } from './Activity.tsx';
 import { checkSummary, message, type Actions } from './model.ts';
 import { CheckList, Status, Title, useOperation } from './Parts.tsx';
-import type { useDiscussion } from './useDiscussion.ts';
+import { discussionTimeline, type useDiscussion } from './useDiscussion.ts';
 
 export type ReviewContext = {
   discard: (id: string) => void;
@@ -67,8 +66,10 @@ export function ReviewComposer({
   latest,
   locate,
   notify,
+  open,
   previousDraft,
   refreshRevision,
+  replyId,
   side,
 }: {
   context?: ReviewContext;
@@ -77,9 +78,25 @@ export function ReviewComposer({
   keymap: CodiffKeymap;
   locate: (item: InboxItem, path: string, line?: number) => void;
   previousDraft?: string;
+  replyId?: string;
   side: boolean;
 } & Props) {
-  const timeline = side && context;
+  const recent = !side && !!window.codiff.readPullRequestDiscussion;
+  const timeline =
+    (side && context) || recent
+      ? {
+          ...discussionTimeline(data, item.url, recent, context?.resolve),
+          discard: context?.discard,
+          edit: context?.edit,
+          locate: (path: string, line?: number) => {
+            if (recent) {
+              void open(item, { finding: { body: '', line, path, title: path } });
+            } else {
+              locate(item, path, line);
+            }
+          },
+        }
+      : undefined;
   const { invoke } = useInboxActions();
   const scope = context?.draftScope;
   const [persisted] = useState(() => {
@@ -167,43 +184,6 @@ export function ReviewComposer({
   ) {
     selectAction('REQUEST_CHANGES');
   }
-  const reply = async (entry: PullRequestDiscussionEntry, body: string) => {
-    const thread = entry.inline;
-    if (!thread?.threadId || !window.codiff.actOnPullRequestThread) {
-      throw new Error('Cannot reply to this thread.');
-    }
-    await window.codiff.actOnPullRequestThread({
-      action: 'reply',
-      body,
-      rootId: thread.rootId,
-      threadId: thread.threadId,
-      url: item.url,
-    });
-    data.reload();
-  };
-  const resolve = async (entry: PullRequestDiscussionEntry) => {
-    const thread = entry.inline;
-    if (!thread?.threadId || !window.codiff.actOnPullRequestThread || !data.value) {
-      throw new Error('Cannot resolve this thread.');
-    }
-    await window.codiff.actOnPullRequestThread({
-      action: 'resolve',
-      rootId: thread.rootId,
-      threadId: thread.threadId,
-      url: item.url,
-    });
-    const ids = new Set<string>();
-    const entries = data.value.entries.map((current) => {
-      if (current.inline?.rootId !== thread.rootId) {
-        return current;
-      }
-      ids.add(current.id);
-      return { ...current, inline: { ...current.inline, resolved: true } };
-    });
-    data.save({ ...data.value, entries });
-    context?.resolve(ids);
-    data.reload();
-  };
   const close = usePanelClose(closePanel);
   const submit = async (event: PullRequestReviewEvent, text?: string) => {
     if (context) {
@@ -226,11 +206,13 @@ export function ReviewComposer({
         verb: 'review',
       });
     }
+    if (recent) {
+      data.reload();
+    }
     edit(undefined);
     close();
     notify(outcomes[event] + ' · #' + item.number);
   };
-  const { failure, reload, value } = data;
   const target = latest ?? item;
   const terminal =
     item.closed || item.status === 'merged' || target.closed || target.status === 'merged';
@@ -245,6 +227,7 @@ export function ReviewComposer({
       earlier={!!earlier}
       head={item.headSha}
       heading={<RequestHeading item={item} />}
+      initialReplyId={replyId}
       keymap={keymap}
       pending={context?.pending ?? []}
       readDraft={() =>
@@ -253,9 +236,16 @@ export function ReviewComposer({
       refreshRevision={
         stale ? () => refreshRevision(latest, currentDraft ?? previousDraft) : undefined
       }
+      report={
+        recent && (
+          <div className="ib-stack ib-compose-report">
+            <ReviewReport item={item} notify={notify} open={open} />
+          </div>
+        )
+      }
       saveError={saveError || persisted.error}
       selectAction={selectAction}
-      side={side}
+      side={side || recent}
       status={context?.status}
       submit={submit}
       submitting={context?.submitting}
@@ -267,40 +257,7 @@ export function ReviewComposer({
         />
       }
       terminal={terminal}
-      timeline={
-        timeline
-          ? {
-              discard: timeline.discard,
-              edit: timeline.edit,
-              entries:
-                value?.entries.map((entry): TimelineEntry => {
-                  const { inline } = entry;
-                  if (!inline) {
-                    return entry;
-                  }
-                  return {
-                    ...entry,
-                    reply: inline.canReply ? (body) => reply(entry, body) : undefined,
-                    resolve:
-                      inline.canResolve && !inline.resolved ? () => resolve(entry) : undefined,
-                    thread: {
-                      id: String(inline.rootId),
-                      resolved: inline.resolved,
-                      root: entry.id === 'github:' + inline.rootId,
-                    },
-                  };
-                }) ?? [],
-              error:
-                failure ||
-                (value?.unavailable.length
-                  ? 'Could not load ' + value.unavailable.join(', ') + '.'
-                  : undefined),
-              loading: !value && !!window.codiff.readPullRequestDiscussion,
-              locate: (file, line) => locate(item, file, line),
-              reload,
-            }
-          : undefined
-      }
+      timeline={timeline}
       update={update}
     />
   );

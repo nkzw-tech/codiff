@@ -274,6 +274,7 @@ function Surfaces({
           locate={locate}
           previousDraft={screen.previousDraft}
           refreshRevision={refreshRevision}
+          replyId={screen.replyId}
           side={!inInbox}
         />
       );
@@ -623,6 +624,29 @@ export function useInboxWorkspace({
     document.addEventListener('keydown', route);
     return () => document.removeEventListener('keydown', route);
   }, [config.keymap, visible, screen, onBoard, show, supported, switchMode]);
+  const inboxReview =
+    visible && enabled && screen?.page === 'review' && window.codiff.readPullRequestDiscussion
+      ? screen
+      : undefined;
+  const renderSurface = (data: ReturnType<typeof useDiscussion>) =>
+    screen &&
+    loaded &&
+    !focus && (
+      <Surfaces
+        {...props}
+        config={config}
+        ctx={review}
+        discussion={data}
+        inInbox={visible}
+        key={'id' in screen ? [screen.page, screen.id, screen.headSha].join(':') : screen.page}
+        loading={!!loading}
+        locate={(item, path, line) => locate(item, { body: '', line, path, title: path })}
+        pr={pr}
+        reason={reason}
+        refreshRevision={refreshRevision}
+        screen={screen}
+      />
+    );
   // Loading, error and loaded Review layouts have different sibling counts.
   // Keep the Inbox mounted (including its scroll position) across them.
   const view =
@@ -661,6 +685,7 @@ export function useInboxWorkspace({
                       }
                     }}
                     onResizeSidebar={(event) => sidebar.resizeSidebar(event, () => collapse(true))}
+                    review={inboxReview ? { id: inboxReview.id, render: renderSurface } : undefined}
                     sidebarColumns={sidebar.gridTemplateColumns}
                   />
                 )
@@ -670,22 +695,7 @@ export function useInboxWorkspace({
             </div>
           </section>
         )}
-        {screen && loaded && !focus && (
-          <Surfaces
-            {...props}
-            config={config}
-            ctx={review}
-            discussion={discussion}
-            inInbox={visible}
-            key={'id' in screen ? [screen.page, screen.id, screen.headSha].join(':') : screen.page}
-            loading={!!loading}
-            locate={(item, path, line) => locate(item, { body: '', line, path, title: path })}
-            pr={pr}
-            reason={reason}
-            refreshRevision={refreshRevision}
-            screen={screen}
-          />
-        )}
+        {!inboxReview && renderSurface(discussion)}
         {screen && !loaded && error && !visible && (
           <Sheet close={close} title="Inbox unavailable">
             <div className="ib-pad">

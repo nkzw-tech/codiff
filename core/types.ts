@@ -916,14 +916,17 @@ export type PullRequestDiscussionEntry = PullRequestGeneralComment & {
 
 export type PullRequestDiscussion = {
   entries: ReadonlyArray<PullRequestDiscussionEntry>;
+  lastReviewedAt?: string;
   unavailable: ReadonlyArray<string>;
 };
 
-export type PullRequestThreadAction = {
-  rootId: number;
-  threadId: string;
-  url: string;
-} & ({ action: 'resolve' } | { action: 'reply'; body: string });
+export type PullRequestThreadAction =
+  | { action: 'comment'; body: string; url: string }
+  | ({
+      rootId: number;
+      threadId: string;
+      url: string;
+    } & ({ action: 'resolve' } | { action: 'reply'; body: string }));
 
 export type PullRequestGeneralCommentThread = {
   canReply?: boolean;

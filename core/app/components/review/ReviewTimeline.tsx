@@ -10,6 +10,7 @@ import type { PullRequestDiscussionEntry, PullRequestGeneralComment } from '../.
 import { renderComments } from '../BotComments.tsx';
 import { ReadOnlyMarkdownView } from '../ReadOnlyMarkdownView.tsx';
 import { elapsed } from './format.ts';
+import { RecentComments } from './RecentComments.tsx';
 
 export type TimelineEntry = PullRequestGeneralComment & {
   inline?: { filePath: string; line?: number; outdated: boolean };
@@ -24,6 +25,7 @@ export type TimelineData = {
   entries: ReadonlyArray<TimelineEntry>;
   error?: string;
   loading?: boolean;
+  recent?: { lastReviewedAt?: string };
   reload?: () => Promise<void> | void;
 };
 
@@ -61,7 +63,7 @@ export function ReviewTimeline({
   base?: string;
   busy: boolean;
   data: TimelineData;
-  discard: (id: string) => void;
+  discard?: (id: string) => void;
   edit: (target: TimelineEdit) => void;
   focusedCommentId?: string | null;
   focusedCommentRequest?: number;
@@ -91,6 +93,88 @@ export function ReviewTimeline({
     </button>
   );
 
+  const render = (list: ReadonlyArray<TimelineEntry>) =>
+    renderComments(list, (entry, previous) => {
+      const { author, body, id, inline, review, submittedAt } = entry;
+      const { thread } = entry;
+      const root = thread?.root;
+      const continuation = thread && !root && previous?.thread?.id === thread.id;
+      const selected = id === focusedCommentId;
+      const stamp = submittedAt && Date.parse(submittedAt);
+      return (
+        <article
+          className={'ib-timeline-note' + (continuation ? ' ib-continuation' : '')}
+          key={id}
+          ref={selected ? focused : undefined}
+          tabIndex={selected ? -1 : undefined}
+        >
+          <div className="ib-row">
+            <Avatar decorative name={author.login} size="small" url={author.avatarUrl} />
+            <strong>{author.login}</strong>
+            {review && (
+              <span
+                className={
+                  review === 'approved'
+                    ? 'ib-ready'
+                    : review === 'requested changes'
+                      ? 'ib-feedback'
+                      : 'ib-sub'
+                }
+              >
+                {review}
+              </span>
+            )}
+            {typeof stamp === 'number' && Number.isFinite(stamp) && (
+              <time dateTime={submittedAt} title={new Date(stamp).toLocaleString()}>
+                {elapsed(stamp / 1000)}
+              </time>
+            )}
+            <span className="ib-sp" />
+            {root && thread.resolved && !entry.resolve && <span className="ib-sub">Resolved</span>}
+            {root && entry.resolve && (
+              <button
+                className="ib-timeline-link"
+                disabled={busy}
+                onClick={() => onResolve(entry)}
+                type="button"
+              >
+                {thread.resolved ? 'Reopen' : 'Resolve'}
+              </button>
+            )}
+            {entry.update && (
+              <button
+                className="ib-timeline-link"
+                disabled={busy}
+                onClick={() => edit({ entry, kind: 'update' })}
+                type="button"
+              >
+                <PencilSimpleIcon />
+                Edit
+              </button>
+            )}
+            {(!inline || entry.reply) && (
+              <button
+                className="ib-timeline-link"
+                disabled={busy}
+                onClick={() => (entry.reply ? edit({ entry, kind: 'reply' }) : quote(entry))}
+                type="button"
+              >
+                <ArrowBendUpLeftIcon />
+                Reply
+              </button>
+            )}
+          </div>
+          {inline && !continuation && (
+            <div className="ib-row">
+              {path(inline.filePath, inline.outdated ? undefined : inline.line)}
+              {inline.outdated && <span className="ib-sub">Outdated</span>}
+              {thread && !root && <span className="ib-sub">Reply</span>}
+            </div>
+          )}
+          {body && <Body author={author.login} body={body} />}
+        </article>
+      );
+    });
   return (
     <>
       {error && (
@@ -111,89 +195,16 @@ export function ReviewTimeline({
       {!loading && !error && !entries.length && !pending.length && (
         <span className="ib-sub">No comments yet</span>
       )}
-      {renderComments(entries, (entry, previous) => {
-        const { author, body, id, inline, review, submittedAt } = entry;
-        const { thread } = entry;
-        const root = thread?.root;
-        const continuation = thread && !root && previous?.thread?.id === thread.id;
-        const selected = id === focusedCommentId;
-        const stamp = submittedAt && Date.parse(submittedAt);
-        return (
-          <article
-            className={'ib-timeline-note' + (continuation ? ' ib-continuation' : '')}
-            key={id}
-            ref={selected ? focused : undefined}
-            tabIndex={selected ? -1 : undefined}
-          >
-            <div className="ib-row">
-              <Avatar decorative name={author.login} size="small" url={author.avatarUrl} />
-              <strong>{author.login}</strong>
-              {review && (
-                <span
-                  className={
-                    review === 'approved'
-                      ? 'ib-ready'
-                      : review === 'requested changes'
-                        ? 'ib-feedback'
-                        : 'ib-sub'
-                  }
-                >
-                  {review}
-                </span>
-              )}
-              {typeof stamp === 'number' && Number.isFinite(stamp) && (
-                <time dateTime={submittedAt} title={new Date(stamp).toLocaleString()}>
-                  {elapsed(stamp / 1000)}
-                </time>
-              )}
-              <span className="ib-sp" />
-              {root && thread.resolved && !entry.resolve && (
-                <span className="ib-sub">Resolved</span>
-              )}
-              {root && entry.resolve && (
-                <button
-                  className="ib-timeline-link"
-                  disabled={busy}
-                  onClick={() => onResolve(entry)}
-                  type="button"
-                >
-                  {thread.resolved ? 'Reopen' : 'Resolve'}
-                </button>
-              )}
-              {entry.update && (
-                <button
-                  className="ib-timeline-link"
-                  disabled={busy}
-                  onClick={() => edit({ entry, kind: 'update' })}
-                  type="button"
-                >
-                  <PencilSimpleIcon />
-                  Edit
-                </button>
-              )}
-              {(!inline || entry.reply) && (
-                <button
-                  className="ib-timeline-link"
-                  disabled={busy}
-                  onClick={() => (entry.reply ? edit({ entry, kind: 'reply' }) : quote(entry))}
-                  type="button"
-                >
-                  <ArrowBendUpLeftIcon />
-                  Reply
-                </button>
-              )}
-            </div>
-            {inline && !continuation && (
-              <div className="ib-row">
-                {path(inline.filePath, inline.outdated ? undefined : inline.line)}
-                {inline.outdated && <span className="ib-sub">Outdated</span>}
-                {thread && !root && <span className="ib-sub">Reply</span>}
-              </div>
-            )}
-            {body && <Body author={author.login} body={body} />}
-          </article>
-        );
-      })}
+      {data.recent ? (
+        <RecentComments
+          entries={entries}
+          focus={focusedCommentId}
+          lastReviewedAt={data.recent.lastReviewedAt}
+          render={render}
+        />
+      ) : (
+        render(entries)
+      )}
       {pending.length > 0 && (
         <section className="ib-timeline-pending">
           <strong>
@@ -221,7 +232,7 @@ export function ReviewTimeline({
                     disabled={busy}
                     icon={<TrashIcon />}
                     iconOnly
-                    onClick={() => discard(comment.id)}
+                    onClick={() => discard?.(comment.id)}
                     variant="quiet"
                   />
                 </div>

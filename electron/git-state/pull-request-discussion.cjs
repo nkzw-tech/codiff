@@ -7,12 +7,12 @@ const { ghApi, githubOperation, parseGitHubPullRequestUrl } = require('./pull-re
  * @typedef {import('../../core/types.ts').PullRequestThreadAction} ThreadAction
  * @typedef {ReturnType<typeof parseGitHubPullRequestUrl>} PR
  * @typedef {{id: string, isResolved: boolean, viewerCanResolve: boolean, viewerCanReply: boolean, comments: {nodes: Array<{databaseId:number}>}}} Thread
- * @typedef {{id:number, body?:string, user?:{login?:string, avatar_url?:string, type?:string}, created_at?:string, submitted_at?:string, html_url?:string, state?:string, path?:string, line?:number, original_line?:number, subject_type?:string, in_reply_to_id?:number}} Comment
+ * @typedef {{id:number, body?:string, user?:{login?:string, avatar_url?:string, type?:string}, created_at?:string, submitted_at?:string, html_url?:string, state?:string, path?:string, line?:number, original_line?:number, subject_type?:string, in_reply_to_id?:number, pull_request_review_id?:number}} Comment
  */
 
 // Only the root ID is needed here. REST paginates replies independently of
 // thread count and includes file-level comments and outdated lines.
-/** @param {string} root @param {PR} pr @returns {Promise<Map<number,Thread>>} */
+/** @param {string} root @param {PR} pr @returns {Promise<{ threads: Map<number,Thread>, viewer?: string }>} */
 async function readThreads(root, pr) {
   const pages = JSON.parse(
     await ghApi(root, [
@@ -38,7 +38,7 @@ async function readThreads(root, pr) {
       if (id) threads.set(id, thread);
     }
   }
-  return threads;
+  return { threads, viewer: pages[0]?.data?.viewer?.login };
 }
 
 /** @param {string} root @param {string} endpoint @returns {Promise<Array<Comment>>} */
@@ -75,6 +75,8 @@ async function readPullRequestDiscussion(root, url) {
     comments(root, pull + '/comments'),
     readThreads(root, pr),
   ]);
+  const viewer = threads.status === 'fulfilled' ? threads.value.viewer?.toLowerCase() : undefined;
+  let lastReviewedAt;
   const unavailable = [];
   /** @type {Array<Entry>} */
   const entries = [];
@@ -82,8 +84,24 @@ async function readPullRequestDiscussion(root, url) {
     for (const c of general.value) entries.push(entry(c, 'issue:'));
   } else unavailable.push('PR comments');
   if (reviews.status === 'fulfilled') {
+    // Reply-only COMMENTED records must not hide other unanswered questions.
+    const inlineReviews = new Set(
+      inline.status === 'fulfilled'
+        ? inline.value.filter((c) => !c.in_reply_to_id).map((c) => c.pull_request_review_id)
+        : [],
+    );
     for (const c of reviews.value) {
       if (c.state === 'PENDING') continue;
+      // Even an inline-only review with no summary establishes the viewer's cutoff.
+      if (
+        (c.state !== 'COMMENTED' || c.body?.trim() || inlineReviews.has(c.id)) &&
+        viewer &&
+        c.user?.login?.toLowerCase() === viewer &&
+        c.submitted_at &&
+        (!lastReviewedAt || c.submitted_at > lastReviewedAt)
+      ) {
+        lastReviewedAt = c.submitted_at;
+      }
       const review =
         c.state === 'APPROVED'
           ? 'approved'
@@ -99,7 +117,7 @@ async function readPullRequestDiscussion(root, url) {
     if (threads.status === 'rejected' && inline.value.length) unavailable.push('thread status');
     for (const c of inline.value) {
       const rootId = c.in_reply_to_id ?? c.id;
-      const thread = threads.status === 'fulfilled' ? threads.value.get(rootId) : undefined;
+      const thread = threads.status === 'fulfilled' ? threads.value.threads.get(rootId) : undefined;
       entries.push({
         ...entry(c, 'github:'),
         inline: {
@@ -116,14 +134,29 @@ async function readPullRequestDiscussion(root, url) {
     }
   } else unavailable.push('inline comments');
   entries.sort((a, b) => (a.submittedAt ?? '').localeCompare(b.submittedAt ?? ''));
-  return { entries, unavailable };
+  return { entries, lastReviewedAt, unavailable };
 }
 
 /** @param {string} root @param {ThreadAction} request */
 async function actOnPullRequestThread(root, request) {
   const pr = parseGitHubPullRequestUrl(request.url);
+  if (request.action === 'comment') {
+    if (!request.body?.trim()) throw new Error('A comment is required.');
+    await ghApi(
+      root,
+      [
+        '-X',
+        'POST',
+        'repos/' + pr.owner + '/' + pr.repo + '/issues/' + pr.number + '/comments',
+        '--input',
+        '-',
+      ],
+      { body: request.body.trim() },
+    );
+    return;
+  }
   // A node ID alone is global. Match the root to this PR before writing.
-  const thread = (await readThreads(root, pr)).get(request.rootId);
+  const thread = (await readThreads(root, pr)).threads.get(request.rootId);
   if (!thread || thread.id !== request.threadId)
     throw new Error('This thread is no longer available.');
   if (request.action === 'resolve') {

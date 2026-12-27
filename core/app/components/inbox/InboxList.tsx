@@ -7,7 +7,14 @@ import { GitDiffIcon } from '@phosphor-icons/react/GitDiff';
 import { GithubLogoIcon } from '@phosphor-icons/react/GithubLogo';
 import { PulseIcon } from '@phosphor-icons/react/Pulse';
 import { TrayIcon } from '@phosphor-icons/react/Tray';
-import { useEffect, useMemo, useRef, useState, type PointerEventHandler } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type PointerEventHandler,
+} from 'react';
 import type { InboxNotification, InboxItem } from '../../../inbox.ts';
 import { getAgentLabel } from '../../../lib/app-constants.ts';
 import {
@@ -50,6 +57,7 @@ import {
 } from './Notifications.tsx';
 import { Meta, OpenDiffLink, Status, StatusLabel } from './Parts.tsx';
 import { SortMenu } from './SortMenu.tsx';
+import { useDiscussion } from './useDiscussion.ts';
 const sidebarFolders = folders.filter((folder) => folder !== 'inbox' && folder !== 'merged');
 const folderTitle = (folder: Folder) => (folder === 'inbox' ? 'Inbox' : labels[folder]);
 function FolderIcon({ folder }: { folder: Folder }) {
@@ -77,6 +85,7 @@ type ListProps = Actions & {
   notificationFocus?: string;
   onNavigate: () => void;
   onResizeSidebar: PointerEventHandler<HTMLDivElement>;
+  review?: { id: string; render: (data: ReturnType<typeof useDiscussion>) => ReactNode };
   sidebarColumns: string;
 };
 function InboxRow({
@@ -206,6 +215,7 @@ export function InboxList({
   onNavigate,
   onResizeSidebar,
   open,
+  review,
   show,
   sidebarColumns,
 }: ListProps) {
@@ -349,7 +359,7 @@ export function InboxList({
       : undefined;
   const focus = items.find((item) => item.id === focusId);
   const selected = rows.find((item) => item.id === (focus?.id ?? selection)) ?? rows[0];
-  const detail = usePullRequest(selected?.id);
+  const detail = usePullRequest(review?.id ?? selected?.id);
   // Inbox stays mounted in Review. Keep the chosen filters, but drop the search.
   if (hidden && filter.query) {
     setFilter({ ...filter, query: '' });
@@ -378,6 +388,12 @@ export function InboxList({
   const handoff = detail?.notificationId
     ? notifications.find((n) => n.id === detail.notificationId)
     : undefined;
+  const discussion = useDiscussion(
+    !hidden && (review || (!handoff && !noticeFolder)) ? detail?.url : undefined,
+    detail?.headSha + ':' + detail?.updatedAt,
+    !!review,
+    !review,
+  );
   const row = (item: ListItem) => (
     <InboxRow
       item={item}
@@ -387,7 +403,12 @@ export function InboxList({
         item.notificationId ? notifications.find((n) => n.id === item.notificationId) : undefined
       }
       open={open}
-      select={select}
+      select={(id) => {
+        if (review) {
+          close();
+        }
+        select(id);
+      }}
       selected={item.id === selected?.id}
       sharedRepo={!!sharedRepo}
       show={show}
@@ -401,7 +422,15 @@ export function InboxList({
         style={{ gridTemplateColumns: collapsed ? undefined : sidebarColumns }}
       >
         {!collapsed && (
-          <aside className="ib-sidebar" onClick={onNavigate}>
+          <aside
+            className="ib-sidebar"
+            onClick={onNavigate}
+            onClickCapture={() => {
+              if (review) {
+                close();
+              }
+            }}
+          >
             <InboxFolderHeading folded={foldPR} label="pull requests" toggle={togglePR}>
               <button
                 aria-current={!noticeFolder && currentFolder === 'inbox'}
@@ -495,7 +524,7 @@ export function InboxList({
           <div aria-hidden className="sidebar-resizer" onPointerDown={onResizeSidebar} />
         )}
         <div className="ib-stage">
-          {noticeFolder ? (
+          {noticeFolder && !review ? (
             <NotificationList
               {...{
                 close,
@@ -618,7 +647,9 @@ export function InboxList({
                   )}
                 </div>
               </main>
-              {handoff && detail ? (
+              {review ? (
+                review.render(discussion)
+              ) : handoff && detail ? (
                 <NotificationDecision
                   item={detail}
                   loading={!!loading}
@@ -634,6 +665,7 @@ export function InboxList({
                 detail.id === selected.id && (
                   <Details
                     close={close}
+                    discussion={window.codiff.readPullRequestDiscussion ? discussion : undefined}
                     embedded
                     item={detail}
                     key={detail.id}

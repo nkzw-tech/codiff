@@ -4,7 +4,7 @@ import type { ReviewAuthor } from '../../types.ts';
 
 type Comment = { author?: ReviewAuthor; id: string };
 
-function isBot({ author }: Comment) {
+export function isBot({ author }: Comment) {
   return author?.isBot || author?.login.toLowerCase().endsWith('[bot]');
 }
 

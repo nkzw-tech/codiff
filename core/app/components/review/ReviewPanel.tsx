@@ -126,8 +126,8 @@ function ReviewActions({
 }
 
 type PanelDiscussion = TimelineData & {
-  discard: (id: string) => void;
-  edit: (id: string, body: string) => void;
+  discard?: (id: string) => void;
+  edit?: (id: string, body: string) => void;
   locate: (file: string, line?: number) => void;
 };
 
@@ -143,10 +143,12 @@ export function ReviewPanel({
   focusedCommentRequest,
   head,
   heading,
+  initialReplyId,
   keymap,
   pending,
   readDraft,
   refreshRevision,
+  report,
   saveError,
   selectAction,
   side,
@@ -170,10 +172,12 @@ export function ReviewPanel({
   focusedCommentRequest?: number;
   head: string;
   heading: ReactNode;
+  initialReplyId?: string;
   keymap: CodiffKeymap;
   pending: ReadonlyArray<ReviewComment>;
   readDraft?: () => string | undefined;
   refreshRevision?: () => Promise<void>;
+  report?: ReactNode;
   saveError?: string;
   selectAction?: (event: PullRequestReviewEvent) => void;
   side: boolean;
@@ -196,7 +200,10 @@ export function ReviewPanel({
     }
   }, [discussion, focusedCommentId]);
   const [expanded, expand] = useState(false);
-  const [editing, select] = useState<TimelineEdit>();
+  const [editing, select] = useState<TimelineEdit | undefined>(() => {
+    const entry = timeline?.entries.find((e) => e.id === initialReplyId);
+    return entry?.reply ? { entry, kind: 'reply' } : undefined;
+  });
   const [response, write] = useState('');
   // A Tiptap update and the submit shortcut can arrive in one React batch.
   // Read the active editor synchronously, including before the first render of a reply.
@@ -243,7 +250,7 @@ export function ReviewPanel({
         if (current?.body !== editing.comment.body) {
           throw new Error('This comment changed. Reopen it before editing.');
         }
-        timeline.edit(current.id, text);
+        timeline.edit?.(current.id, text);
       } else {
         const current = timeline.entries.find((entry) => entry.id === editing.entry.id);
         const handler = editing.kind === 'update' ? current?.update : current?.reply;
@@ -316,7 +323,13 @@ export function ReviewPanel({
           </>
         )
       }
-      kind={expanded ? 'ib-review ib-review-expanded' : 'ib-review'}
+      kind={
+        expanded
+          ? 'ib-review ib-review-expanded'
+          : timeline?.recent
+            ? 'ib-review ib-details'
+            : 'ib-review'
+      }
       side={side}
       title={terminal ? 'Discuss' : side ? 'Review & discuss' : 'Review'}
     >
@@ -341,7 +354,7 @@ export function ReviewPanel({
             data={{ ...timeline, reload }}
             discard={timeline.discard}
             edit={begin}
-            focusedCommentId={focusedCommentId}
+            focusedCommentId={focusedCommentId ?? initialReplyId}
             focusedCommentRequest={focusedCommentRequest}
             head={head}
             locate={(file, line) => {
@@ -364,6 +377,7 @@ export function ReviewPanel({
         ) : (
           !!pending.length && <span>Includes pending line comments</span>
         )}
+        {report}
       </div>
       <div className="ib-review-compose ib-stack">
         {timeline && (
