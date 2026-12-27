@@ -1708,19 +1708,44 @@ test('readRepositoryState keeps diffs apart when a renamed path has a Unicode li
   });
 });
 
-test('readRepositoryState shows the new symlink when it replaces a path with spaces', async () => {
+test('readRepositoryState treats brackets in a quoted path literally, even when hiding whitespace', async () => {
   await withRepo(async (repo) => {
-    await writeRepoFile(repo, 'team notes.md', 'old notes\n');
+    await git(repo, ['config', 'core.quotePath', 'true']);
+    const path = '日本 [1].md';
+    await writeRepoFile(repo, path, 'notes\n');
+    await writeRepoFile(repo, '日本 1.md', 'draft\n');
     await commitAll(repo, 'initial commit');
-    await rm(join(repo, 'team notes.md'));
-    await symlink('README.md', join(repo, 'team notes.md'));
+    await writeRepoFile(repo, path, '  notes\n');
+    await writeRepoFile(repo, '日本 1.md', 'published\n');
 
     const state = await readRepositoryState(repo);
+    const patch = state.files.find((file) => file.path === path)?.sections[0].patch;
+    expect(patch).toContain('+  notes');
+    expect(patch).not.toContain('+published');
 
-    // Git also writes a patch that deletes the old file. The app renders the first patch only.
-    expect(state.files[0].sections[0].patch.split('\n')[1]).toBe('new file mode 120000');
+    // Git omits whitespace-only changes from the shared diff, forcing a per-file lookup.
+    const hidden = await readRepositoryState(repo, undefined, { showWhitespace: false });
+    expect(hidden.files.find((file) => file.path === path)?.sections[0].patch).toBe('');
   });
 });
+
+test.each(['team notes.md', '日本 notes.md', '日本\t"notes"\u0007\v.md'])(
+  'readRepositoryState shows the new symlink when it replaces %j',
+  async (path) => {
+    await withRepo(async (repo) => {
+      await git(repo, ['config', 'core.quotePath', 'true']);
+      await writeRepoFile(repo, path, 'old notes\n');
+      await commitAll(repo, 'initial commit');
+      await rm(join(repo, path));
+      await symlink('README.md', join(repo, path));
+
+      const state = await readRepositoryState(repo);
+
+      // Git also writes a patch that deletes the old file. The app renders the first patch only.
+      expect(state.files[0].sections[0].patch.split('\n')[1]).toBe('new file mode 120000');
+    });
+  },
+);
 
 test('readWorkingTreeState reports staged and unstaged deletions', async () => {
   await withRepo(async (repo) => {

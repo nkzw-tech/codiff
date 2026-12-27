@@ -664,7 +664,7 @@ const getPatch = async (repoRoot, item, kind, options = {}) => {
             item.path,
           ]
         : ['diff', '--patch', '--no-ext-diff', ...whitespaceArgs, '--', item.path];
-  const rawPatch = await git(repoRoot, args);
+  const rawPatch = await git(repoRoot, ['--literal-pathspecs', ...args]);
   const diffStart = item.status === 'conflicted' ? rawPatch.indexOf('diff --git ') : -1;
   const patch =
     item.status !== 'conflicted' ? rawPatch : diffStart === -1 ? '' : rawPatch.slice(diffStart);

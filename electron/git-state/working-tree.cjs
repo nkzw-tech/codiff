@@ -32,17 +32,35 @@ const {
  * @typedef {'staged' | 'unstaged'} WorkingTreeSectionKind
  */
 
-/** @param {string} value @returns {string | null} The path, or null when JSON cannot decode Git's escapes. */
+const gitPathEscapes = new Map([
+  ['a', '\u0007'],
+  ['b', '\b'],
+  ['f', '\f'],
+  ['n', '\n'],
+  ['r', '\r'],
+  ['t', '\t'],
+  ['v', '\v'],
+]);
+
+/** @param {string} value */
 const unquoteGitPath = (value) => {
   if (!value.startsWith('"')) {
     return value;
   }
 
-  try {
-    return JSON.parse(value);
-  } catch {
-    return null;
-  }
+  // Git quotes UTF-8 bytes individually. Decode adjacent octal escapes together
+  // and consume escaped backslashes before interpreting any following digits.
+  return value.slice(1, -1).replace(/(?:\\[0-3][0-7]{2})+|\\(.)/g, (escape, character) => {
+    if (character) {
+      return gitPathEscapes.get(character) ?? character;
+    }
+
+    const bytes = escape
+      .split('\\')
+      .slice(1)
+      .map((octal) => Number.parseInt(octal, 8));
+    return Buffer.from(bytes).toString('utf8');
+  });
 };
 
 /**
@@ -58,7 +76,7 @@ const getPatchPath = (patch) => {
   const moved = metadata.match(/\n(?:rename|copy) to ([^\n]+)/);
   return moved
     ? unquoteGitPath(moved[1])
-    : unquoteGitPath(paths.slice((paths.length + 1) / 2))?.slice('b/'.length);
+    : unquoteGitPath(paths.slice((paths.length + 1) / 2)).slice('b/'.length);
 };
 
 /** @param {string} rawPatch @returns {Map<string, {binary: boolean; patch: string}>} */
