@@ -32,9 +32,7 @@ const {
  * @typedef {'staged' | 'unstaged'} WorkingTreeSectionKind
  */
 
-const diffGitHeaderPattern = /^diff --git (.+)$/;
-
-/** @param {string} value */
+/** @param {string} value @returns {string | null} The path, or null when JSON cannot decode Git's escapes. */
 const unquoteGitPath = (value) => {
   if (!value.startsWith('"')) {
     return value;
@@ -43,67 +41,32 @@ const unquoteGitPath = (value) => {
   try {
     return JSON.parse(value);
   } catch {
-    return value.slice(1, value.endsWith('"') ? -1 : undefined);
-  }
-};
-
-/** @param {string} line */
-const splitDiffGitHeader = (line) => {
-  const match = line.match(diffGitHeaderPattern);
-  if (!match) {
     return null;
   }
-
-  const paths = [];
-  let index = 0;
-  const value = match[1];
-  while (index < value.length && paths.length < 2) {
-    while (value[index] === ' ') {
-      index += 1;
-    }
-
-    if (value[index] === '"') {
-      let end = index + 1;
-      let escaped = false;
-      while (end < value.length) {
-        const char = value[end];
-        if (char === '"' && !escaped) {
-          end += 1;
-          break;
-        }
-        escaped = char === '\\' && !escaped;
-        if (char !== '\\') {
-          escaped = false;
-        }
-        end += 1;
-      }
-      paths.push(unquoteGitPath(value.slice(index, end)));
-      index = end;
-      continue;
-    }
-
-    const end = value.indexOf(' ', index);
-    if (end === -1) {
-      paths.push(value.slice(index));
-      break;
-    }
-
-    paths.push(value.slice(index, end));
-    index = end + 1;
-  }
-
-  return paths.length === 2 ? paths : null;
 };
 
-/** @param {string} path */
-const stripGitDiffPrefix = (path) =>
-  path.startsWith('a/') || path.startsWith('b/') ? path.slice(2) : path;
+/**
+ * Git does not quote spaces, so `diff --git a/x b/x` cannot be split on them.
+ * Renames and copies name both paths on their own lines. Otherwise both sides
+ * name the same path, so the separator is the middle of the header.
+ *
+ * @param {string} patch
+ */
+const getPatchPath = (patch) => {
+  const [metadata] = patch.split('\n@@', 1);
+  const paths = metadata.split('\n', 1)[0].slice('diff --git '.length);
+  const moved = metadata.match(/\n(?:rename|copy) to ([^\n]+)/);
+  return moved
+    ? unquoteGitPath(moved[1])
+    : unquoteGitPath(paths.slice((paths.length + 1) / 2))?.slice('b/'.length);
+};
 
 /** @param {string} rawPatch @returns {Map<string, {binary: boolean; patch: string}>} */
 const splitPatchByPath = (rawPatch) => {
   const patches = new Map();
   const starts = [];
-  const pattern = /^diff --git .+$/gm;
+  // The `m` flag would also match after a carriage return inside a changed line.
+  const pattern = /(?<=^|\n)diff --git /g;
   let match;
 
   while ((match = pattern.exec(rawPatch))) {
@@ -114,14 +77,9 @@ const splitPatchByPath = (rawPatch) => {
     const start = starts[index];
     const end = starts[index + 1] ?? rawPatch.length;
     const patch = rawPatch.slice(start, end);
-    const header = patch.slice(0, patch.indexOf('\n') === -1 ? patch.length : patch.indexOf('\n'));
-    const paths = splitDiffGitHeader(header);
-    const path = paths ? stripGitDiffPrefix(paths[1]) : null;
+    const path = getPatchPath(patch);
     if (path) {
-      patches.set(path, {
-        binary: BINARY_DIFF_MARKER.test(patch),
-        patch,
-      });
+      patches.set(path, { binary: BINARY_DIFF_MARKER.test(patch), patch });
     }
   }
 
@@ -136,10 +94,20 @@ const splitPatchByPath = (rawPatch) => {
  */
 const readPatchMap = async (repoRoot, kind, options = {}) => {
   const whitespaceArgs = getWhitespaceDiffArgs(options);
-  const args =
-    kind === 'staged'
-      ? ['diff', '--cached', '--patch', '--no-ext-diff', ...whitespaceArgs]
-      : ['diff', '--patch', '--no-ext-diff', ...whitespaceArgs];
+  const args = [
+    'diff',
+    ...(kind === 'staged' ? ['--cached'] : []),
+    '--patch',
+    '--no-ext-diff',
+    // Leave out unmerged paths, because Git lists them without a patch.
+    '--diff-filter=u',
+    // Override `diff.submodule`, because its other formats are not patches of the submodule path.
+    '--submodule=short',
+    // Override prefix settings such as `diff.noprefix`, so paths are parsed reliably.
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    ...whitespaceArgs,
+  ];
   return splitPatchByPath(await git(repoRoot, args));
 };
 

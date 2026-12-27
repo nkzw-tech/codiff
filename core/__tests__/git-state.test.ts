@@ -1545,6 +1545,183 @@ test('readWorkingTreeState keeps rename metadata and the renamed index baseline'
   });
 });
 
+test('readRepositoryState keeps diffs apart when a path with spaces ends in another path', async () => {
+  await withRepo(async (repo) => {
+    await writeRepoFile(repo, 'report.md', 'old report\n');
+    await writeRepoFile(repo, 'summary report.md', 'old summary\n');
+    await commitAll(repo, 'initial commit');
+    await writeRepoFile(repo, 'report.md', 'new report\n');
+    await writeRepoFile(repo, 'summary report.md', 'new summary\n');
+
+    const state = await readRepositoryState(repo);
+
+    expect(state.files.map((file) => file.path)).toEqual(['report.md', 'summary report.md']);
+    expect(state.files[0].sections[0].patch).toContain('+new report');
+    expect(state.files[1].sections[0].patch).toContain('+new summary');
+  });
+});
+
+test('readRepositoryState keeps diffs apart when a renamed path has spaces', async () => {
+  await withRepo(async (repo) => {
+    // Splitting this rename in the middle and removing the prefix would give `mary report.md`.
+    await writeRepoFile(repo, 'Q report.md', 'summary\n');
+    await writeRepoFile(repo, 'mary report.md', 'old mary\n');
+    await writeRepoFile(repo, 'report.md', 'old report\n');
+    await commitAll(repo, 'initial commit');
+    await git(repo, ['mv', 'Q report.md', 'summary report.md']);
+    await writeRepoFile(repo, 'mary report.md', 'new mary\n');
+    await writeRepoFile(repo, 'report.md', 'new report\n');
+    await git(repo, ['add', '--all']);
+
+    const state = await readRepositoryState(repo);
+    const patches = Object.fromEntries(
+      state.files.map((file) => [file.path, file.sections[0].patch]),
+    );
+
+    expect(patches['mary report.md']).toContain('+new mary');
+    expect(patches['report.md']).toContain('+new report');
+    expect(patches['summary report.md']).toContain('rename to summary report.md');
+  });
+});
+
+test('readRepositoryState keeps diffs apart when Git omits path prefixes', async () => {
+  await withRepo(async (repo) => {
+    await git(repo, ['config', 'diff.noprefix', 'true']);
+    await writeRepoFile(repo, 'app.ts', 'old root\n');
+    await writeRepoFile(repo, 'b/app.ts', 'old nested\n');
+    await commitAll(repo, 'initial commit');
+    await writeRepoFile(repo, 'app.ts', 'new root\n');
+    await writeRepoFile(repo, 'b/app.ts', 'new nested\n');
+
+    const state = await readRepositoryState(repo);
+    const patches = Object.fromEntries(
+      state.files.map((file) => [file.path, file.sections[0].patch]),
+    );
+
+    expect(patches['app.ts']).toContain('+new root');
+    expect(patches['b/app.ts']).toContain('+new nested');
+  });
+});
+
+test('readRepositoryState keeps unmerged paths out of staged diffs', async () => {
+  await withRepo(async (repo) => {
+    // Git does not quote unmerged paths, so this one adds a line that looks like a diff header.
+    const conflictPath = 'z\ndiff --git a/guide.md b/guide.md';
+    await writeRepoFile(repo, 'guide.md', 'old guide\n');
+    await writeRepoFile(repo, conflictPath, 'base\n');
+    await commitAll(repo, 'initial commit');
+    await git(repo, ['checkout', '-b', 'topic']);
+    await writeRepoFile(repo, conflictPath, 'theirs\n');
+    await commitAll(repo, 'topic report');
+    await git(repo, ['checkout', '-']);
+    await writeRepoFile(repo, conflictPath, 'ours\n');
+    await commitAll(repo, 'main report');
+    await expect(git(repo, ['merge', 'topic'])).rejects.toThrow();
+    await writeRepoFile(repo, 'guide.md', 'new guide\n');
+    await git(repo, ['add', 'guide.md']);
+
+    const state = await readRepositoryState(repo);
+    const guide = state.files.find((file) => file.path === 'guide.md');
+
+    expect(guide?.sections[0].patch).toContain('+new guide');
+    expect(guide?.sections[0].patch).not.toContain('Unmerged path');
+  });
+});
+
+test.each(['log', 'diff'])(
+  'readRepositoryState keeps submodule changes out of other diffs with diff.submodule=%s',
+  async (format) => {
+    await withRepo(async (repo) => {
+      const submodule = join(repo, 'vendor');
+      await git(repo, ['config', 'diff.submodule', format]);
+      await writeRepoFile(repo, 'guide.md', 'old guide\n');
+      await git(repo, ['init', 'vendor']);
+      await git(submodule, ['config', 'user.name', 'Codiff Test']);
+      await git(submodule, ['config', 'user.email', 'codiff@example.com']);
+      await writeRepoFile(submodule, 'readme.md', 'vendor guide\n');
+      await commitAll(submodule, 'add readme');
+      await commitAll(repo, 'initial commit');
+      await git(submodule, ['mv', 'readme.md', 'guide.md']);
+      await commitAll(submodule, 'rename readme');
+      await writeRepoFile(repo, 'guide.md', 'new guide\n');
+
+      const state = await readRepositoryState(repo);
+      const guide = state.files.find((file) => file.path === 'guide.md');
+      const vendor = state.files.find((file) => file.path === 'vendor');
+
+      expect(guide?.sections[0].patch).toContain('+new guide');
+      expect(guide?.sections[0].patch).not.toContain('Submodule');
+      expect(guide?.sections[0].patch).not.toContain('vendor');
+      expect(vendor?.sections[0].patch).toContain('+Subproject commit');
+    });
+  },
+);
+
+test('readRepositoryState keeps text after a carriage return that looks like a diff header', async () => {
+  await withRepo(async (repo) => {
+    await writeRepoFile(repo, 'log.txt', 'old\n');
+    await commitAll(repo, 'initial commit');
+    await writeRepoFile(repo, 'log.txt', 'first\rdiff --git a/x b/x\nlast\n');
+
+    const state = await readRepositoryState(repo);
+
+    expect(state.files[0].sections[0].patch).toContain('+last');
+  });
+});
+
+test('readRepositoryState keeps diffs apart when a path has a control character', async () => {
+  await withRepo(async (repo) => {
+    const deletePath = 'log\u007f.txt';
+    const backslashPath = String.raw`log\177.txt`;
+    await writeRepoFile(repo, deletePath, 'old delete\n');
+    await writeRepoFile(repo, backslashPath, 'old backslash\n');
+    await commitAll(repo, 'initial commit');
+    await writeRepoFile(repo, deletePath, 'new delete\n');
+    await writeRepoFile(repo, backslashPath, 'new backslash\n');
+
+    const state = await readRepositoryState(repo);
+    const patches = Object.fromEntries(
+      state.files.map((file) => [file.path, file.sections[0].patch]),
+    );
+
+    expect(patches[deletePath]).toContain('+new delete');
+    expect(patches[deletePath]).not.toContain('+new backslash');
+    expect(patches[backslashPath]).toContain('+new backslash');
+    expect(patches[backslashPath]).not.toContain('+new delete');
+  });
+});
+
+test('readRepositoryState keeps diffs apart when a renamed path has a Unicode line separator', async () => {
+  await withRepo(async (repo) => {
+    await git(repo, ['config', 'core.quotePath', 'false']);
+    await writeRepoFile(repo, 'app', 'old app\n');
+    await writeRepoFile(repo, 'draft', 'summary\n');
+    await commitAll(repo, 'initial commit');
+    await writeRepoFile(repo, 'app', 'new app\n');
+    await git(repo, ['mv', 'draft', 'app\u2028notes']);
+    await git(repo, ['add', '--all']);
+
+    const state = await readRepositoryState(repo);
+    const app = state.files.find((file) => file.path === 'app');
+
+    expect(app?.sections[0].patch).toContain('+new app');
+  });
+});
+
+test('readRepositoryState shows the new symlink when it replaces a path with spaces', async () => {
+  await withRepo(async (repo) => {
+    await writeRepoFile(repo, 'team notes.md', 'old notes\n');
+    await commitAll(repo, 'initial commit');
+    await rm(join(repo, 'team notes.md'));
+    await symlink('README.md', join(repo, 'team notes.md'));
+
+    const state = await readRepositoryState(repo);
+
+    // Git also writes a patch that deletes the old file. The app renders the first patch only.
+    expect(state.files[0].sections[0].patch.split('\n')[1]).toBe('new file mode 120000');
+  });
+});
+
 test('readWorkingTreeState reports staged and unstaged deletions', async () => {
   await withRepo(async (repo) => {
     await writeRepoFile(repo, 'staged-delete.txt', 'staged\n');
