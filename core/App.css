@@ -746,7 +746,7 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 }
 .change-matrix {
   display: grid;
-  grid-template-columns: 1fr auto minmax(30%, auto);
+  grid-template-columns: minmax(0, 1fr) minmax(26%, auto) minmax(25%, auto);
   gap: 3px 6px;
   text-align: right;
   align-items: baseline;
@@ -754,6 +754,29 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 .change-matrix > span:first-child,
 .change-matrix > .change-row-label {
   text-align: left;
+}
+.change-scale {
+  display: inline-flex;
+  gap: 2px;
+}
+.change-scale i {
+  width: 6px;
+  height: 9px;
+  border-radius: calc(2px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
+  background: color-mix(in srgb, var(--text) 10%, var(--code-bg));
+}
+.change-scale i[data-active='true'] {
+  background: color-mix(in srgb, var(--text) 65%, var(--code-bg));
+}
+.change-size .change-row-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.change-row-label .change-scale {
+  margin: 0 4px 0 auto;
+  min-width: 0;
 }
 .change-matrix > span:nth-child(-n + 3),
 .change-breakdown .change-matrix > span:nth-child(-n + 5) {
@@ -768,7 +791,14 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
     padding: 9px;
   }
   .change-matrix {
+    grid-template-columns: minmax(0, 1fr) minmax(23%, auto) minmax(23%, auto);
     column-gap: 4px;
+  }
+  .change-row-label .change-scale {
+    margin-right: 0;
+  }
+  .change-scale i {
+    width: 4px;
   }
   .change-size b {
     font-size: 11px;

@@ -584,20 +584,8 @@
 .ib-entry-meta .change-size > span > span {
   color: var(--muted);
 }
-.change-scale {
-  display: inline-flex;
-  gap: 2px;
+.ib-entry-meta .change-scale {
   margin-left: 7px;
-}
-.change-scale i {
-  width: 6px;
-  height: 9px;
-  border-radius: calc(2px * var(--nkzw-radius-scale));
-  corner-shape: var(--nkzw-shape);
-  background: color-mix(in srgb, var(--text) 10%, var(--code-bg));
-}
-.change-scale i[data-active='true'] {
-  background: color-mix(in srgb, var(--text) 65%, var(--code-bg));
 }
 .ib-open-diff {
   position: relative;

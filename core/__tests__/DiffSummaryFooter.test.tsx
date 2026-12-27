@@ -40,6 +40,7 @@ test('shows changed and net lines with a production breakdown above the commit a
   // Base UI keeps the popup mounted during the exit transition.
   const openTooltip = '[role="tooltip"][data-open]';
   const tooltip = document.querySelector(openTooltip)!;
+  expect(tooltip.querySelector('.change-scale')).toBeNull();
   expect([...tooltip.querySelectorAll('code')].map((n) => n.textContent)).toEqual(['src/app.ts']);
   expect([...tooltip.querySelectorAll('b')].map((n) => n.textContent)).toEqual([
     '9',
@@ -61,6 +62,25 @@ test('shows changed and net lines with a production breakdown above the commit a
   expect(app.container.querySelector('button')?.textContent).toBe('Commit');
 });
 
+const rewrite = (path: string, lines: number) =>
+  createChangedFile(path, {
+    patch: `diff --git a/${path} b/${path}\n@@ -1,${lines} +1,${lines} @@\n${'-old\n'.repeat(lines)}${'+new\n'.repeat(lines)}`,
+  });
+
+test('scales only changed production lines, even when the net change is zero', async () => {
+  await using app = await renderReact(
+    <DiffSummaryFooter
+      files={[rewrite('src/app.ts', 5), rewrite('tests/app.ts', 45)]}
+      showWhitespace={false}
+    />,
+  );
+  const scales = app.container.querySelectorAll('.change-scale');
+  expect(scales).toHaveLength(1);
+  expect(scales[0].parentElement?.textContent).toBe('Prod');
+  expect(scales[0].children).toHaveLength(6);
+  expect(scales[0].querySelectorAll('[data-active="true"]')).toHaveLength(2);
+});
+
 test('distinguishes unloaded counts from a zero net change', async () => {
   await using app = await renderReact(
     <DiffSummaryFooter files={files} loading showWhitespace={false} />,
@@ -68,9 +88,11 @@ test('distinguishes unloaded counts from a zero net change', async () => {
   const counts = () =>
     [...app.container.querySelectorAll('.change-size b')].map((n) => n.textContent);
   expect(app.container.querySelector('[aria-busy="true"]')).not.toBeNull();
+  expect(app.container.querySelector('.change-scale')).toBeNull();
   expect(counts()).toEqual(['—', '—', '—', '—']);
   await app.rerender(<DiffSummaryFooter files={[]} showWhitespace={false} />);
   expect(counts()).toEqual(['—', '—', '—', '—']);
   await app.rerender(<DiffSummaryFooter files={[files[2]]} showWhitespace={false} />);
   expect(counts()).toEqual(['2', '0', '0', '0']);
+  expect(app.container.querySelectorAll('.change-scale [data-active="false"]')).toHaveLength(6);
 });
