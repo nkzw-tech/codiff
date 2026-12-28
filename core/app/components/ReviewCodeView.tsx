@@ -231,6 +231,7 @@ function FileEditButton({
 function CodeViewHeader({
   allowViewedToggle,
   canCreateFileComment,
+  copyPath,
   editActions,
   isEditing = false,
   isSectionLoading,
@@ -248,6 +249,7 @@ function CodeViewHeader({
 }: {
   allowViewedToggle: boolean;
   canCreateFileComment: boolean;
+  copyPath?: (path: string) => string;
   editActions?: ReactNode;
   isEditing?: boolean;
   isSectionLoading: boolean;
@@ -275,6 +277,7 @@ function CodeViewHeader({
     sectionCount,
     walkthroughNote,
   } = meta;
+  const copiedPath = copyPath?.(file.path) ?? file.path;
   const canOpenFile = file.status !== 'deleted';
   const canLoadSection = shouldLoadDiffSectionContents(section);
 
@@ -314,6 +317,7 @@ function CodeViewHeader({
               className={
                 pathMatch === file.path ? 'codiff-header-path search-match' : 'codiff-header-path'
               }
+              copyValue={copiedPath}
               focusable={false}
               inline
               path={file.path}
@@ -324,7 +328,7 @@ function CodeViewHeader({
               copiedLabel="Path copied"
               iconOnly
               inline
-              text={file.path}
+              text={copiedPath}
               variant="quiet"
             >
               Copy file path
@@ -2593,6 +2597,7 @@ export function ReviewCodeView({
   comments,
   commitMetadata,
   compactSourceDescription,
+  copyPath,
   diffLineHeight = DIFF_LINE_HEIGHT,
   diffStyle,
   disableWorkerPool = false,
@@ -2662,6 +2667,7 @@ export function ReviewCodeView({
   comments: ReadonlyArray<ReviewComment>;
   commitMetadata: CommitMetadata | null;
   compactSourceDescription?: boolean;
+  copyPath?: (path: string) => string;
   diffLineHeight?: number;
   diffStyle: CodiffDiffStyle;
   disableWorkerPool?: boolean;
@@ -5015,6 +5021,7 @@ export function ReviewCodeView({
           <CodeViewHeader
             allowViewedToggle={allowViewedToggle}
             canCreateFileComment={canCreateFileComments}
+            copyPath={copyPath}
             editActions={
               isEditing ? (
                 <>
@@ -5108,6 +5115,7 @@ export function ReviewCodeView({
       allowViewedToggle,
       canCreateFileComments,
       canEditCodeItem,
+      copyPath,
       createFileComment,
       codeEditing,
       editingMarkdownSections,

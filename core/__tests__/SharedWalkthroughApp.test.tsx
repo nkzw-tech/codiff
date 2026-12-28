@@ -324,6 +324,23 @@ test('the shared review surface places the sidebar on the left', async () => {
   });
 });
 
+test('a tree-only review opens without walkthrough controls or share sidebar preferences', async () => {
+  const key = 'codiff:web-review-surface-preferences:v1';
+  window.localStorage.setItem(key, JSON.stringify({ sidebarCollapsed: true }));
+  try {
+    await using view = await renderReact(
+      <ReviewSurface initialPath="src/app.ts" snapshot={sharedWalkthroughSnapshot} treeOnly />,
+    );
+    expect(view.container.querySelector('.file-tree-shell')).not.toBeNull();
+    expect(view.container.querySelector('.review-mode-control')).toBeNull();
+    expect(view.container.querySelector('.sidebar-toggle-button')?.getAttribute('aria-label')).toBe(
+      'Collapse sidebar',
+    );
+  } finally {
+    window.localStorage.removeItem(key);
+  }
+});
+
 test('review surface starts with the sidebar collapsed on mobile viewports', async () => {
   window.localStorage.clear();
   const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation(

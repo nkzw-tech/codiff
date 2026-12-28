@@ -232,11 +232,15 @@ export type ReviewSurfaceProps = {
   comparisonLoading?: boolean;
   /** Loads deferred sections, full-file context and image previews on demand. */
   contentLoader?: ReviewContentLoader;
+  /** Resolve the copied file path without changing the relative path shown in the tree. */
+  copyPath?: (path: string) => string;
   deletingShare?: boolean;
   externalUrl?: string;
   gitIdentity?: GitIdentity | null;
   history?: ReviewHistory;
   initialMode?: ReviewMode;
+  /** Select and reveal this file immediately on mount. */
+  initialPath?: string;
   interactive?: {
     onCancelAutoMerge?: () => Promise<void> | void;
     onClosePullRequest?: () => Promise<void> | void;
@@ -275,6 +279,8 @@ export type ReviewSurfaceProps = {
   signInLabel?: string;
   snapshot: SharedWalkthroughSnapshot;
   title?: string;
+  /** Embed a file tree and diff without the walkthrough and mode picker. */
+  treeOnly?: boolean;
 };
 
 const mobileSidebarMediaQuery = '(max-width: 720px)';
@@ -337,11 +343,13 @@ export function ReviewSurface({
   commitMetadata = null,
   comparisonLoading = false,
   contentLoader,
+  copyPath,
   deletingShare,
   externalUrl,
   gitIdentity = null,
   history,
   initialMode,
+  initialPath,
   interactive,
   onDeleteShare,
   onModeChange,
@@ -353,6 +361,7 @@ export function ReviewSurface({
   signInLabel = 'Sign in to comment',
   snapshot,
   title,
+  treeOnly = false,
 }: ReviewSurfaceProps) {
   const source = snapshot.repository.source;
   const request = interactive && source.type === 'pull-request' ? source : null;
@@ -415,11 +424,29 @@ export function ReviewSurface({
   const [uncontrolledSidebarMode, setUncontrolledSidebarMode] = useState<ReviewMode>(
     () => initialMode ?? (interactive ? 'tree' : 'walkthrough'),
   );
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(shouldCollapseSidebarInitially);
-  const updateSidebarCollapsed = useCallback((value: boolean) => {
-    setSidebarCollapsed(value);
-    writeStoredSidebarCollapsed(value);
-  }, []);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    treeOnly
+      ? window.matchMedia(mobileSidebarMediaQuery).matches
+      : shouldCollapseSidebarInitially(),
+  );
+  useEffect(() => {
+    if (!treeOnly) {
+      return;
+    }
+    const query = window.matchMedia(mobileSidebarMediaQuery);
+    const update = () => setSidebarCollapsed(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, [treeOnly]);
+  const updateSidebarCollapsed = useCallback(
+    (value: boolean) => {
+      setSidebarCollapsed(value);
+      if (!treeOnly) {
+        writeStoredSidebarCollapsed(value);
+      }
+    },
+    [treeOnly],
+  );
   const toggleSidebar = useCallback(() => {
     updateSidebarCollapsed(!sidebarCollapsed);
   }, [sidebarCollapsed, updateSidebarCollapsed]);
@@ -427,8 +454,9 @@ export function ReviewSurface({
   const requestedMode =
     isSidebarModeControlled && initialMode ? initialMode : uncontrolledSidebarMode;
   // Incoming discussion links open over the tree without replacing the diff.
-  const sidebarMode = request && requestedMode === 'comments' ? 'tree' : requestedMode;
-  const discussionRoute = Boolean(request && requestedMode === 'comments');
+  const sidebarMode =
+    treeOnly || (request && requestedMode === 'comments') ? 'tree' : requestedMode;
+  const discussionRoute = Boolean(!treeOnly && request && requestedMode === 'comments');
   const [previousDiscussionRoute, setPreviousDiscussionRoute] = useState(discussionRoute);
   if (previousDiscussionRoute !== discussionRoute) {
     setPreviousDiscussionRoute(discussionRoute);
@@ -436,7 +464,12 @@ export function ReviewSurface({
       setPanel(discussionRoute ? 'review' : null);
     }
   }
-  const [treeScrollTarget, setTreeScrollTarget] = useState<ReviewScrollTarget | null>(null);
+  const [startPath] = useState(() =>
+    initialPath && snapshot.files.some((file) => file.path === initialPath) ? initialPath : null,
+  );
+  const [treeScrollTarget, setTreeScrollTarget] = useState<ReviewScrollTarget | null>(
+    startPath ? { behavior: 'instant', path: startPath, request: 1 } : null,
+  );
   const {
     bumpItemVersion,
     collapsed,
@@ -448,7 +481,7 @@ export function ReviewSurface({
     toggleViewed,
     viewed,
   } = useReviewFileState({
-    initialSelectedPath: snapshot.files[0]?.path ?? null,
+    initialSelectedPath: startPath ?? snapshot.files[0]?.path ?? null,
   });
   const { files, loadingSectionIds, onLoadImageContent, onLoadSection, onLoadSectionContents } =
     useReviewContentLoader({ contentLoader, onSectionChange: bumpItemVersion, snapshot });
@@ -999,6 +1032,7 @@ export function ReviewSurface({
     comments: reviewComments,
     commitMetadata,
     compactSourceDescription: Boolean(request),
+    copyPath,
     diffLineHeight,
     diffStyle: snapshot.preferences.diffStyle,
     disableWorkerPool: true,
@@ -1109,7 +1143,7 @@ export function ReviewSurface({
   const requestWalkthrough = () => {
     startWalkthroughGeneration();
   };
-  const reviewModes = [
+  const availableModes = [
     {
       icon: <PathIcon aria-hidden size={14} weight="bold" />,
       label: 'Walkthrough',
@@ -1150,6 +1184,7 @@ export function ReviewSurface({
         ]
       : []),
   ] satisfies ReadonlyArray<ReviewModeItem<ReviewMode>>;
+  const reviewModes = treeOnly ? [] : availableModes;
   const focusFilter = () => {
     if (sidebarCollapsed) {
       toggleSidebar();
@@ -1330,7 +1365,7 @@ export function ReviewSurface({
           )
         }
         mode={sidebarMode}
-        modes={request && !sidebarCollapsed ? undefined : reviewModes}
+        modes={treeOnly || (request && !sidebarCollapsed) ? undefined : reviewModes}
         onModeChange={(mode) => {
           if (request && sidebarCollapsed) {
             toggleSidebar();
@@ -1447,7 +1482,16 @@ export function ReviewSurface({
         ) : sidebarMode === 'tree' ? (
           <ReviewFileTree
             files={visibleFiles}
-            onActivatePath={activateTreePath}
+            onActivatePath={
+              treeOnly
+                ? (path) => {
+                    activateTreePath(path, 'instant');
+                    if (window.matchMedia(mobileSidebarMediaQuery).matches) {
+                      setSidebarCollapsed(true);
+                    }
+                  }
+                : activateTreePath
+            }
             productionFirst={productionFirst}
             selectedPath={visibleSelectedPath}
             showWhitespace={snapshot.preferences.showWhitespace}
