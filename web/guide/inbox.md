@@ -44,8 +44,9 @@ A positive review is not enough. If CI failed, is missing or cannot be read, the
 In the desktop app, select a pull request to read the summary and the findings. From there you can:
 
 - Click a file and line in a finding to see the code.
-- Click the title to open the full diff.
-- Open **Review** to edit the suggested feedback and submit it.
+- Copy the findings as Markdown to hand them to an agent.
+- Click the title or **Review** to open the full diff.
+- Open **Write review** to edit the suggested feedback and submit it.
 - Open **Merge** to see the checks and merge.
 - Open **Discuss** to ask your agent about it.
 

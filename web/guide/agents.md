@@ -8,7 +8,7 @@ Connect the agent you already use. It can explain changes in Codiff, and you can
 
 ## Choose an agent
 
-Codiff works with Codex, Claude Code, OpenCode, Pi and Antigravity. If one of them is installed and you are signed in, Codiff finds it and uses it with your account.
+Codiff works with Codex, Claude Code, OpenCode 2, Pi and Antigravity. If one of them is installed and you are signed in, Codiff finds it and uses it with your account.
 
 If you have more than one, choose your favorite under **Settings → Agents** in the desktop app or in the [configuration file](./configuration#agents). The terminal and the browser panel use the same choice.
 

@@ -454,16 +454,8 @@ importers:
         specifier: ^1.19.1
         version: 1.19.1(@types/node@26.6.12)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(arktype@3.0.11)(hono@5.0.5)(kysely@0.29.10)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(valibot@1.6.0(typescript@7.1.2))(vitest@5.1.2)(vue@3.5.48(typescript@7.1.2))(workerd@1.20261217.1)(zod@4.6.7)
       void-fate:
-<<<<<<< HEAD
         specifier: ^3.10.0
-        version: 3.10.0(8d42e1b0bca4bb3ec39c760eebcbe0a3)
-||||||| parent of 6142ccc (Add a guide to codiff.dev)
-        specifier: ^3.5.0
-        version: 3.5.0(550663be4124771b79858337e87a8efe)
-=======
-        specifier: ^3.5.0
-        version: 3.5.0(3c297ab6c92cd4d42c9faaf3bf8176af)
->>>>>>> 6142ccc (Add a guide to codiff.dev)
+        version: 3.10.0(7e28c1e4550495c04b9693114b31b078)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -10726,27 +10718,13 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-<<<<<<< HEAD
-  void-fate@3.10.0(8d42e1b0bca4bb3ec39c760eebcbe0a3):
-||||||| parent of 6142ccc (Add a guide to codiff.dev)
-  void-fate@3.5.0(550663be4124771b79858337e87a8efe):
-=======
-  void-fate@3.5.0(3c297ab6c92cd4d42c9faaf3bf8176af):
->>>>>>> 6142ccc (Add a guide to codiff.dev)
+  void-fate@3.10.0(7e28c1e4550495c04b9693114b31b078):
     dependencies:
       '@nkzw/fate': 3.10.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(typescript@7.1.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261217.1)(better-sqlite3@13.2.0)(kysely@0.29.10)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1))
       '@nkzw/fate-indexeddb': 3.10.0(@nkzw/fate@3.10.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(typescript@7.1.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261217.1)(better-sqlite3@13.2.0)(kysely@0.29.10)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1)))
       react: 19.3.1
-<<<<<<< HEAD
       react-fate: 3.10.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(typescript@7.1.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261217.1)(better-sqlite3@13.2.0)(kysely@0.29.10)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      void: 1.19.1(@types/node@26.6.12)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(arktype@3.0.11)(hono@5.0.5)(kysely@0.29.10)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(valibot@1.6.0(typescript@7.1.2))(vitest@5.1.2)(workerd@1.20261217.1)(zod@4.6.7)
-||||||| parent of 6142ccc (Add a guide to codiff.dev)
-      react-fate: 3.5.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(typescript@7.1.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261217.1)(better-sqlite3@13.2.0)(kysely@0.29.10)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      void: 1.19.1(@types/node@26.6.12)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(arktype@3.0.11)(hono@5.0.5)(kysely@0.29.10)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(valibot@1.6.0(typescript@7.1.2))(vitest@5.1.2)(workerd@1.20261217.1)(zod@4.6.7)
-=======
-      react-fate: 3.5.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(typescript@7.1.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.1.2))(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261217.1)(better-sqlite3@13.2.0)(kysely@0.29.10)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       void: 1.19.1(@types/node@26.6.12)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(arktype@3.0.11)(hono@5.0.5)(kysely@0.29.10)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(valibot@1.6.0(typescript@7.1.2))(vitest@5.1.2)(vue@3.5.48(typescript@7.1.2))(workerd@1.20261217.1)(zod@4.6.7)
->>>>>>> 6142ccc (Add a guide to codiff.dev)
     optionalDependencies:
       '@void/react': 1.19.1(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(oxc-transform-react@0.164.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(void@1.19.1(@types/node@26.6.12)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(yaml@2.9.1))(arktype@3.0.11)(hono@5.0.5)(kysely@0.29.10)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(valibot@1.6.0(typescript@7.1.2))(vitest@5.1.2)(vue@3.5.48(typescript@7.1.2))(workerd@1.20261217.1)(zod@4.6.7))
 

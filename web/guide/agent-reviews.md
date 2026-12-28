@@ -54,4 +54,18 @@ Codex runs in a sandbox without internet access or your credentials. On macOS, t
 
 If you have a Codex skill named `<repository>-pr-reviews`, Codiff includes it in the reviews of that repository.
 
-Codex keeps one conversation for each repository. To continue one you already have, choose it in **Settings → Inbox** in the desktop app.
+## Talk about a review
+
+Reviews run in the background and save their findings to the Inbox. Choose **Discuss** on a pull request to talk about them with your agent.
+
+Codex keeps these discussions in one conversation for each repository. To use a conversation you already have, choose it in **Settings → Inbox** in the desktop app. Reviews use the same model and reasoning effort as that conversation.
+
+## Review from your own conversation
+
+You can also ask your agent for a review in the conversation you are in. This needs the [Codiff skill](./agents#install-the-codiff-skill):
+
+```text
+Re-review changed PRs here and update Codiff Inbox.
+```
+
+The agent saves its findings to the Inbox and does not post anything to GitHub.
