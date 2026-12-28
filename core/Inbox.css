@@ -953,6 +953,16 @@ button.ib-title:hover:not(:disabled) {
   color: inherit;
   text-decoration: underline;
 }
+@keyframes ib-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ib-pending-icon {
+    animation: ib-spin 0.9s linear infinite;
+  }
+}
 .ib-pr-head {
   --ib-count-width: 24px;
   gap: 6px;

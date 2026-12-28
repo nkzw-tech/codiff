@@ -56,6 +56,7 @@ function AppReviewCommentsHarness({
     agentId: 'codex',
     isReviewActionDisabled: () => false,
     onCommentFileChange,
+    reviewUrl: state?.source.type === 'pull-request' ? state.source.url : undefined,
     stateRef,
   });
   onState(comments);
@@ -210,6 +211,30 @@ test('app review comments submit and clear pending review drafts', async () => {
   });
   expect(getState().reviewComments).toEqual([]);
   expect(getState().pullRequestReviewSubmitting).toBeNull();
+});
+
+test('a late review response keeps new inline edits and the next active draft', async () => {
+  const result = Promise.withResolvers<void>();
+  window.codiff = { ...originalCodiff, submitPullRequestReview: () => result.promise };
+  await using view = await renderAppReviewComments(pullRequestState);
+  const { getState } = view;
+  await act(async () => getState().setReviewComments([comment]));
+  let pending: Promise<void> | void;
+  await act(async () => {
+    pending = getState().submitPullRequestReview('COMMENT');
+  });
+  const next = { body: 'Next draft', id: 'next' };
+  const edited = { ...comment, body: 'Changed since submission' };
+  await act(async () => {
+    getState().setReviewComments([edited]);
+    getState().updateActiveReviewCommentDraft(next);
+  });
+  await act(async () => {
+    result.resolve();
+    await pending;
+  });
+  expect(getState().reviewComments).toEqual([edited]);
+  expect(getState().activeReviewCommentDraftRef.current).toEqual(next);
 });
 
 test('a refresh keeps drafts pinned for immediate and batched GitHub submission', async () => {

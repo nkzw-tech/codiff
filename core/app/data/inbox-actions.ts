@@ -1,7 +1,7 @@
 import { type EntityOf, view } from 'react-fate';
-import type { InboxRequest, InboxResponse } from '../../inbox.ts';
+import type { InboxItem, InboxRequest, InboxResponse } from '../../inbox.ts';
 import type { CodiffClient } from './client.ts';
-import { prKey } from './inbox-schema.ts';
+import { prKey, revisionKey, type Submission } from './inbox-schema.ts';
 import { createNotificationThreads } from './notification-threads.ts';
 
 const Tracked = view<EntityOf<CodiffClient, 'PullRequest'>>()({ tracked: true });
@@ -13,10 +13,76 @@ function call<T extends InboxRequest>(request: T): Promise<InboxResponse<T>> {
   return inbox(request);
 }
 
+// Only project readiness when the known merge gates allow it. The worker
+// reclassifies the PR from live GitHub data after submission.
+function pendingReview(
+  item: InboxItem,
+  action: 'approve' | 'request_changes',
+): Submission['review'] {
+  if (action === 'request_changes') {
+    return { status: 'waiting', summary: 'Changes requested', viewerReview: 'CHANGES_REQUESTED' };
+  }
+  const ready =
+    !item.draft &&
+    !item.conflicts &&
+    !item.queued &&
+    !item.failedCheck &&
+    ['CLEAN', 'HAS_HOOKS', 'BEHIND'].includes(item.mergeState ?? '') &&
+    !['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(item.reviewDecision ?? '') &&
+    [undefined, 'SUCCESS', 'NONE'].includes(item.workflowState) &&
+    [undefined, 'SUCCESS', 'NONE'].includes(item.checkState) &&
+    !item.checks?.some((check) => check.status !== 'success');
+  return {
+    status: ready ? 'ready' : item.status === 'feedback' ? 'decision' : item.status,
+    summary: 'Approved',
+    viewerReview: 'APPROVED',
+  };
+}
+
 // One coordinator per renderer. IPC can finish out of order: an older read
 // must never replace a newer commit, or roll back a just-completed write.
 export function createInboxActions(client: CodiffClient) {
   const mutate = client.mutations.inbox;
+  // Lock synchronously, including the gap before React disables the controls.
+  // The Fate projection is independent of the authoritative snapshot, so
+  // dropping it on failure reveals even updates received during the request.
+  const submissions = new Map<string, Submission>();
+  const publish = () => void mutate.submissions({ input: Object.fromEntries(submissions) });
+  const isSubmitting = (id: string) => !!submissions.get(prKey(id))?.kind;
+  function beginSubmission(
+    item: InboxItem,
+    action: 'approve' | 'request_changes' | 'comment' | 'merge',
+  ) {
+    const id = prKey(item.id);
+    if (isSubmitting(id)) {
+      throw new Error('A GitHub action is already pending for this pull request.');
+    }
+    let submission: Submission = {
+      kind: action === 'merge' ? 'merge' : 'review',
+      review:
+        action === 'approve' || action === 'request_changes'
+          ? pendingReview(item, action)
+          : undefined,
+      revision: revisionKey(id, item.headSha),
+    };
+    submissions.set(id, submission);
+    publish();
+    return {
+      // A confirmed review can be followed by a merge immediately, even
+      // while the native review path refreshes the cached PR.
+      confirm() {
+        submission = { ...submission, kind: undefined };
+        submissions.set(id, submission);
+        publish();
+      },
+      finish() {
+        if (submissions.get(id) === submission) {
+          submissions.delete(id);
+          publish();
+        }
+      },
+    };
+  }
   let generation = 0;
   let reading: Promise<void> | undefined;
   let queued: PromiseWithResolvers<void> | undefined;
@@ -238,5 +304,12 @@ export function createInboxActions(client: CodiffClient) {
   const threads = createNotificationThreads(({ hiddenBy, id, version }) =>
     call({ ...(hiddenBy ? { hiddenBy } : {}), id, verb: 'notification-thread', version }),
   );
-  return { invoke, listen, refresh, threads };
+  return {
+    beginSubmission,
+    invoke,
+    isSubmitting,
+    listen,
+    refresh,
+    threads,
+  };
 }

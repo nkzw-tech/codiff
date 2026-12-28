@@ -30,6 +30,7 @@ type UseAppReviewCommentsOptions = {
     event: PullRequestReviewEvent,
   ) => boolean;
   onCommentFileChange: (filePath: string) => void;
+  reviewUrl?: string;
   stateRef: RefObject<RepositoryState | null>;
 };
 
@@ -37,12 +38,15 @@ export function useAppReviewComments({
   agentId,
   isReviewActionDisabled,
   onCommentFileChange,
+  reviewUrl,
   stateRef,
 }: UseAppReviewCommentsOptions) {
   const [reviewComments, setReviewComments] = useReviewComments();
   const [discussionVersion, refreshDiscussion] = useState(0);
-  const [pullRequestReviewSubmitting, setPullRequestReviewSubmitting] =
-    useState<PullRequestReviewEvent | null>(null);
+  const [submissions, setSubmissions] = useState<ReadonlyMap<string, PullRequestReviewEvent>>(
+    new Map(),
+  );
+  const pullRequestReviewSubmitting = submissions.get(reviewUrl ?? '') ?? null;
   const commentDrafts = useReviewCommentDrafts({
     comments: reviewComments,
     onCommentFileChange,
@@ -419,11 +423,15 @@ export function useAppReviewComments({
       }
       const { baseSha: base, headSha: head } = currentState.source;
       if (pendingComments.some((comment) => isDraftFromEarlierRevision(comment, head, base))) {
-        window.alert(staleDraftMessage);
+        if (!window.codiff.inbox) {
+          window.alert(staleDraftMessage);
+        }
         return Promise.reject(new Error(staleDraftMessage));
       }
-      const pendingCommentIds = new Set(pendingComments.map((comment) => comment.id));
-      setPullRequestReviewSubmitting(event);
+      const url = currentState.source.url;
+      const sent = new Map(pendingComments.map(({ body, id }) => [id, body]));
+      const original = new Map(reviewCommentsRef.current.map(({ body, id }) => [id, body]));
+      setSubmissions((current) => new Map(current).set(url, event));
       return window.codiff
         .submitPullRequestReview({
           ...(body ? { body } : {}),
@@ -440,21 +448,42 @@ export function useAppReviewComments({
           source: currentState.source,
         })
         .then(() => {
+          const source = stateRef.current?.source;
+          if (source?.type !== 'pull-request' || source.url !== url) {
+            return;
+          }
           refreshDiscussion((version) => version + 1);
-          for (const id of pendingCommentIds) {
+          // A reviewer can already be writing the next comment on this PR.
+          const active = activeReviewCommentDraftRef.current;
+          if (active && sent.has(active.id)) {
+            if (sent.get(active.id) === active.body) {
+              updateActiveReviewCommentDraft(null);
+            } else {
+              sent.delete(active.id);
+            }
+          }
+          for (const { body, id } of reviewCommentsRef.current) {
+            if (sent.has(id) && body !== original.get(id) && body !== sent.get(id)) {
+              sent.delete(id);
+            }
+          }
+          for (const id of sent.keys()) {
             editing.current.delete(id);
           }
-          updateActiveReviewCommentDraft(null);
-          setReviewComments((current) =>
-            current.filter((comment) => !pendingCommentIds.has(comment.id)),
-          );
+          setReviewComments((current) => current.filter(({ id }) => !sent.has(id)));
         })
         .catch((error: unknown) => {
-          window.alert(error instanceof Error ? error.message : String(error));
+          if (!window.codiff.inbox) {
+            window.alert(error instanceof Error ? error.message : String(error));
+          }
           throw error;
         })
         .finally(() => {
-          setPullRequestReviewSubmitting(null);
+          setSubmissions((current) => {
+            const next = new Map(current);
+            next.delete(url);
+            return next;
+          });
         });
     },
     [

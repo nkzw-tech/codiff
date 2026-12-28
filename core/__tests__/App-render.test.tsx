@@ -6920,6 +6920,147 @@ test.each([
   },
 );
 
+test.each(['approve', 'request_changes'])(
+  'Inbox projects %s immediately and restores a rejected draft',
+  async (action) => {
+    const approval = action === 'approve';
+    const item = {
+      ...inboxPR,
+      feedback: approval ? undefined : inboxPR.feedback,
+      mergeState: 'CLEAN',
+    };
+    const result = Promise.withResolvers<InboxSnapshot>();
+    let changed: (() => void) | undefined;
+    let snapshot: InboxSnapshot = { ...inboxSnapshot, items: [item] };
+    const inbox = vi.fn(async (request: InboxRequest) =>
+      request.verb === 'review' ? result.promise : snapshot,
+    );
+    window.codiff = createCodiffMock({
+      getLaunchOptions: launchInbox,
+      inbox: inbox as Window['codiff']['inbox'],
+      onInboxChanged: (callback) => {
+        changed = callback;
+        return () => {
+          changed = undefined;
+        };
+      },
+    });
+    await using app = await renderReact(<App />);
+    const query = (selector: string) => app.container.querySelector<HTMLButtonElement>(selector)!;
+    await clickDetailAction(app.container, 'Write review');
+    await waitFor(() => expect(inboxEditor(app.container)).toBeTruthy());
+    await editMarkdown(inboxEditor(app.container), 'Keep this draft');
+    const submit = query(approval ? '.ib-review .ib-approve' : '.ib-review-action > button');
+    await act(async () => {
+      submit.click();
+      submit.click();
+    });
+    expect(query('.ib-review')).toBeNull();
+    expect(inbox.mock.calls.filter(([r]) => r.verb === 'review')).toHaveLength(1);
+    expect(query('.ib-details').textContent).toContain(approval ? 'Ready to merge' : 'Waiting');
+    expect(query('.ib-details footer [aria-busy="true"]').disabled).toBe(true);
+    expect(query('.ib-change-banner')).toBeNull();
+    snapshot = { ...snapshot, items: [{ ...item, title: 'Updated while submitting' }] };
+    await act(async () => changed?.());
+    expect(query('.ib-details').textContent).toContain(approval ? 'Ready to merge' : 'Waiting');
+    await act(async () => result.reject(new Error('GitHub refused the review')));
+    expect(query('.ib-details').textContent).toContain('Needs feedback');
+    expect(query('.ib-entry-link .ib-title').textContent).toContain('Updated while submitting');
+    expect(query('.ib-change-banner').textContent).toContain('GitHub refused the review');
+    await act(async () => query('.ib-change-banner .nkzw-notification-action').click());
+    await waitFor(() => expect(inboxEditor(app.container)?.textContent).toBe('Keep this draft'));
+    expect(inbox.mock.calls.filter(([r]) => r.verb === 'review')).toHaveLength(1);
+  },
+);
+
+test('Independent reviews respect a new head and keep earlier failures visible', async () => {
+  const first = Promise.withResolvers<InboxSnapshot>();
+  const second = Promise.withResolvers<InboxSnapshot>();
+  const another = {
+    ...inboxPR,
+    id: 'owner/project#10',
+    number: 10,
+    url: inboxPR.url.replace('/9', '/10'),
+  };
+  const updated = { ...inboxPR, headSha: 'new-head' };
+  let snapshot: InboxSnapshot = { ...inboxSnapshot, items: [inboxPR, another] };
+  let changed: (() => void) | undefined;
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: (async (request: InboxRequest) =>
+      request.verb === 'review'
+        ? request.id === inboxPR.id
+          ? first.promise
+          : second.promise
+        : snapshot) as Window['codiff']['inbox'],
+    onInboxChanged: (callback) => {
+      changed = callback;
+      return () => {
+        changed = undefined;
+      };
+    },
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLButtonElement>(selector)!;
+  const row = (number: number) => query('[aria-label="Show details for #' + number + '"]');
+  await waitFor(() => expect(row(9)).toBeTruthy());
+  await act(async () => row(9).click());
+  for (const number of [9, 10]) {
+    expect(row(number).getAttribute('aria-current')).toBe('true');
+    await clickDetailAction(app.container, 'Write review');
+    await waitFor(() => expect(inboxEditor(app.container)).toBeTruthy());
+    await submitEditor(inboxEditor(app.container));
+  }
+  snapshot = { ...snapshot, items: [updated, another] };
+  await act(async () => changed?.());
+  expect(row(9)).toBeTruthy();
+  expect(row(10)).toBeNull();
+  await act(async () => first.reject(new Error('Revision changed')));
+  await act(async () =>
+    second.resolve({ ...snapshot, items: [updated, { ...another, status: 'waiting' }] }),
+  );
+  expect(query('.ib-change-banner').textContent).toContain('Revision changed');
+  await act(async () => query('.ib-change-banner .nkzw-notification-dismiss').click());
+  expect(query('.ib-change-banner').textContent).toContain('Changes requested · #10');
+});
+
+test('Review closes while submitting and protects the next panel when GitHub replies', async () => {
+  const result = Promise.withResolvers<void>();
+  const checks = Promise.withResolvers<InboxSnapshot['items'][number]>();
+  const source = {
+    headSha: inboxPR.headSha,
+    provider: 'github',
+    title: inboxPR.title,
+    type: 'pull-request',
+    url: inboxPR.url,
+  } as const;
+  window.codiff = createCodiffMock({
+    getRepositoryState: async () => ({ ...repositoryState, source }),
+    inbox: (async (request: InboxRequest) =>
+      request.verb === 'checks' ? checks.promise : inboxSnapshot) as Window['codiff']['inbox'],
+    submitPullRequestReview: () => result.promise,
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLButtonElement>(selector)!;
+  const review = () => query('.ib-pr-head [aria-label="Review & discuss"]');
+  await waitFor(() => expect(review()).toBeTruthy());
+  await act(async () => review().click());
+  await waitFor(() => expect(inboxEditor(app.container)).toBeTruthy());
+  await submitEditor(inboxEditor(app.container));
+  expect(query('.ib-review')).toBeNull();
+  expect(review().getAttribute('aria-busy')).toBe('true');
+  expect(query('.ib-pr-head [aria-label="Merge"]').disabled).toBe(true);
+  await act(async () => query('.review-top-bar [aria-label="Settings"]').click());
+  const settings = query('[role="dialog"]');
+  expect(settings).toBeTruthy();
+  await act(async () => result.resolve());
+  expect(query('[role="dialog"]')).toBe(settings);
+  expect(review().disabled).toBe(false);
+  expect(query('.ib-pr-head [aria-label="Merge"]').disabled).toBe(false);
+  await act(async () => checks.resolve({ ...inboxPR, status: 'waiting' }));
+  expect(query('.ib-change-banner').textContent).toContain('Changes requested');
+});
+
 test('Inbox displays and submits AI findings in a GitHub blockquote', async () => {
   const feedback =
     'Here is some feedback from AI review:\n\n> **[P2] Empty filename**\n>\n> Check the `parser` before writing.\n>\n> `src/app.ts:1`';
@@ -7214,7 +7355,7 @@ test('Inbox setup subscribes only checked repositories, starts the daemon and fi
   expect(platform).toHaveBeenCalled();
 });
 
-test.each(['tracked', 'untracked', 'stale response', 'overlapping sync', 'new head'])(
+test.each(['tracked', 'untracked', 'stale response', 'overlapping sync', 'new head', 'rejected'])(
   'Review follows the confirmed merge without reloading the open diff (%s)',
   async (scenario) => {
     const source = {
@@ -7228,6 +7369,7 @@ test.each(['tracked', 'untracked', 'stale response', 'overlapping sync', 'new he
     const merged = { ...item, status: 'merged' as const };
     const state = { ...repositoryState, files: [createChangedFile('src/app.ts')], source };
     const getRepositoryState = vi.fn(async () => state);
+    const pending = Promise.withResolvers<void>();
     let done = false;
     let changed: (() => void) | undefined;
     const inbox = vi.fn(async (request: InboxRequest) => {
@@ -7235,6 +7377,7 @@ test.each(['tracked', 'untracked', 'stale response', 'overlapping sync', 'new he
         return done ? merged : item;
       }
       if (request.verb === 'merge') {
+        await pending.promise;
         done = true;
         if (scenario === 'overlapping sync') {
           changed?.();
@@ -7274,7 +7417,19 @@ test.each(['tracked', 'untracked', 'stale response', 'overlapping sync', 'new he
       )!;
       expect(now.matches('[data-tone="success"]')).toBe(true);
       await act(async () => now.click());
+      expect(query('.ib-merge')).toBeNull();
+      expect(merge()?.getAttribute('aria-busy')).toBe('true');
+      expect(merge()?.disabled).toBe(true);
+      expect(query('.ib-pr-head [data-status="merged"]')).toBeNull();
       expect(inbox.mock.calls.filter(([request]) => request.verb === 'merge')).toHaveLength(1);
+      if (scenario === 'rejected') {
+        await act(async () => pending.reject(new Error('Branch changed')));
+        expect(merge()?.disabled).toBe(false);
+        expect(merge()?.hasAttribute('aria-busy')).toBe(false);
+        expect(query('.ib-change-banner').textContent).toContain('Branch changed');
+        return;
+      }
+      await act(async () => pending.resolve());
     }
     expect(query('.ib-pr-head').textContent).toContain('Merged');
     await act(async () => changed?.());

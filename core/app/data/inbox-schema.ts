@@ -82,6 +82,14 @@ type PullRequest = {
   snoozedUntil: number | null;
   tracked: boolean;
 };
+// Local to this renderer. Snapshots and live checks can replace the underlying
+// revision while a GitHub write is in flight.
+export type Submission = {
+  kind?: 'review' | 'merge';
+  review?: Pick<InboxItem, 'status' | 'summary' | 'viewerReview'>;
+  revision: string;
+};
+export type Submissions = Readonly<Record<string, Submission | undefined>>;
 type Inbox = {
   error: string;
   hiddenNotifications: NonNullable<InboxSnapshot['hiddenNotifications']>;
@@ -94,6 +102,7 @@ type Inbox = {
   notifications: NonNullable<InboxSnapshot['notifications']>;
   repositories: Array<Repository>;
   settings: InboxSettings;
+  submissions: Submissions;
   subscriptions: Array<Repository>;
 };
 type ComposerDraft = { body: string; id: string; persisted: boolean };
@@ -167,6 +176,7 @@ const inbox = dataView<Inbox>('Inbox')({
   notifications: true,
   repositories: list(repository),
   settings: true,
+  submissions: true,
   subscriptions: list(repository),
 });
 const composer = dataView<ComposerDraft>('ComposerDraft')({
@@ -202,6 +212,7 @@ export const inboxSchema = clientSchema({
         notifications: [],
         repositories: [],
         settings: { enabled: false, paused: false },
+        submissions: {},
         subscriptions: [],
       }),
       view: inbox,
@@ -635,6 +646,10 @@ export const inboxMutations = ({ mutation }: ClientMutationBuilder<Empty, Empty,
     'inbox.snapshot': mutation('Inbox', {
       input: input<InboxSnapshot>(),
       resolve: ({ input, store }) => stageSnapshot(store, input),
+    }),
+    'inbox.submissions': mutation('Inbox', {
+      input: input<Submissions>(),
+      resolve: ({ input, store }) => store.patch('Inbox', 'main', { submissions: input }),
     }),
   };
 };

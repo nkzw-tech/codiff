@@ -6,7 +6,7 @@ import type {
   InboxSnapshot,
   InboxStatus,
 } from '../../../inbox.ts';
-import type { ReviewSource } from '../../../types.ts';
+import type { PullRequestReviewEvent, ReviewSource } from '../../../types.ts';
 
 export const labels = {
   decision: 'Your decision',
@@ -433,6 +433,7 @@ type Destination = {
   page: Detail;
   previousDraft?: string;
   replyId?: string;
+  reviewAction?: PullRequestReviewEvent | null;
 };
 export type OpenTarget = InboxItem | Pick<InboxItem, 'id' | 'repo'>;
 type Panel =
@@ -450,7 +451,13 @@ export function selectScreen(target: Target): Screen {
   const { item, ...destination } = target;
   return { ...destination, headSha: item.headSha, id: item.id };
 }
-export type NoticeOptions = { merged?: boolean; undo?: () => Promise<unknown> };
+export type NoticeOptions = {
+  failed?: boolean;
+  merged?: boolean;
+  native?: boolean;
+  review?: Destination & { item: InboxItem };
+  undo?: () => Promise<unknown>;
+};
 export type Actions = {
   close: () => void;
   notify: (text: string, options?: NoticeOptions) => void;

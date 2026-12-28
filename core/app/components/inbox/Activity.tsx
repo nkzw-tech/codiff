@@ -16,6 +16,7 @@ import {
   useInboxRow,
   useInboxSettings,
   useInboxSubscriptions,
+  usePendingAction,
 } from '../../data/inbox.ts';
 import { MarkdownEditor } from '../LazyMarkdownEditor.tsx';
 import { ReviewTimeline as CommentTimeline } from '../review/ReviewTimeline.tsx';
@@ -396,6 +397,7 @@ export function Details({
 }) {
   const { invoke } = useInboxActions();
   const stored = useInboxRow(item.id);
+  const submission = usePendingAction(item.id);
   const agent = getAgentLabel(useInboxSettings().agent ?? 'codex');
   const reviewLabel = 'Review with ' + agent;
   const repeatLabel = 'Re-review with ' + agent;
@@ -415,8 +417,18 @@ export function Details({
       <span className="ib-sp" />
       {active && (
         <>
-          <Button onClick={() => show({ item, page: 'review' })}>Write review</Button>
-          <Button onClick={() => show({ item, page: 'merge' })}>
+          <Button
+            aria-busy={submission === 'review' || undefined}
+            disabled={!!submission}
+            onClick={() => show({ item, page: 'review' })}
+          >
+            Write review
+          </Button>
+          <Button
+            aria-busy={submission === 'merge' || undefined}
+            disabled={!!submission}
+            onClick={() => show({ item, page: 'merge' })}
+          >
             <StatusLabel reserve="Merge queued">
               {item.queued ? 'Merge queued' : 'Merge'}
             </StatusLabel>
@@ -428,7 +440,7 @@ export function Details({
   const body = (
     <div className="ib-pad">
       <div className="ib-row">
-        <Status status={item.status} />
+        <Status pending={!!submission} status={item.status} />
         {labels[sectionFor({ ...item, reviewJob })]}
         <span className="ib-sp" />
         {embedded ? (
@@ -726,6 +738,7 @@ export function ItemMenu({
 }: Props & { anchor?: DOMRect; inInbox: boolean }) {
   const { invoke } = useInboxActions();
   const { busy, error, run } = useOperation();
+  const submission = usePendingAction(item.id);
   const disposition = (command: InboxRequest) =>
     run(async () => {
       await invoke(command);
@@ -775,7 +788,11 @@ export function ItemMenu({
         <ArrowUpRightIcon aria-hidden />
       </DropdownMenu.Item>
       {!item.closed && item.status !== 'merged' && (
-        <DropdownMenu.Item className="ib-nav" onClick={() => show({ item, page: 'review' })}>
+        <DropdownMenu.Item
+          className="ib-nav"
+          disabled={!!submission}
+          onClick={() => show({ item, page: 'review' })}
+        >
           Write review
         </DropdownMenu.Item>
       )}

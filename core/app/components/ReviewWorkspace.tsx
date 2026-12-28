@@ -5,6 +5,7 @@ import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { GitBranchIcon } from '@phosphor-icons/react/GitBranch';
 import { GitDiffIcon } from '@phosphor-icons/react/GitDiff';
 import { GitMergeIcon } from '@phosphor-icons/react/GitMerge';
+import { SpinnerGapIcon } from '@phosphor-icons/react/SpinnerGap';
 import { TrayIcon } from '@phosphor-icons/react/Tray';
 import { getShortcutLabel } from '../../config/keymap.ts';
 import type { CodiffKeymap } from '../../config/types.ts';
@@ -71,6 +72,7 @@ export function ReviewActions({
   disabled,
   onMerge,
   onReview,
+  pending,
   queued,
   terminal,
 }: {
@@ -78,6 +80,7 @@ export function ReviewActions({
   disabled?: boolean;
   onMerge?: () => void;
   onReview: () => void;
+  pending?: 'review' | 'merge';
   queued?: boolean;
   terminal?: 'merged' | 'closed';
 }) {
@@ -89,13 +92,14 @@ export function ReviewActions({
   return (
     <div className="ib ib-row ib-pr-head">
       <Button
+        aria-busy={pending === 'review' || undefined}
         aria-description={description}
         aria-label={discussionLabel}
         disabled={disabled}
         onClick={onReview}
         title={description ? discussionLabel + ' · ' + description : discussionLabel}
       >
-        <ChatsIcon />
+        {pending === 'review' ? <SpinnerGapIcon className="ib-pending-icon" /> : <ChatsIcon />}
         <span className="ib-discussion-label">{discussionLabel}</span>
         <DiscussionCount count={commentCount} />
       </Button>
@@ -107,8 +111,20 @@ export function ReviewActions({
           }}
         />
       ) : onMerge ? (
-        <Button aria-label={mergeLabel} disabled={disabled} onClick={onMerge} title={mergeLabel}>
-          {queued ? <ClockIcon /> : <GitMergeIcon />}
+        <Button
+          aria-busy={pending === 'merge' || undefined}
+          aria-label={mergeLabel}
+          disabled={disabled}
+          onClick={onMerge}
+          title={mergeLabel}
+        >
+          {pending === 'merge' ? (
+            <SpinnerGapIcon className="ib-pending-icon" />
+          ) : queued ? (
+            <ClockIcon />
+          ) : (
+            <GitMergeIcon />
+          )}
           <StatusLabel reserve="Queued">{mergeLabel}</StatusLabel>
         </Button>
       ) : null}

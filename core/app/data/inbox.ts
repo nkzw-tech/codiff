@@ -3,7 +3,7 @@ import { useCallback, useMemo } from 'react';
 import { type EntityOf, useRequest, useView, view } from 'react-fate';
 import type { InboxSnapshot, InboxItem, InboxRepository, InboxSettings } from '../../inbox.ts';
 import { type CodiffClient, useCodiffClient, useDesktop } from './client.ts';
-import { prKey, revisionKey } from './inbox-schema.ts';
+import { prKey, revisionKey, type Submission } from './inbox-schema.ts';
 
 type Roots = ClientDefinitionOf<CodiffClient>['roots'];
 type Inbox = EntityOf<CodiffClient, 'Inbox'>;
@@ -16,13 +16,14 @@ const disposition = {
   removed: true,
   snoozedUntil: true,
 } as const;
-const rowFields = { ...disposition, revision: { row: true, status: true } } as const;
+const rowFields = { ...disposition, revision: { id: true, row: true, status: true } } as const;
 const revisionFields = {
   checks: { name: true, status: true, url: true },
   checkState: true,
   decisionLocation: true,
   feedback: true,
   findings: { body: true, line: true, path: true, title: true },
+  id: true,
   reviewError: true,
   reviewExplanation: true,
   reviewHistory: true,
@@ -39,7 +40,27 @@ const DetailView = view<PR>()({
 const PinView = view<Revision>()(revisionFields);
 const RowView = view<PR>()({ ...rowFields, tracked: true });
 const DraftView = view<Draft>()({ body: true, persisted: true });
-const ItemsView = view<Inbox>()({ items: rowFields });
+const SubmissionsView = view<Inbox>()({ submissions: true });
+export function usePendingAction(id?: string) {
+  return useSubmission(id)?.kind;
+}
+function useSubmission(id?: string) {
+  const client = useCodiffClient();
+  const { submissions } = useView(
+    SubmissionsView,
+    client.ref<Inbox>('Inbox', 'main', SubmissionsView),
+  );
+  return id ? submissions[prKey(id)] : undefined;
+}
+function projectedReview(
+  submission: Submission | undefined,
+  revision: { id: string; status: InboxItem['status'] },
+) {
+  return submission?.revision === revision.id && revision.status !== 'merged'
+    ? submission.review
+    : undefined;
+}
+const ItemsView = view<Inbox>()({ items: rowFields, submissions: true });
 const NotificationsView = view<Inbox>()({ notifications: true });
 export function useNotifications() {
   const client = useCodiffClient();
@@ -65,10 +86,11 @@ export function useAllNotifications() {
   );
 }
 const SummaryView = view<Inbox>()({
-  items: { id: true, removed: true, revision: { status: true }, snoozedUntil: true },
+  items: { id: true, removed: true, revision: { id: true, status: true }, snoozedUntil: true },
   jobs: { id: true, status: true },
   notifications: true,
   settings: true,
+  submissions: true,
 });
 const JobsView = view<Inbox>()({
   jobs: {
@@ -102,20 +124,22 @@ export function useInboxStatus() {
 }
 export function useInboxSummary() {
   const client = useCodiffClient();
-  const { items, jobs, notifications, settings } = useView(
+  const { items, jobs, notifications, settings, submissions } = useView(
     SummaryView,
     client.ref<Inbox>('Inbox', 'main', SummaryView),
   );
   const reviewing = new Set(
     jobs.filter(isActiveReview).map((job) => prKey(job.id.slice('review:'.length))),
   );
-  const count = items.filter(
-    (i) =>
+  const count = items.filter((i) => {
+    const status = projectedReview(submissions[i.id], i.revision)?.status ?? i.revision.status;
+    return (
       !i.removed &&
       !i.snoozedUntil &&
-      (['ready', 'decision', 'feedback'].includes(i.revision.status) ||
-        (i.revision.status === 'waiting' && reviewing.has(i.id))),
-  ).length;
+      (['ready', 'decision', 'feedback'].includes(status) ||
+        (status === 'waiting' && reviewing.has(i.id)))
+    );
+  }).length;
   return {
     count:
       count +
@@ -128,7 +152,7 @@ export function useInboxSummary() {
 }
 export function useInboxItems(): ReadonlyArray<InboxItem> {
   const client = useCodiffClient();
-  const { items } = useView(ItemsView, client.ref<Inbox>('Inbox', 'main', ItemsView));
+  const { items, submissions } = useView(ItemsView, client.ref<Inbox>('Inbox', 'main', ItemsView));
   return useMemo(
     () =>
       items.map(({ nextComment, nextPush, removed, revision, snoozedUntil }) => ({
@@ -138,8 +162,9 @@ export function useInboxItems(): ReadonlyArray<InboxItem> {
         removed,
         snoozedUntil,
         status: revision.status,
+        ...(!revision.row.closed && projectedReview(submissions[prKey(revision.row.id)], revision)),
       })),
-    [items],
+    [items, submissions],
   );
 }
 export function useInboxJobs(): InboxSnapshot['jobs'] {
@@ -182,6 +207,7 @@ export function useInboxRow(id: string | undefined): InboxItem | undefined {
   const query = { pullRequest: { args: { id: prKey(id ?? '') }, view: RowView } };
   const ref = useRequest<typeof query, Roots>(query, { mode: 'cache-only' })?.pullRequest;
   const data = useView(RowView, ref);
+  const submission = useSubmission(id);
   return useMemo(
     () =>
       data?.tracked
@@ -192,15 +218,17 @@ export function useInboxRow(id: string | undefined): InboxItem | undefined {
             removed: data.removed,
             snoozedUntil: data.snoozedUntil,
             status: data.revision.status,
+            ...(!data.revision.row.closed && projectedReview(submission, data.revision)),
           }
         : undefined,
-    [data],
+    [data, submission],
   );
 }
 export function usePullRequest(id: string | undefined): InboxItem | undefined {
   const query = { pullRequest: { args: { id: prKey(id ?? '') }, view: DetailView } };
   const ref = useRequest<typeof query, Roots>(query, { mode: 'cache-only' })?.pullRequest;
   const data = useView(DetailView, ref);
+  const submission = useSubmission(id);
   return useMemo(() => {
     if (!data) {
       return;
@@ -227,8 +255,9 @@ export function usePullRequest(id: string | undefined): InboxItem | undefined {
       threadId: discussion.threadId,
       verification: revision.verification,
       workflowState: revision.workflowState,
+      ...(!revision.row.closed && projectedReview(submission, revision)),
     };
-  }, [data]);
+  }, [data, submission]);
 }
 export function useRevision(
   id: string | undefined,

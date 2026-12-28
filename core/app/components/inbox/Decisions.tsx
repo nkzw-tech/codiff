@@ -70,6 +70,7 @@ export function ReviewComposer({
   previousDraft,
   refreshRevision,
   replyId,
+  reviewAction,
   side,
 }: {
   context?: ReviewContext;
@@ -79,6 +80,7 @@ export function ReviewComposer({
   locate: (item: InboxItem, path: string, line?: number) => void;
   previousDraft?: string;
   replyId?: string;
+  reviewAction?: PullRequestReviewEvent | null;
   side: boolean;
 } & Props) {
   const recent = !side && !!window.codiff.readPullRequestDiscussion;
@@ -97,7 +99,7 @@ export function ReviewComposer({
           },
         }
       : undefined;
-  const { invoke } = useInboxActions();
+  const { beginSubmission, invoke } = useInboxActions();
   const scope = context?.draftScope;
   const [persisted] = useState(() => {
     try {
@@ -172,8 +174,10 @@ export function ReviewComposer({
     (currentDraft == null && !!previousDraft);
   // Latch the suggested outcome for this composer. Clearing the text or
   // syncing the Inbox must never silently change the shortcut to Approve.
-  const [action, selectAction] = useState<PullRequestReviewEvent | null>(() =>
-    !discussion && item.feedback?.trim() && body.trim() ? 'REQUEST_CHANGES' : null,
+  const [action, selectAction] = useState<PullRequestReviewEvent | null>(
+    () =>
+      reviewAction ??
+      (!discussion && item.feedback?.trim() && body.trim() ? 'REQUEST_CHANGES' : null),
   );
   if (
     !action &&
@@ -186,32 +190,47 @@ export function ReviewComposer({
   }
   const close = usePanelClose(closePanel);
   const submit = async (event: PullRequestReviewEvent, text?: string) => {
-    if (context) {
-      const submission = context.submit(event, text, latestSummary.current.saved ?? undefined);
+    const { confirm, finish } = beginSubmission(item, actions[event]);
+    try {
+      const submission = context
+        ? context.submit(event, text, latestSummary.current.saved ?? undefined)
+        : invoke({
+            action: actions[event],
+            body: text,
+            headSha: item.headSha,
+            id: item.id,
+            verb: 'review',
+          });
       if (!submission) {
         throw new Error('This review is unavailable. Refresh the pull request.');
       }
-      await submission;
-      if (latest) {
-        // The regular review path also submits native line comments.
-        // Refresh the cache separately without resubmitting on a read error.
-        void invoke({ id: item.id, verb: 'checks' }).catch(() => {});
+
+      // The workspace owns the pending state and recovery after unmount.
+      close();
+      try {
+        await submission;
+      } catch (error_) {
+        notify('Review failed · #' + item.number + ' · ' + message(error_), {
+          failed: true,
+          native: !!context,
+          review: { item, page: 'review', previousDraft, reviewAction: action },
+        });
+        return;
       }
-    } else {
-      await invoke({
-        action: actions[event],
-        body: text,
-        headSha: item.headSha,
-        id: item.id,
-        verb: 'review',
-      });
+      edit(undefined);
+      if (recent) {
+        data.reload();
+      }
+      notify(outcomes[event] + ' · #' + item.number);
+      if (context && latest) {
+        confirm();
+        // Native reviews include line comments. Keep the projection during
+        // reconciliation, but never offer to resend after a failed read.
+        await invoke({ id: item.id, verb: 'checks' }).catch(() => {});
+      }
+    } finally {
+      finish();
     }
-    if (recent) {
-      data.reload();
-    }
-    edit(undefined);
-    close();
-    notify(outcomes[event] + ' · #' + item.number);
   };
   const target = latest ?? item;
   const terminal =
@@ -284,7 +303,7 @@ export function MergePanel({
   show,
 }: Props) {
   const close = usePanelClose(closePanel);
-  const { invoke } = useInboxActions();
+  const { beginSubmission, invoke } = useInboxActions();
   const items = useInboxItems();
   const pendingCheck = useRef<Promise<InboxItem> | null>(null);
   const [checkedVersion, setCheckedVersion] = useState<number>();
@@ -344,58 +363,78 @@ export function MergePanel({
   );
   const merge = (action: 'merge' | 'queue' | 'cancel' | 'override') =>
     run(async () => {
-      let baseRef = selected.baseRef;
-      if (action === 'override' && checking) {
-        // Reuse the panel's live request. Closing or switching panels cancels
-        // the intent, and a newer cached revision can invalidate the result.
-        const request = pendingCheck.current;
-        const fresh = await request?.catch(() => undefined);
-        if (
-          !fresh ||
-          pendingCheck.current !== request ||
-          !stillEligible.current ||
-          !canOverride(fresh, item) ||
-          (baseRef && fresh.baseRef !== baseRef) ||
-          nonDefaultTarget(fresh) !== nonDefaultTarget(selected)
-        ) {
+      const { finish } = beginSubmission(item, 'merge');
+      try {
+        let baseRef = selected.baseRef;
+        if (action === 'override' && checking) {
+          // Reuse the panel's live request. Closing or switching panels cancels
+          // the intent, and a newer cached revision can invalidate the result.
+          const request = pendingCheck.current;
+          const fresh = await request?.catch(() => undefined);
+          if (
+            !fresh ||
+            pendingCheck.current !== request ||
+            !stillEligible.current ||
+            !canOverride(fresh, item) ||
+            (baseRef && fresh.baseRef !== baseRef) ||
+            nonDefaultTarget(fresh) !== nonDefaultTarget(selected)
+          ) {
+            return;
+          }
+          baseRef = fresh.baseRef;
+        } else if (blocked) {
           return;
         }
-        baseRef = fresh.baseRef;
-      } else if (blocked) {
-        return;
-      }
-      const result = await invoke({
-        action,
-        baseRef,
-        deleteBranch: remove,
-        headSha: item.headSha,
-        id: item.id,
-        method,
-        title: method === 'rebase' ? undefined : title,
-        verb: 'merge',
-      });
-      // GitHub can merge immediately on --auto. Use the state re-read by
-      // the worker, falling back to a live check for an untracked PR.
-      let current = result.items.find((entry) => entry.id.toLowerCase() === item.id.toLowerCase());
-      if (
-        current?.status !== 'merged' &&
-        (action === 'cancel' || action === 'queue' || !current?.queued)
-      ) {
-        current = await invoke({ id: item.id, verb: 'checks' }).catch(() => current);
-      }
-      const status =
-        current?.status === 'merged'
-          ? 'Merged'
-          : current?.inQueue
-            ? 'In merge queue'
-            : current?.queued
-              ? 'Auto-merge enabled'
-              : action === 'cancel'
-                ? 'Queue canceled'
-                : 'Merge requested';
-      notify(status + ' · #' + item.number, { merged: current?.status === 'merged' });
-      if (!current || current.status === 'merged' || (action !== 'queue' && action !== 'cancel')) {
-        close();
+        const request = invoke({
+          action,
+          baseRef,
+          deleteBranch: remove,
+          headSha: item.headSha,
+          id: item.id,
+          method,
+          title: method === 'rebase' ? undefined : title,
+          verb: 'merge',
+        });
+        const direct = action === 'merge' || action === 'override';
+        if (direct) {
+          close();
+        }
+        const result = await request.catch((error_) => {
+          if (!direct) {
+            throw error_;
+          }
+          notify('Merge failed · #' + item.number + ' · ' + message(error_), { failed: true });
+        });
+        if (!result) {
+          return;
+        }
+        // GitHub can merge immediately on --auto. Use the state re-read by
+        // the worker, falling back to a live check for an untracked PR.
+        let current = result.items.find(
+          (entry) => entry.id.toLowerCase() === item.id.toLowerCase(),
+        );
+        if (
+          current?.status !== 'merged' &&
+          (action === 'cancel' || action === 'queue' || !current?.queued)
+        ) {
+          current = await invoke({ id: item.id, verb: 'checks' }).catch(() => current);
+        }
+        const status =
+          current?.status === 'merged'
+            ? 'Merged'
+            : current?.inQueue
+              ? 'In merge queue'
+              : current?.queued
+                ? 'Auto-merge enabled'
+                : action === 'cancel'
+                  ? 'Queue canceled'
+                  : 'Merge requested';
+        notify(status + ' · #' + item.number, { merged: current?.status === 'merged' });
+        if (!direct && (!current || current.status === 'merged')) {
+          close();
+        }
+      } finally {
+        finish();
       }
     });
   const override = (busy && checking) || (requiresOverride && selected.canOverride);

@@ -364,6 +364,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     agentId: codiffConfig.settings.agentBackend,
     isReviewActionDisabled: isPullRequestReviewActionDisabled,
     onCommentFileChange: bumpItemVersion,
+    reviewUrl: state?.source.type === 'pull-request' ? state.source.url : undefined,
     stateRef,
   });
   const collapseSidebar = useCallback(() => {

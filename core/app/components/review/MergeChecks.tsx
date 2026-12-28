@@ -3,6 +3,7 @@ import { ChatCircleDotsIcon } from '@phosphor-icons/react/ChatCircleDots';
 import { CheckCircleIcon } from '@phosphor-icons/react/CheckCircle';
 import { ClockIcon } from '@phosphor-icons/react/Clock';
 import { GitMergeIcon } from '@phosphor-icons/react/GitMerge';
+import { SpinnerGapIcon } from '@phosphor-icons/react/SpinnerGap';
 import { WarningCircleIcon } from '@phosphor-icons/react/WarningCircle';
 import type { ReactNode } from 'react';
 import type { PullRequestMergeCheck } from '../../../types.ts';
@@ -14,7 +15,10 @@ const icons = {
   ready: CheckCircleIcon,
   waiting: ClockIcon,
 };
-export function Status({ status }: { status: keyof typeof icons }) {
+export function Status({ pending, status }: { pending?: boolean; status: keyof typeof icons }) {
+  if (pending) {
+    return <SpinnerGapIcon aria-hidden className="ib-pending-icon" size={17} weight="bold" />;
+  }
   const Icon = icons[status];
   return (
     <Icon

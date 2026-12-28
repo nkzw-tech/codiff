@@ -21,6 +21,7 @@ import {
   useMergedPullRequests,
   usePullRequest,
   useRevision,
+  usePendingAction,
 } from '../../data/inbox.ts';
 import type { ResizableSidebar } from '../../hooks/useResizableSidebar.ts';
 import { ReviewSourceLink, ReviewTopBar } from '../ReviewTopBar.tsx';
@@ -275,6 +276,7 @@ function Surfaces({
           previousDraft={screen.previousDraft}
           refreshRevision={refreshRevision}
           replyId={screen.replyId}
+          reviewAction={screen.reviewAction}
           side={!inInbox}
         />
       );
@@ -317,7 +319,7 @@ export function useInboxWorkspace({
   const supported = !!window.codiff.inbox;
   const [mode, setMode] = useState<'inbox' | 'review'>();
   const visible = supported && (mode ? mode === 'inbox' : launch);
-  const { invoke, refresh } = useInboxActions();
+  const { invoke, isSubmitting, refresh } = useInboxActions();
   const subscriptions = useInboxSubscriptions();
   const { error, loaded } = useInboxStatus();
   const { count, enabled, paused, queued, running } = useInboxSummary();
@@ -326,8 +328,20 @@ export function useInboxWorkspace({
   const [loading, setLoading] = useState<string>();
   const [collapsed, collapse] = useState(() => window.innerWidth <= 620);
   const [reason, explain] = useState('');
-  const [notice, announce] = useState<{ text: string } & NoticeOptions>();
-  const show = useCallback((target: Target) => navigate(selectScreen(target)), []);
+  const [notices, setNotices] = useState<Array<{ text: string } & NoticeOptions>>([]);
+  const notice = notices[0];
+  const dismiss = useCallback(() => {
+    setNotices((current) => current.filter((entry) => entry !== notice));
+  }, [notice]);
+  const show = useCallback(
+    (target: Target) => {
+      if ((target.page === 'review' || target.page === 'merge') && isSubmitting(target.item.id)) {
+        return;
+      }
+      navigate(selectScreen(target));
+    },
+    [isSubmitting],
+  );
   const close = useCallback(() => navigate(null), []);
   const switchMode = useCallback((mode: 'review' | 'inbox') => {
     navigate(null);
@@ -356,13 +370,16 @@ export function useInboxWorkspace({
     }
   }, [refresh, supported, switchMode]);
   useEffect(() => {
-    if (!notice) {
+    if (!notice || notice.failed) {
       return;
     }
-    const timer = window.setTimeout(() => announce(undefined), notice.undo ? 7500 : 3800);
+    const timer = window.setTimeout(dismiss, notice.undo ? 7500 : 3800);
     return () => window.clearTimeout(timer);
-  }, [notice]);
-  const notify: Actions['notify'] = (text, options) => announce({ text, ...options });
+  }, [dismiss, notice]);
+  // Concurrent submissions can complete in any order. Keep failures visible
+  // until dismissed, even when a different PR succeeds a moment later.
+  const notify: Actions['notify'] = (text, options) =>
+    setNotices((current) => [...current.filter((entry) => entry.failed), { text, ...options }]);
   const sourcePR = supported && (loaded || !error) ? currentPR(source) : null;
   // Only an explicit Refresh can carry an open review to a new revision of the same PR.
   const sourceRevision = sourcePR && sourcePR.id.toLowerCase() + '@' + sourcePR.headSha;
@@ -538,14 +555,16 @@ export function useInboxWorkspace({
       />
     </div>
   ) : null;
+  const submission = usePendingAction(pr?.id);
   const discussionOnly = pr?.status === 'merged' || !!pr?.closed;
   const reviewHeader = pr && {
     actions: (
       <ReviewActions
         commentCount={discussion.count}
-        disabled={review.submitting}
+        disabled={review.submitting || !!submission}
         onMerge={() => show({ item: pr, page: 'merge' })}
         onReview={() => show({ discussion: discussionOnly, item: pr, page: 'review' })}
+        pending={submission}
         queued={pr.queued}
         terminal={pr.status === 'merged' ? 'merged' : pr.closed ? 'closed' : undefined}
       />
@@ -707,21 +726,41 @@ export function useInboxWorkspace({
         {notice ? (
           <Notification
             className="ib-change-banner"
-            onDismiss={() => announce(undefined)}
+            onDismiss={dismiss}
+            role={notice.failed ? 'alert' : 'status'}
             tone={notice.merged ? 'success' : 'neutral'}
-            {...(notice.undo
+            {...(notice.review
               ? {
-                  action: async () => {
-                    try {
-                      await notice.undo?.();
-                      announce((current) => (current === notice ? undefined : current));
-                    } catch (error_) {
-                      notify(message(error_));
+                  action: () => {
+                    const target = notice.review!;
+                    dismiss();
+                    if (notice.native && pr?.id.toLowerCase() !== target.item.id.toLowerCase()) {
+                      // Inline drafts belong to the original checkout.
+                      return open(target.item);
                     }
+                    if (!notice.native) {
+                      switchMode('inbox');
+                    }
+                    show(target);
                   },
-                  actionLabel: 'Undo',
+                  actionLabel:
+                    notice.native && pr?.id.toLowerCase() !== notice.review.item.id.toLowerCase()
+                      ? 'Open diff'
+                      : 'Review',
                 }
-              : { action: undefined, actionLabel: undefined })}
+              : notice.undo
+                ? {
+                    action: async () => {
+                      try {
+                        await notice.undo?.();
+                        dismiss();
+                      } catch (error_) {
+                        notify(message(error_));
+                      }
+                    },
+                    actionLabel: 'Undo',
+                  }
+                : { action: undefined, actionLabel: undefined })}
           >
             {notice.text}
           </Notification>

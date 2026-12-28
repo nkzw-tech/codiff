@@ -24,6 +24,7 @@ import {
   useActiveReviews,
   useInboxSettings,
   useInboxSubscriptions,
+  usePendingAction,
   usePullRequest,
 } from '../../data/inbox.ts';
 import { ChangeSize } from '../ChangeSize.tsx';
@@ -105,6 +106,7 @@ function InboxRow({
   sharedRepo: boolean;
 }) {
   const { id, reviewJob } = item;
+  const submission = usePendingAction(id);
   const { invoke } = useInboxActions();
   const timer = useRef<number | undefined>(undefined);
   const cancel = () => window.clearTimeout(timer.current);
@@ -124,7 +126,7 @@ function InboxRow({
       : reviewSummary(item);
   return (
     <InboxEntry
-      leading={<Status status={item.status} />}
+      leading={<Status pending={!!submission} status={item.status} />}
       metadata={
         <>
           <button
