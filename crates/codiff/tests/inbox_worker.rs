@@ -132,6 +132,10 @@ case "$*" in
         read -r request
         case "$request" in
            *'thread/name/set'*) echo "$request" > "$HOME/thread-name"; echo '{"id":2,"result":{}}' ;;
+           *'deferImages'*) echo '{"id":2,"error":{"message":"Requires experimentalApi"}}' ;;
+           *'thread/turns/list'*'summary'*|*'summary'*'thread/turns/list'*)
+              if [ -f "$HOME/no-summary" ]; then echo '{"id":2,"error":{"message":"Unsupported"}}'; exit 0; fi
+              echo '{"id":2,"result":{"data":[{"status":"completed","items":[{"type":"userMessage","content":[{"type":"text","text":"Check the Windows path on #42"}]}]}]}}' ;;
            *'thread/turns/list'*)
               echo '{"id":2,"result":{"data":[{"status":"interrupted","completedAt":null}]}}' ;;
            *)
@@ -158,6 +162,9 @@ if [ -f "$HOME/writer-race" ]; then
     echo "Error: thread/resume: thread/resume failed: thread $THREAD already has an active writer (code -32600)" >&2
     exit 1
 fi
+case "$*" in
+    *--ephemeral*) THREAD=22222222-3333-4444-8555-666666666666 ;;
+esac
 printf '{"type":"thread.started","thread_id":"%s"}\n' "$THREAD"
 schema=no
 while [ "$#" -gt 0 ]; do
@@ -181,6 +188,7 @@ if [ "$schema" = yes ]; then
     if [ ! -f "$HOME/no-probe" ]; then
         printf '%s\n' '{"type":"item.completed","item":{"type":"command_execution","status":"completed","exit_code":0,"command":"CODIFF_VERIFY=1 node test.js"}}'
     fi
+    echo '{"type":"turn.completed","usage":{"input_tokens":12345,"cached_input_tokens":6789,"output_tokens":321,"ignore":"unrelated"}}'
     if [ -f "$HOME/advance" ]; then
         /bin/cat "$HOME/advance" > "$HOME/current-json"
     fi
@@ -1419,4 +1427,141 @@ fn a_rate_limit_stops_the_remaining_batch_without_trusting_stale_checks() {
     assert!(
         rows.iter().all(|item| item["workflowState"] == "UNKNOWN" && item["status"] != "ready")
     );
+}
+
+impl Fixture {
+    fn queue_background(&self, automatic: bool) {
+        let db = rusqlite::Connection::open(self.home.path().join("inbox.sqlite3")).unwrap();
+        db.execute(
+            "INSERT OR REPLACE INTO preferences(id,document) VALUES (1,?1)",
+            [json!({"enabled":true,"agent":"codex","automation":"review","initialReview":"all"})
+                .to_string()],
+        )
+        .unwrap();
+        let item = self.run(&["show", ID]);
+        let job = json!({"id":format!("review:{ID}"),"itemId":ID,"repo":"org/project",
+            "label":"Review PR","status":"queued","headSha":item["headSha"],
+            "baseRef":item["baseRef"],"activity":item["activity"],"automatic":automatic});
+        db.execute(
+            "INSERT OR REPLACE INTO jobs(id,updated_at,document) VALUES(?1,1,?2)",
+            [format!("review:{ID}"), job.to_string()],
+        )
+        .unwrap();
+    }
+    fn connect_reviewer(&self) {
+        self.run(&["set-review-thread", "org/project", "--thread-id", THREAD]);
+        fs::write(
+            self.home.path().join("thread-preferences"),
+            r#","model":"review-model","reasoningEffort":"high""#,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn background_reviews_borrow_preferences_without_replacing_the_connected_chat() {
+    let f = Fixture::new();
+    f.connect_reviewer();
+    f.queue_background(true);
+    f.run(&["drain-reviews"]);
+    let log = f.read("codex-log");
+    assert!(log.contains("--ephemeral") && log.contains("--subagents"));
+    assert!(log.contains("tool_output_token_limit=2400"));
+    assert!(log.contains("model_auto_compact_token_limit=48000"));
+    assert!(log.contains(r#"-m review-model -c model_reasoning_effort="high""#));
+    assert!(!log.contains("resume"));
+    let prompt = f.read("prompt");
+    assert!(prompt.contains("Check the Windows path on #42"));
+    assert!(prompt.contains(r#"fork_turns="none""#));
+    assert!(prompt.contains("CODIFF_VERIFY=1"));
+    assert!(!f.home.path().join("thread-name").exists());
+    let item = f.run(&["show", ID]);
+    assert_eq!(item["threadId"], THREAD);
+    assert_eq!(item["reviewHistory"][0]["threadId"], THREAD);
+    let run = &item["reviewHistory"][0]["run"];
+    assert_eq!(run["mode"], "isolated");
+    assert_eq!(run["focus"], "full");
+    assert_eq!(
+        run["usage"],
+        json!({"input_tokens":12345,"cached_input_tokens":6789,"output_tokens":321})
+    );
+    assert_eq!(item["status"], "feedback");
+    f.run(&["discuss", ID, "--body", "Why?"]);
+    let calls = f.read("codex-log");
+    let last = calls.lines().last().unwrap();
+    assert!(last.contains(&format!("resume {THREAD}")));
+    assert!(!last.contains("--ephemeral"));
+    assert!(f.read("prompt").contains("Exercise the failure"));
+    assert!(f.read("prompt").contains("500 on head but 400 on base"));
+}
+
+#[test]
+fn a_batch_falls_back_to_the_thread_if_turn_summaries_are_unavailable() {
+    let f = Fixture::new();
+    f.connect_reviewer();
+    f.put("no-summary", json!(true));
+    f.queue_background(false);
+    f.run(&["drain-reviews"]);
+    assert!(f.read("codex-log").contains(&format!("resume {THREAD}")));
+    assert_eq!(f.run(&["show", ID])["reviewHistory"][0]["run"]["mode"], "thread");
+}
+
+#[test]
+fn isolated_review_cannot_claim_ready_without_running_a_probe() {
+    let f = Fixture::new();
+    f.connect_reviewer();
+    f.queue_background(false);
+    f.put("no-probe", json!(true));
+    f.put(
+        "agent-result",
+        json!({"verdict":"ready","summary":"Looks fine",
+        "complete":true,"verification":"Everything passed","findings":[]}),
+    );
+    f.run(&["drain-reviews"]);
+    let item = f.run(&["show", ID]);
+    assert_eq!(item["reviewHistory"][0]["run"]["mode"], "isolated");
+    assert_eq!(item["verdict"], "decision");
+    assert_eq!(item["reviewComplete"], false);
+}
+
+#[test]
+fn automatic_followups_recheck_discussion_then_the_new_head() {
+    let f = Fixture::new();
+    f.connect_reviewer();
+    f.queue_background(true);
+    f.run(&["drain-reviews"]);
+    let mut update: Value = serde_json::from_str(&f.read("current-json")).unwrap();
+    update["data"]["repository"]["pullRequest"]["comments"] =
+        json!({"totalCount":1,"nodes":[{"id":"reply","updatedAt":"2026-06-21T00:00:00Z"}]});
+    f.put("current-json", update);
+    let changed = f.run(&["checks", ID]);
+    assert!(changed["reviewedAt"].is_null());
+    f.queue_background(true);
+    f.run(&["drain-reviews"]);
+    let history = f.run(&["show", ID])["reviewHistory"].clone();
+    assert_eq!(history[1]["run"]["focus"], "discussion");
+    assert!(f.read("prompt").contains("run fresh decisive tests"));
+    fs::copy(f.home.path().join("next-json"), f.home.path().join("current-json")).unwrap();
+    f.run(&["checks", ID]);
+    f.queue_background(true);
+    f.put("no-probe", json!(true));
+    f.run(&["drain-reviews"]);
+    let latest = f.run(&["show", ID]);
+    assert_eq!(latest["reviewHistory"][2]["run"]["focus"], "revision");
+    assert_eq!(latest["verdict"], "decision");
+    assert_eq!(f.read("codex-log").lines().count(), 3);
+}
+
+#[test]
+fn isolated_review_rejects_results_for_a_superseded_head() {
+    let f = Fixture::new();
+    f.connect_reviewer();
+    f.queue_background(true);
+    fs::rename(f.home.path().join("next-json"), f.home.path().join("advance")).unwrap();
+    f.run(&["drain-reviews"]);
+    let item = f.run(&["show", ID]);
+    assert_eq!(item["headSha"], f.next);
+    assert!(item["reviewedAt"].is_null());
+    assert!(item["verdict"].is_null());
+    assert_eq!(f.run(&["list"])["subscriptions"][0]["reviewThread"]["id"], THREAD);
 }

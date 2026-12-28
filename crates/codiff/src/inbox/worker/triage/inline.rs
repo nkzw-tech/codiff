@@ -134,6 +134,7 @@ fn assessment(db: &Connection, item: &Value, result: &Value) -> Result<Assessmen
         thread,
         probe,
         lines,
+        run: None,
     })
 }
 

@@ -50,3 +50,15 @@ verification note.
 The fixtures test the scorer. Only captured reviews measure the worker.
 Text patterns are regression checks. Read the linked review thread to confirm
 that the cited commands ran and support the conclusion.
+
+## Compare review usage
+
+Use the same local snapshots to compare Codex usage by model, effort, review mode and focus.
+
+```sh
+codiff inbox list --all --repo owner/project --json | node evals/review/usage.mjs
+```
+
+Each row counts saved reviews with input, cached input and output counters from the Codex CLI. Fresh input excludes cache hits. Total and mean count input plus output once. Compare matching PRs and revisions alongside the quality scorer. Check the incomplete count before interpreting a drop in usage.
+
+These counters cover what Codex reports at turn completion. They can omit separate child turns, discarded work, failures and earlier versions. Check provider usage for the full cost. Keep snapshots private.

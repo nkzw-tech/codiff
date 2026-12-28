@@ -200,7 +200,7 @@ Sign in with `gh auth login` if needed. Run `codiff -i` and choose the GitHub re
 
 To bring in personal GitHub notifications, open **Settings → Notifications**. Choose mentions, participating conversations or all active notifications, including conversations read on another device. **Review requests** links to the PR and its latest Codiff assessment. Use **Teach Codiff** on a conversation to preview how your [triage rules](docs/inbox-cli.md#notifications) would handle similar updates.
 
-Choose **Monitor** for GitHub updates, **Review** for agent findings or **Automate** to start a discussion about actionable findings. Codex keeps one review thread per repository. You can also connect an existing thread in **Settings → Inbox**.
+Choose **Monitor** for GitHub updates, **Review** for agent findings or **Automate** to start a discussion about actionable findings. Codex keeps one [review thread](docs/inbox-cli.md#review-threads) per repository. Background reviews use temporary workers and save their findings in Inbox. You can connect an existing thread in **Settings → Inbox**.
 
 In the desktop app, select a card to read the findings. Click a file and line number to inspect the code, or click the pull request title to open the full diff. Use **Cmd/Ctrl+1** for Inbox and **Cmd/Ctrl+2** for Review.
 

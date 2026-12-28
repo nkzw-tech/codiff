@@ -1,5 +1,4 @@
-//! Local Codex conversation bindings. Only ask for thread metadata. The actual
-//! agent turn still runs with Codiff's restricted, disposable review workspace.
+//! Local Codex conversation bindings and bounded history lookup for reviews.
 use super::*;
 use rusqlite::OptionalExtension;
 use std::path::Path;
@@ -219,6 +218,18 @@ pub(super) async fn list(db: &Connection, input: &Value) -> Result<Value> {
         response["cursor"] = args["cursor"].take();
     }
     Ok(response)
+}
+
+pub(super) async fn recent_turns(id: &str) -> Result<Value> {
+    ensure!(valid_id(id), "Invalid Codex thread ID");
+    let page = rpc(
+        "thread/turns/list",
+        json!({"threadId":id,"limit":6,
+        "itemsView":"summary"}),
+    )
+    .await?;
+    ensure!(page["data"].is_array(), "Missing Codex history");
+    Ok(page)
 }
 
 async fn lookup(id: &str) -> Result<Value> {
