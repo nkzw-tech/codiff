@@ -713,6 +713,7 @@ button.ib-title:hover:not(:disabled) {
 }
 .ib-entry .ib-meta > :is(time, span):not(:first-child)::before {
   content: '·';
+  display: inline-block;
   margin-right: 6px;
   color: var(--muted);
 }
