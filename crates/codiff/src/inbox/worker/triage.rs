@@ -404,13 +404,15 @@ async fn evaluate(
             &mut data,
             matches!(request, ReviewRequest::Automatic),
         )?;
-        let prompt = repository::prompt(&workspace, &data);
+        let guide = workspace.reading_guide(item, &mut data).await;
+        let prompt = repository::prompt(&workspace, &data, &guide);
         let response = codex_thread(db, item, cfg, &prompt, Some((&workspace, request))).await;
         let lines = std::mem::take(&mut workspace.lines);
         // Removing two dependency trees can block the daemon for several seconds.
         tokio::task::spawn_blocking(move || drop(workspace)).await?;
         let CodexReply { text, thread, probe, mut run } = response?;
         run["focus"] = data["focus"].take();
+        run["patchScope"] = data["patchScope"].take();
         if !messages.is_null() {
             run["messages"] = messages;
         }
@@ -1035,6 +1037,8 @@ async fn codex_thread(
     let mut diagnostics = String::new();
     let read = async {
         let mut run = metadata;
+        let mut commands = 0u64;
+        let mut failed = 0u64;
         let mut id = None;
         let mut probe = None;
         let mut failure = None;
@@ -1076,13 +1080,19 @@ async fn codex_thread(
                         }
                     }
                 }
-                _ => {
+                Some("item.completed") if event["item"]["type"] == "command_execution" => {
+                    commands += 1;
+                    failed +=
+                        u64::from(event["item"]["exit_code"].as_i64().is_some_and(|c| c != 0));
                     if let Some(command) = successful_probe(&event) {
                         probe = Some(command)
                     }
                 }
+                _ => {}
             }
         }
+        run["commands"] = json!(commands);
+        run["nonzeroExits"] = json!(failed);
         Ok::<_, anyhow::Error>((id, probe, failure, run))
     };
     let run = async {

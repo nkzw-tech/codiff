@@ -153,7 +153,10 @@ pub(super) fn prepare(
             .iter()
             .filter(|r| r["sharedFiles"][0].is_string())
             .take(5)
-            .map(preview)
+            .map(|r| {
+                json!({"number":r["number"],"head":r["head"],"title":r["title"],
+                "sharedFiles":r["sharedFiles"]})
+            })
             .collect();
         data["relatedCount"] = json!(related.len());
         data["relatedPRs"] = json!(overlaps);
@@ -168,7 +171,12 @@ pub(super) fn prepare(
     })).collect();
     reference(&dir, "prior.json", &json!(&reviews))?;
     let mut prior = Vec::new();
-    for r in &reviews {
+    for (index, r) in reviews.iter().enumerate() {
+        if index > 0 {
+            prior.push(json!({"head":r["head"],"base":r["base"],"verdict":r["verdict"],
+                "complete":r["complete"],"findingCount":r["findings"].as_array().map(Vec::len)}));
+            continue;
+        }
         let mut entry = preview(r);
         if let Some(findings) = r["findings"].as_array() {
             entry["findingCount"] = json!(findings.len());
@@ -203,7 +211,7 @@ fn focus(item: &Value, previous: Option<&Value>, automatic: bool) -> &'static st
         || prior["complete"] != true
         || !matches!(prior["verdict"].as_str(), Some("ready" | "feedback"))
         || !prior["verification"].as_str().is_some_and(|v| !v.trim().is_empty())
-        || !prior["command"].is_string()
+        || !prior["command"].as_str().is_some_and(|v| !v.trim().is_empty())
         || !item["baseRef"].is_string()
         || prior["baseRef"] != item["baseRef"]
         || !item["baseSha"].is_string()
@@ -257,6 +265,7 @@ mod tests {
             ("baseRef", json!("release")),
             ("baseSha", json!("other")),
             ("command", Value::Null),
+            ("command", json!(" ")),
             ("version", json!(1)),
             ("complete", json!(false)),
             ("verification", json!(" ")),

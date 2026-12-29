@@ -18,8 +18,8 @@ export function summarize({ items }) {
         missing++;
         continue;
       }
-      const { effort, focus, mode, model } = run;
-      const key = JSON.stringify([mode, model, effort, focus]);
+      const { effort, focus, mode, model, patchScope } = run;
+      const key = JSON.stringify([mode, model, effort, focus, patchScope]);
       const row = groups.get(key) ?? {
         cached: 0,
         effort,
@@ -29,9 +29,19 @@ export function summarize({ items }) {
         mode,
         model,
         output: 0,
+        ...(patchScope ? { patchScope } : {}),
         reviews: 0,
         total: 0,
       };
+      if (
+        [run.commands, run.nonzeroExits].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+        run.nonzeroExits <= run.commands
+      ) {
+        row.shell ??= { commands: 0, nonzeroExits: 0, reviews: 0 };
+        row.shell.commands += run.commands;
+        row.shell.nonzeroExits += run.nonzeroExits;
+        row.shell.reviews++;
+      }
       row.reviews++;
       row.incomplete += Number(complete !== true);
       row.fresh += input - cached;

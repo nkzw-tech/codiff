@@ -151,3 +151,8 @@ test('a matching verdict can fail the evidence gate', () => {
   const rows = score({ items: [item(1449)] }, [1449]);
   assert.match(report(rows), /1\/1 verdicts matched, 0\/1 passed/);
 });
+
+test('an incomplete review cannot earn credit for a correct ready verdict', () => {
+  const ready = item(1416, { verification: 'Verified room storage through rollback.' });
+  assert.deepEqual(check(ready)({ reviewComplete: false }), ['incomplete review marked ready']);
+});

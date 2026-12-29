@@ -62,3 +62,7 @@ codiff inbox list --all --repo owner/project --json | node evals/review/usage.mj
 Each row counts saved reviews with input, cached input and output counters from the Codex CLI. Fresh input excludes cache hits. Total and mean count input plus output once. Compare matching PRs and revisions alongside the quality scorer. Check the incomplete count before interpreting a drop in usage.
 
 These counters cover what Codex reports at turn completion. They can omit separate child turns, discarded work, failures and earlier versions. Check provider usage for the full cost. Keep snapshots private.
+
+The `focus` field describes the review request. The `patchScope` field records what the reviewer actually received. A revision can fall back to the full patch if an old commit is unavailable or the merge base changed. Older runs without this field stay separate. The `shell` totals cover only reviews with command counters. A nonzero exit can be an expected observation, including a regression reproduced on one revision.
+
+Compare the same pinned cases before and after a change. Count a new missed blocker, unsafe recommendation or lost verification as a regression even if another case improved. With 11 cases, one case changes the pass rate by about nine percentage points. Passing the suite alone cannot establish a two-point quality margin.

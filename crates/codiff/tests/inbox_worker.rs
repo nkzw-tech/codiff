@@ -184,6 +184,7 @@ if [ "$schema" = yes ]; then
     pwd > "$HOME/workspace"
     [ "$(/bin/cat base/app.rs)" = base ]
     /bin/cat head/app.rs > "$HOME/reviewed-head"
+    if [ -f references/cases.md ]; then /bin/cat references/cases.md > "$HOME/examples"; fi
     /bin/cat "$HOME/agent-result" > "$output"
     if [ ! -f "$HOME/no-probe" ]; then
         printf '%s\n' '{"type":"item.completed","item":{"type":"command_execution","status":"completed","exit_code":0,"command":"CODIFF_VERIFY=1 node test.js"}}'
@@ -1462,6 +1463,9 @@ impl Fixture {
 fn background_reviews_borrow_preferences_without_replacing_the_connected_chat() {
     let f = Fixture::new();
     f.connect_reviewer();
+    let reference = f.home.path().join(".codex/skills/project-pr-reviews/references");
+    fs::create_dir(&reference).unwrap();
+    fs::write(reference.join("cases.md"), "Unabridged examples").unwrap();
     f.queue_background(true);
     f.run(&["drain-reviews"]);
     let log = f.read("codex-log");
@@ -1472,6 +1476,14 @@ fn background_reviews_borrow_preferences_without_replacing_the_connected_chat() 
     assert!(!log.contains("resume"));
     let prompt = f.read("prompt");
     assert!(prompt.contains("Check the Windows path on #42"));
+    assert!(prompt.contains("references/cases.md"));
+    assert!(!prompt.contains("Unabridged examples"));
+    assert_eq!(f.read("examples"), "Unabridged examples");
+    assert!(
+        prompt.contains("review/patch.diff")
+            && prompt.contains("-base")
+            && prompt.contains("+head")
+    );
     assert!(prompt.contains(r#"fork_turns="none""#));
     assert!(prompt.contains("CODIFF_VERIFY=1"));
     assert!(!f.home.path().join("thread-name").exists());
@@ -1481,6 +1493,9 @@ fn background_reviews_borrow_preferences_without_replacing_the_connected_chat() 
     let run = &item["reviewHistory"][0]["run"];
     assert_eq!(run["mode"], "isolated");
     assert_eq!(run["focus"], "full");
+    assert_eq!(run["patchScope"], "full");
+    assert_eq!(run["commands"], 1);
+    assert_eq!(run["nonzeroExits"], 0);
     assert_eq!(
         run["usage"],
         json!({"input_tokens":12345,"cached_input_tokens":6789,"output_tokens":321})
@@ -1548,6 +1563,11 @@ fn automatic_followups_recheck_discussion_then_the_new_head() {
     f.run(&["drain-reviews"]);
     let latest = f.run(&["show", ID]);
     assert_eq!(latest["reviewHistory"][2]["run"]["focus"], "revision");
+    assert_eq!(latest["reviewHistory"][2]["run"]["patchScope"], "revision");
+    let prompt = f.read("prompt");
+    assert!(prompt.contains("review/revision.diff"));
+    assert!(prompt.contains("-head") && prompt.contains("+next"));
+    assert!(prompt.contains(r#""newOrModified":["app.rs"]"#));
     assert_eq!(latest["verdict"], "decision");
     assert_eq!(f.read("codex-log").lines().count(), 3);
 }

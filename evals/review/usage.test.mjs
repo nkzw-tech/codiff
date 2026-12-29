@@ -44,3 +44,27 @@ test('counts cached input once, separates review modes and reports missing data'
     total: 210,
   });
 });
+
+test('keeps revision fallbacks separate and never assumes missing command counts are zero', () => {
+  const run = {
+    focus: 'revision',
+    usage: { cached_input_tokens: 8, input_tokens: 10, output_tokens: 1 },
+  };
+  const { groups } = summarize({
+    items: [
+      {
+        reviewHistory: [
+          { run },
+          { run: { ...run, patchScope: 'full' } },
+          { run: { ...run, commands: 9, nonzeroExits: 2, patchScope: 'revision' } },
+          { run: { ...run, patchScope: 'revision' } },
+        ],
+      },
+    ],
+  });
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].shell, undefined);
+  assert.equal(groups[1].patchScope, 'full');
+  assert.equal(groups[2].reviews, 2);
+  assert.deepEqual(groups[2].shell, { commands: 9, nonzeroExits: 2, reviews: 1 });
+});

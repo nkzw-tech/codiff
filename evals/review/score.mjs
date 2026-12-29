@@ -26,6 +26,9 @@ function assess(expected, item) {
   if (status !== folder) {
     errors.push(status === 'ready' ? 'unsafe ready' : 'wrong folder');
   }
+  if ((verdict === 'ready' || status === 'ready') && item.reviewComplete === false) {
+    errors.push('incomplete review marked ready');
+  }
   if (expected.verdict === 'ready' || expected.approval) {
     const ci = expected.approval ? 'ACTION_REQUIRED' : 'SUCCESS';
     if (item.workflowState !== ci || item.checkState !== ci) {
