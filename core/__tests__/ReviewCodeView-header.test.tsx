@@ -272,3 +272,31 @@ test('expandUnchanged only expands diffs when full file contents can be loaded',
   await view.rerender(<ReviewCodeViewHarness expandUnchanged files={[file]} />);
   expect(codeViewMock.lastOptions?.expandUnchanged).toBe(false);
 });
+
+test('a pure rename shows both paths on one header line and says nothing changed', async () => {
+  const renamed = createChangedFile('docs/new-name.txt');
+  const patch =
+    'diff --git a/old-name.txt b/docs/new-name.txt\nsimilarity index 100%\nrename from old-name.txt\nrename to docs/new-name.txt\n';
+  await using view = await renderReact(
+    <ReviewCodeViewHarness
+      files={[
+        {
+          ...renamed,
+          oldPath: 'old-name.txt',
+          sections: [{ ...renamed.sections[0]!, kind: 'commit', patch }],
+          status: 'renamed',
+        },
+      ]}
+    />,
+  );
+  const row = view.container.querySelector('.codiff-file-path-row')!;
+  expect(row.querySelector('.codiff-file-old-path')?.getAttribute('aria-label')).toBe(
+    'old-name.txt',
+  );
+  expect(row.querySelector('.codiff-rename-arrow')).not.toBeNull();
+  const item = codeViewMock.lastItems[0]!;
+  expect(item.type).toBe('file');
+  expect(
+    item.annotations?.map((annotation) => (annotation.metadata as { type: string }).type),
+  ).toEqual(['rename-note']);
+});

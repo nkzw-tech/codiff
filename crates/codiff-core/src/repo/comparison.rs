@@ -166,12 +166,12 @@ pub(super) async fn read(root: &Path, comparison: &Comparison) -> Result<Vec<Cha
         })
         .collect();
 
-    let ready: Vec<&str> = comparison
+    let ready: Vec<&NameStatus> = comparison
         .status
         .iter()
         .zip(&summaries)
         .filter(|(_, (_, load_state, _))| *load_state == LoadState::Ready)
-        .map(|(item, _)| item.path.as_str())
+        .map(|(item, _)| item)
         .collect();
     let mut patches = read_patches(root, comparison, &ready).await?;
 
@@ -211,7 +211,7 @@ pub(super) async fn read(root: &Path, comparison: &Comparison) -> Result<Vec<Cha
     Ok(files)
 }
 
-fn patch_args(comparison: &Comparison, paths: &[&str]) -> Vec<String> {
+fn patch_args(comparison: &Comparison, items: &[&NameStatus]) -> Vec<String> {
     let mut args: Vec<String> = match &comparison.old_ref {
         Some(_) => vec!["diff".into()],
         None => vec!["show".into(), "--format=".into()],
@@ -221,29 +221,32 @@ fn patch_args(comparison: &Comparison, paths: &[&str]) -> Vec<String> {
     args.extend(comparison.old_ref.iter().cloned());
     args.push(comparison.new_ref.clone());
     args.push("--".into());
-    args.extend(paths.iter().map(|path| literal(path)));
+    args.extend(
+        items
+            .iter()
+            .flat_map(|item| item.old_path.iter().chain([&item.path]))
+            .map(|path| literal(path)),
+    );
     args
 }
 
-/// Reads patches in path chunks. Each file's patch must match a single-path diff, where a
-/// rename shows as an added file, because that is what Codiff anchors its hunk ids against.
+/// Reads patches in path chunks.
 async fn read_patches(
     root: &Path,
     comparison: &Comparison,
-    paths: &[&str],
+    items: &[&NameStatus],
 ) -> Result<HashMap<String, String>> {
     let mut patches = HashMap::new();
-    for chunk in paths.chunks(PATH_CHUNK) {
+    for chunk in items.chunks(PATH_CHUNK) {
         let raw = git(root, &patch_args(comparison, chunk)).await?;
-        // A batch can pair two of its paths into a rename that a single-path diff wouldn't,
-        // which leaves fewer patches than paths. Read each path on its own then.
         let file_count = raw.lines().filter(|line| line.starts_with("diff --git ")).count();
         let mut split =
             if file_count == chunk.len() { split_patch_by_path(&raw) } else { HashMap::new() };
-        for &path in chunk {
+        for &item in chunk {
+            let path = item.path.as_str();
             let patch = match split.remove(path) {
                 Some(patch) => patch,
-                None => patch_for_path(&git(root, &patch_args(comparison, &[path])).await?, path),
+                None => patch_for_path(&git(root, &patch_args(comparison, &[item])).await?, path),
             };
             // Codiff trims each file's patch and ends it with one newline.
             patches.insert(path.to_owned(), format!("{}\n", patch.trim_end()));

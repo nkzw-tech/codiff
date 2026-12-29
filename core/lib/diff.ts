@@ -484,6 +484,13 @@ const fileHasMetadataDiff = (file: ChangedFile, section: DiffSection) =>
   modeMetadataPattern.test(section.patch) ||
   (file.status === 'renamed' && file.oldPath != null && file.oldPath !== file.path);
 
+export const isPureRename = (file: ChangedFile, section: DiffSection) =>
+  file.status === 'renamed' &&
+  !section.binary &&
+  (section.loadState ?? 'ready') === 'ready' &&
+  /^similarity index 100%$/m.test(section.patch) &&
+  !modeMetadataPattern.test(section.patch);
+
 const sectionHasVisibleDiff = (
   file: ChangedFile,
   section: DiffSection,

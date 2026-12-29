@@ -1,5 +1,6 @@
 import { Avatar, Badge, Button, Checkbox, CopyButton, SegmentedControl } from '@nkzw/design';
 import { Path } from '@nkzw/design/path';
+import { ArrowRightIcon as ArrowRight } from '@phosphor-icons/react/ArrowRight';
 import { ArrowSquareOutIcon as ArrowSquareOut } from '@phosphor-icons/react/ArrowSquareOut';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
 import { ChatCircleIcon as ChatCircle } from '@phosphor-icons/react/ChatCircle';
@@ -93,6 +94,7 @@ import {
   getVisibleDiffSections,
   isMarkdownFilePath,
   isPatchOnlyDiffSection,
+  isPureRename,
   loadSectionContents,
   shouldLoadDiffSectionContents,
 } from '../../lib/diff.ts';
@@ -312,6 +314,23 @@ function CodeViewHeader({
         </span>
         <span className="codiff-file-heading">
           <span className="codiff-file-path-row">
+            {file.oldPath && file.oldPath !== file.path ? (
+              <>
+                <Path
+                  abbreviateHome={false}
+                  className={
+                    pathMatch === file.oldPath
+                      ? 'codiff-file-old-path search-match'
+                      : 'codiff-file-old-path'
+                  }
+                  focusable={false}
+                  inline
+                  path={file.oldPath}
+                  shortening="middle-ellipsis"
+                />
+                <ArrowRight aria-label="renamed to" className="codiff-rename-arrow" size={13} />
+              </>
+            ) : null}
             <Path
               abbreviateHome={false}
               className={
@@ -354,17 +373,6 @@ function CodeViewHeader({
               </button>
             ) : null}
           </span>
-          {file.oldPath ? (
-            <span
-              className={
-                pathMatch === file.oldPath
-                  ? 'codiff-file-old-path search-match'
-                  : 'codiff-file-old-path'
-              }
-            >
-              {file.oldPath}
-            </span>
-          ) : null}
           {walkthroughNote ? (
             <span className="codiff-file-note">{walkthroughNote.reason}</span>
           ) : null}
@@ -3150,6 +3158,23 @@ export function ReviewCodeView({
           });
           continue;
         }
+        if (isPureRename(file, section)) {
+          nextItems.push({
+            annotations: [
+              ...fileCommentAnnotations,
+              {
+                lineNumber: 1,
+                metadata: { type: 'rename-note' },
+              } satisfies LineAnnotation<ReviewAnnotationMetadata>,
+            ],
+            collapsed: isCollapsed,
+            file: getPlaceholderFile(file.path),
+            id,
+            type: 'file',
+            version: getItemVersion(`${reviewVersionPrefix}:rename:${sectionStateVersionKey}`),
+          });
+          continue;
+        }
         if (isMarkdownPreview) {
           const markdownPreviewLayoutKey = `${section.id}:${file.fingerprint}`;
           nextItems.push({
@@ -4042,6 +4067,11 @@ export function ReviewCodeView({
             'codiff-image-preview-item',
             context.item.type === 'file' &&
               Boolean(metadata && canRenderImagePreview(metadata.file.path, metadata.section)),
+          );
+          node.classList.toggle(
+            'codiff-rename-note-item',
+            context.item.type === 'file' &&
+              Boolean(metadata && isPureRename(metadata.file, metadata.section)),
           );
           node.classList.toggle(
             'codiff-loadable-summary-item',
@@ -5185,6 +5215,10 @@ export function ReviewCodeView({
             sectionId={annotation.metadata.sectionId}
           />
         );
+      }
+
+      if (annotation.metadata.type === 'rename-note') {
+        return <div className="codiff-rename-note">File renamed without changes.</div>;
       }
 
       if (annotation.metadata.type === 'walkthrough-header') {
