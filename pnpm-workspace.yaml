@@ -45,7 +45,7 @@ minimumReleaseAgeExclude:
   - '@oxc-transform-react/binding-win32-ia32-msvc@0.164.0'
   - '@oxc-transform-react/binding-win32-x64-msvc@0.164.0'
   - '@vitejs/plugin-react@6.4.0'
-  - lucide-react@1.95.0
+  - lucide-react@1.95.0 || 1.97.0
   - miniflare@5.20261217.1
   - oxc-transform-react@0.164.0
 catalog:
