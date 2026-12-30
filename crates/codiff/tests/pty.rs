@@ -959,7 +959,7 @@ fn a_question_about_a_line_gets_the_agents_answer() {
 /// logged in `posts` and fail the same way, and a file named `pending` makes GitHub
 /// report a review waiting. Reading the comments, the last a refresh reads, waits while
 /// `stall` exists, and fails while `fail-comments` does. Reading which threads are resolved
-/// waits while `stall-threads` exists.
+/// waits while `stall-threads` exists. Posts wait while `stall-posts` exists.
 fn fake_gh() -> TempDir {
     let dir = TempDir::new().unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
@@ -990,6 +990,7 @@ case "$*" in
   *"-X POST"*)
     cat >> "$d/posts"
     echo >> "$d/posts"
+    while [ -e "$d/stall-posts" ]; do sleep 0.05; done
     if [ -e "$d/slow" ]; then sleep 1; fi
     # A line for each post answered, which only a codiff that waited lets happen.
     echo >> "$d/answered"
@@ -1905,7 +1906,8 @@ fn a_comment_being_written_outlives_the_refresh_a_sent_one_asks_for() {
     let repo = review();
     repo.git(&["remote", "add", "origin", "git@github.com:owner/repo.git"]);
     let gh = fake_gh();
-    std::fs::write(gh.path().join("slow"), "").unwrap();
+    let stall = gh.path().join("stall-posts");
+    std::fs::write(&stall, "").unwrap();
     let codiff_home = TempDir::new().unwrap();
     let mut session = open_pull_request(&repo, &gh, &codiff_home, &[]);
     session.wait_for("fn pr() {}");
@@ -1923,6 +1925,9 @@ fn a_comment_being_written_outlives_the_refresh_a_sent_one_asks_for() {
     session.send(b"C");
     session.wait_for("Comment on src/app.rs:1");
     session.send(b"Half written");
+    // Writing to the PTY doesn't mean the editor has processed every keystroke.
+    session.wait_for("Half written");
+    std::fs::remove_file(stall).unwrap();
     let screen = session.wait_until("the first sent", |frame| frame.contains("Comment sent."));
     assert!(screen.contains("Half written"), "{screen}");
     session.send(b"\r");
