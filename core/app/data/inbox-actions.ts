@@ -194,7 +194,8 @@ export function createInboxActions(client: CodiffClient) {
       request.verb === 'remove' ||
       request.verb === 'restore' ||
       request.verb === 'snooze' ||
-      request.verb === 'settings'
+      request.verb === 'settings' ||
+      (request.verb === 'notification-action' && request.action === 'unsubscribe')
     ) {
       ++writing;
       ++generation;
@@ -205,6 +206,23 @@ export function createInboxActions(client: CodiffClient) {
             input: { id: 'main', request },
             optimistic: (current) => ({
               settings: { enabled: false, paused: false, ...current.settings, ...changes },
+            }),
+          });
+          if (response.error) {
+            throw response.error;
+          }
+          return response.result;
+        }
+        if (request.verb === 'notification-action') {
+          const key = request.hiddenBy ? 'hiddenNotifications' : 'notifications';
+          const response = await mutate.unsubscribe({
+            input: { id: 'main', request },
+            optimistic: (current) => ({
+              [key]: current[key]?.map((n) =>
+                n.id === request.id && n.version === request.version
+                  ? { ...n, category: 'Manually ignored', state: 'ignored' }
+                  : n,
+              ),
             }),
           });
           if (response.error) {

@@ -6180,7 +6180,7 @@ test('Review requests show the PR assessment and the email filter is a local pre
   expect(inbox).not.toHaveBeenCalled();
 });
 
-test('Notifications format the excerpt before GitHub responds and share the hover read with clicks', async () => {
+function notificationFixture() {
   const notification = {
     author: 'sam',
     excerpt: 'Still **crashing** :+1:',
@@ -6210,6 +6210,11 @@ test('Notifications format the excerpt before GitHub responds and share the hove
     },
     subscriptions: [],
   };
+  return { notification, snapshot };
+}
+
+test('Notifications format the excerpt before GitHub responds and share the hover read with clicks', async () => {
+  const { notification, snapshot } = notificationFixture();
   const read = Promise.withResolvers<unknown>();
   const thread = vi.fn(() => read.promise);
   const inbox = async (request: InboxRequest) =>
@@ -6255,6 +6260,55 @@ test('Notifications format the excerpt before GitHub responds and share the hove
   await click('.ib-entry .ib-item');
   expect(query(content + ' strong').textContent).toBe('conversation');
   expect(thread).toHaveBeenCalledTimes(1);
+});
+
+test('Unsubscribe acts immediately and restores the GitHub conversation on failure', async () => {
+  const { notification, snapshot } = notificationFixture();
+  const pending = Promise.withResolvers<InboxSnapshot>();
+  const unsubscribe = vi
+    .fn()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue({
+      ...snapshot,
+      notifications: [{ ...notification, category: 'Manually ignored', state: 'ignored' }],
+    });
+  const inbox = async (request: InboxRequest) =>
+    request.verb === 'notification-action' ? unsubscribe(request) : snapshot;
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLButtonElement>(selector)!;
+  const click = async (selector: string) => act(async () => query(selector).click());
+  const unsubscribeFromMenu = async () => {
+    await click('.ib-entry .ib-notice-more');
+    const item = [...app.container.querySelectorAll<HTMLButtonElement>('.ib-menu button')].find(
+      (button) => button.textContent === 'Unsubscribe on GitHub',
+    )!;
+    await act(async () => item.click());
+  };
+  await waitFor(() => expect(query('.ib-entry .ib-notice-more')).toBeTruthy());
+  await unsubscribeFromMenu();
+  expect(query('.ib-menu')).toBeNull();
+  expect(query('[role="dialog"]')).toBeNull();
+  expect(query('.ib-entry .ib-item')).toBeNull();
+  expect(unsubscribe).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      action: 'unsubscribe',
+      id: notification.id,
+      version: notification.version,
+    }),
+  );
+  await act(async () => pending.reject(new Error('GitHub is unavailable.')));
+  await waitFor(() =>
+    expect(query('.ib-entry .ib-item')?.textContent).toContain(notification.title),
+  );
+  expect(app.container.textContent).toContain('GitHub is unavailable.');
+  await unsubscribeFromMenu();
+  expect(unsubscribe).toHaveBeenCalledTimes(2);
+  expect(query('.ib-entry .ib-item')).toBeNull();
+  expect(app.container.textContent).toContain('Unsubscribed on GitHub');
 });
 
 test('A notification decision opens the original conversation and leaves a single PR in the queue', async () => {

@@ -34,7 +34,7 @@ For multiple computers, enable **Mark as read when opened** and **Mark as done o
 
 **Settings → Notifications → Email filters** generates a Gmail search or an Outlook List-ID value. Copying text leaves mail settings untouched. The default search matches review requests only. The broader Gmail search excludes the GitHub security alert reason, but cannot identify every important message.
 
-Sending a reply posts a GitHub comment. **Unsubscribe on GitHub** requires confirmation and mutes the thread there. Restoring a local conversation leaves that GitHub subscription unchanged. The classifier cannot post or unsubscribe.
+Sending a reply posts a GitHub comment. **Unsubscribe on GitHub** immediately mutes that conversation on GitHub across devices. Restoring a local conversation leaves that GitHub subscription unchanged. The classifier cannot post or unsubscribe.
 
 In the terminal Inbox, press `n` to switch between PRs and notifications. Use `/` to search, `a` to include ignored and snoozed threads, `i` to ignore, `z` to snooze for an hour, `u` to restore and `x` for Done.
 

@@ -243,7 +243,7 @@ function Menu({
   Actions,
   'close' | 'show'
 >) {
-  const [page, set] = useState<'snooze' | 'unsubscribe'>();
+  const [snoozing, snooze] = useState(false);
   return (
     <DropdownMenu
       align="end"
@@ -253,7 +253,7 @@ function Menu({
       label="Notification actions"
       onClose={close}
     >
-      {page === 'snooze' ? (
+      {snoozing ? (
         (
           [
             ['One hour', 60],
@@ -265,16 +265,6 @@ function Menu({
             {label}
           </DropdownMenu.Item>
         ))
-      ) : page === 'unsubscribe' ? (
-        <>
-          <p>Stop GitHub notifications for this conversation?</p>
-          <DropdownMenu.Item className="ib-nav" onClick={close}>
-            Cancel
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className="ib-nav" onClick={() => act(n, 'unsubscribe')}>
-            Unsubscribe
-          </DropdownMenu.Item>
-        </>
       ) : (
         <>
           <DropdownMenu.Item className="ib-nav" onClick={() => act(n, 'done')}>
@@ -287,7 +277,7 @@ function Menu({
             </DropdownMenu.Item>
           ) : (
             <>
-              <DropdownMenu.Item className="ib-nav" onClick={() => set('snooze')}>
+              <DropdownMenu.Item className="ib-nav" onClick={() => snooze(true)}>
                 <ClockIcon />
                 Snooze
               </DropdownMenu.Item>
@@ -309,7 +299,7 @@ function Menu({
               )}
             </>
           )}
-          <DropdownMenu.Item className="ib-nav" onClick={() => set('unsubscribe')}>
+          <DropdownMenu.Item className="ib-nav" onClick={() => act(n, 'unsubscribe')}>
             <MinusCircleIcon />
             Unsubscribe on GitHub
           </DropdownMenu.Item>
@@ -786,10 +776,15 @@ export function NotificationList({
     if (action === 'done' && n.state === 'inbox') {
       return done([n]);
     }
+    if (action === 'unsubscribe') {
+      anchor(undefined);
+    }
     wait(true);
     try {
       await invoke({ verb: 'notification-action', ...notificationKey(n), action, minutes });
-      anchor(undefined);
+      if (action !== 'unsubscribe') {
+        anchor(undefined);
+      }
       notify(
         action === 'ignore'
           ? 'Conversation ignored'
@@ -798,7 +793,7 @@ export function NotificationList({
             : action === 'snooze'
               ? 'Snoozed'
               : action === 'unsubscribe'
-                ? 'Unsubscribed'
+                ? 'Unsubscribed on GitHub'
                 : 'Done',
       );
       selectNotice((current) => (current === n.id ? undefined : current));

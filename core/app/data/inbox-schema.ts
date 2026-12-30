@@ -573,6 +573,7 @@ function sameSettings(a: InboxSettings, b: InboxSettings) {
 }
 
 type LocalChange = Extract<InboxRequest, { verb: 'snooze' | 'restore' | 'remove' | 'settings' }>;
+type ThreadChange = Extract<InboxRequest, { id: string; verb: 'notification-action' }>;
 export const inboxMutations = ({ mutation }: ClientMutationBuilder<Empty, Empty, Schema>) => {
   // Serialize native writes within this window. Fate applies the optimistic
   // layers immediately, while the returned SQLite snapshots commit in order.
@@ -581,7 +582,7 @@ export const inboxMutations = ({ mutation }: ClientMutationBuilder<Empty, Empty,
     input,
     store,
   }: {
-    input: { id: string; request: LocalChange };
+    input: { id: string; request: LocalChange | ThreadChange };
     store: Store;
   }) => {
     const send = () => {
@@ -652,6 +653,10 @@ export const inboxMutations = ({ mutation }: ClientMutationBuilder<Empty, Empty,
     'inbox.submissions': mutation('Inbox', {
       input: input<Submissions>(),
       resolve: ({ input, store }) => store.patch('Inbox', 'main', { submissions: input }),
+    }),
+    'inbox.unsubscribe': mutation('Inbox', {
+      input: input<{ id: string; request: ThreadChange }>(),
+      resolve: write,
     }),
   };
 };
