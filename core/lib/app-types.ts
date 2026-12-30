@@ -40,6 +40,10 @@ type ImagePreviewAnnotationMetadata = {
   type: 'image-preview';
 };
 
+type RenameNoteAnnotationMetadata = {
+  type: 'rename-note';
+};
+
 type WalkthroughHeaderAnnotationMetadata = {
   header: ReactNode;
   type: 'walkthrough-header';
@@ -49,6 +53,7 @@ export type ReviewAnnotationMetadata =
   | CodeQualityAnnotationMetadata
   | ImagePreviewAnnotationMetadata
   | MarkdownPreviewAnnotationMetadata
+  | RenameNoteAnnotationMetadata
   | ReviewCommentAnnotationMetadata
   | WalkthroughHeaderAnnotationMetadata;
 

@@ -2526,12 +2526,23 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 
 .codiff-image-preview-item [data-column-number],
 .codiff-image-preview-item [data-gutter-buffer='annotation'],
-.codiff-image-preview-item [data-content] > [data-line] {
+.codiff-image-preview-item [data-content] > [data-line],
+.codiff-rename-note-item [data-column-number],
+.codiff-rename-note-item [data-gutter-buffer='annotation'],
+.codiff-rename-note-item [data-content] > [data-line] {
   display: none;
 }
 
-.codiff-image-preview-item [data-code] {
+.codiff-image-preview-item [data-code],
+.codiff-rename-note-item [data-code] {
   padding-block: 0;
+}
+
+.codiff-rename-note {
+  color: var(--muted);
+  font: 13px/1.4 var(--font-sans);
+  padding: 10px 16px;
+  white-space: normal;
 }
 
 .codiff-image-preview-message {
@@ -2903,12 +2914,11 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   min-width: 0;
 }
 
-.codiff-file-heading:has(.codiff-file-note, .codiff-file-old-path) .codiff-file-path-row {
+.codiff-file-heading:has(.codiff-file-note) .codiff-file-path-row {
   height: 18px;
 }
 
-.codiff-file-path,
-.codiff-file-old-path {
+.codiff-file-path {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2921,7 +2931,7 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
   transition: color 160ms ease;
 }
 
-.codiff-file-header:is(.viewed, .collapsed) .codiff-header-path {
+.codiff-file-header:is(.viewed, .collapsed) :is(.codiff-header-path, .codiff-file-old-path) {
   opacity: 0.65;
 }
 
@@ -2933,9 +2943,13 @@ html[data-codiff-platform='darwin'] body[data-nkzw] {
 }
 
 .codiff-file-old-path {
+  font: 13px/1.35 var(--font-mono);
+  min-width: 0;
+}
+
+.codiff-rename-arrow {
   color: var(--muted);
-  font: 11px/1.35 var(--font-mono);
-  margin-top: 2px;
+  flex: none;
 }
 
 .codiff-file-note {

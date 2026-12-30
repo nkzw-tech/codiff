@@ -188,7 +188,7 @@ async fn colored_git_config_does_not_break_patches() {
 }
 
 #[tokio::test]
-async fn batched_commit_patches_keep_single_path_rename_semantics() {
+async fn batched_commit_patches_pair_renames() {
     let repo = Repo::new();
     repo.write("a.txt", lines(5));
     repo.write("z.txt", lines(5));
@@ -203,10 +203,33 @@ async fn batched_commit_patches_keep_single_path_rename_semantics() {
     insta::assert_snapshot!(render(&state).replace(&head, "<sha>"), @r"
     Renamed b.txt <- a.txt
       b.txt:<sha> Ready
-        b.txt:<sha>:h1 Patch +5 -0
+        b.txt:<sha>:h1 Synthetic +0 -0
     Deleted z.txt
       z.txt:<sha> Ready
         z.txt:<sha>:h1 Patch +0 -5
+    ");
+}
+
+#[tokio::test]
+async fn renames_with_edits_number_only_the_changed_hunks() {
+    let repo = Repo::new();
+    repo.write("old name.txt", lines(40));
+    repo.commit_all("base");
+    std::fs::create_dir(repo.path().join("moved")).unwrap();
+    repo.git(&["mv", "old name.txt", "moved/new name.txt"]);
+    let edited = replace_line(&replace_line(&lines(40), 3, "top"), 37, "bottom");
+    repo.write("moved/new name.txt", edited);
+    let head = repo.commit_all("move and edit");
+
+    let state = read_state(repo.path(), Some(&Source::Commit("HEAD".into())), Options::default())
+        .await
+        .unwrap();
+    assert!(state.files[0].sections[0].patch.contains("\nrename from old name.txt\n"));
+    insta::assert_snapshot!(render(&state).replace(&head, "<sha>"), @r"
+    Renamed moved/new name.txt <- old name.txt
+      moved/new name.txt:<sha> Ready
+        moved/new name.txt:<sha>:h1 Patch +1 -1
+        moved/new name.txt:<sha>:h2 Patch +1 -1
     ");
 }
 

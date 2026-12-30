@@ -869,6 +869,75 @@ const gitOrEmpty = async (repoRoot, args) => {
   }
 };
 
+const gitPathEscapes = new Map([
+  ['a', '\u0007'],
+  ['b', '\b'],
+  ['f', '\f'],
+  ['n', '\n'],
+  ['r', '\r'],
+  ['t', '\t'],
+  ['v', '\v'],
+]);
+
+/** @param {string} value */
+const unquoteGitPath = (value) => {
+  if (!value.startsWith('"')) {
+    return value;
+  }
+
+  // Git quotes UTF-8 bytes individually. Decode adjacent octal escapes together
+  // and consume escaped backslashes before interpreting any following digits.
+  return value.slice(1, -1).replace(/(?:\\[0-3][0-7]{2})+|\\(.)/g, (escape, character) => {
+    if (character) {
+      return gitPathEscapes.get(character) ?? character;
+    }
+
+    const bytes = escape
+      .split('\\')
+      .slice(1)
+      .map((octal) => Number.parseInt(octal, 8));
+    return Buffer.from(bytes).toString('utf8');
+  });
+};
+
+/**
+ * Git does not quote spaces, so `diff --git a/x b/x` cannot be split on them.
+ * Renames and copies name both paths on their own lines. Otherwise both sides
+ * name the same path, so the separator is the middle of the header.
+ *
+ * @param {string} patch
+ */
+const getPatchPath = (patch) => {
+  const [metadata] = patch.split('\n@@', 1);
+  const paths = metadata.split('\n', 1)[0].slice('diff --git '.length);
+  const moved = metadata.match(/\n(?:rename|copy) to ([^\n]+)/);
+  return moved
+    ? unquoteGitPath(moved[1])
+    : unquoteGitPath(paths.slice((paths.length + 1) / 2)).slice('b/'.length);
+};
+
+/** @param {string} rawPatch */
+function* patchBlocks(rawPatch) {
+  const starts = [];
+  // The `m` flag would also match after a carriage return inside a changed line.
+  const pattern = /(?<=^|\n)diff --git /g;
+  let match;
+
+  while ((match = pattern.exec(rawPatch))) {
+    starts.push(match.index);
+  }
+
+  for (let index = 0; index < starts.length; index += 1) {
+    const start = starts[index];
+    const end = starts[index + 1] ?? rawPatch.length;
+    const patch = rawPatch.slice(start, end);
+    const path = getPatchPath(patch);
+    if (path) {
+      yield { path, patch };
+    }
+  }
+}
+
 module.exports = {
   BINARY_DIFF_MARKER,
   EAGER_TEXT_FILE_LIMIT,
@@ -892,6 +961,7 @@ module.exports = {
   gitOrEmpty,
   normalizeStatus,
   parseStatus,
+  patchBlocks,
   readFileStat,
   readGitFile,
   readGitImageFile,
