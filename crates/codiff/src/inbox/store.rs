@@ -99,7 +99,7 @@ pub fn unsubscribe(db: &Connection, repo: &str) -> Result<()> {
 pub fn settings(db: &Connection) -> Result<Value> {
     let data: String = db.query_row(
         "SELECT json_patch(
-        '{\"enabled\":false,\"paused\":false,\"automation\":\"review\",\"initialReview\":\"new\"}',
+        '{\"enabled\":false,\"paused\":false,\"automation\":\"review\",\"initialReview\":\"new\",\"reviewDelayMinutes\":240}',
         coalesce((SELECT document FROM preferences WHERE id=1),'{}'))",
         [],
         |row| row.get(0),
@@ -128,7 +128,7 @@ pub fn upsert(db: &Connection, item: &Value) -> Result<()> {
         if item["reviewVersion"] == 2 {
             fields.remove("feedback");
         }
-        for key in ["removed", "snoozedUntil", "nextPush", "nextComment"] {
+        for key in ["removed", "snoozedUntil", "nextPush", "nextComment", "automaticReviewAfter"] {
             fields.remove(key);
         }
     }
@@ -273,7 +273,7 @@ fn review_markdown(findings: &Value) -> String {
     draft
 }
 
-fn with_state((doc, removed, until, comment): ItemRow, prepare_feedback: bool) -> Result<Value> {
+fn with_state((doc, removed, until, comment): ItemRow, prefs: &Value) -> Result<Value> {
     let mut value: Value = serde_json::from_str(&doc)?;
     // A diff-only opinion is useful context, never a verified recommendation.
     // Also handle snapshots written by an older daemon during an app upgrade.
@@ -313,7 +313,7 @@ fn with_state((doc, removed, until, comment): ItemRow, prepare_feedback: bool) -
     // Older daemons stored a separate agent summary in feedback. Always use
     // the same accepted findings as the sidebar, never that second opinion.
     if value["reviewVersion"] == 2 && value["verdict"].is_string() {
-        value["feedback"] = if prepare_feedback && value["verdict"] == "feedback" {
+        value["feedback"] = if prefs["prepareFeedback"] != false && value["verdict"] == "feedback" {
             Value::String(review_markdown(&value["findings"]))
         } else {
             json!("")
@@ -323,6 +323,9 @@ fn with_state((doc, removed, until, comment): ItemRow, prepare_feedback: bool) -
     value["nextPush"] = json!(until == Some(NEXT_PUSH));
     value["nextComment"] = json!(comment);
     value["snoozedUntil"] = json!(until.filter(|t| *t > now()));
+    if let Some(after) = super::worker::automatic_review_after(&value, prefs) {
+        value["automaticReviewAfter"] = json!(after);
+    }
     Ok(value)
 }
 
@@ -331,7 +334,7 @@ pub fn show(db: &Connection, id: &str) -> Result<Value> {
         .query_row(&format!("{SELECT_ITEMS} WHERE id=?1"), [id], item)
         .optional()?
         .with_context(|| format!("No Inbox item {id}"))?;
-    with_state(row, settings(db)?["prepareFeedback"] != false)
+    with_state(row, &settings(db)?)
 }
 
 /// The complete snapshot includes dismissed and sleeping items so clients
@@ -470,11 +473,10 @@ pub(super) fn filtered_snapshot(db: &Connection, filter: &Value) -> Result<Value
     args.extend(bounds.iter().map(String::as_str));
     query.push_str(" ORDER BY updated_at DESC,json_extract(document,'$.number'),id");
     let settings = settings(&tx)?;
-    let prepare_feedback = settings["prepareFeedback"] != false;
     let mut items = tx
         .prepare(&query)?
         .query_map(rusqlite::params_from_iter(args), item)?
-        .map(|r| with_state(r?, prepare_feedback))
+        .map(|r| with_state(r?, &settings))
         .collect::<Result<Vec<_>>>()?;
     let (mut notifications, hidden_notifications) =
         super::worker::notifications::split_list(&tx, &settings, filter["all"] != true)?;
@@ -786,6 +788,9 @@ mod tests {
             json!({"enabled":true,"automation":"monitr"}),
             json!({"enabled":true,"initialReview":"everything"}),
             json!({"paused":"false"}),
+            json!({"reviewDelayMinutes":-1}),
+            json!({"reviewDelayMinutes":"60"}),
+            json!({"reviewDelayMinutes":1.5}),
             json!({"agent":"unknown"}),
             json!({"connected":true}),
         ] {
@@ -809,7 +814,7 @@ mod tests {
         save_settings(&cli, &json!({"agent":null}))?;
         assert_eq!(
             settings(&worker)?,
-            json!({"connected":true,"enabled":true,"paused":false,"automation":"review","initialReview":"new"})
+            json!({"connected":true,"enabled":true,"paused":false,"automation":"review","initialReview":"new","reviewDelayMinutes":240})
         );
         Ok(())
     }

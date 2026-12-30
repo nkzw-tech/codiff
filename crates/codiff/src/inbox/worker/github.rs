@@ -591,7 +591,29 @@ fn preserves_review(live: &Value, old: &Value) -> bool {
 }
 
 fn combine(mut live: Value, old: &Value) -> Value {
-    live["firstSeenAt"] = json!(old["firstSeenAt"].as_i64().unwrap_or_else(now));
+    let at = now();
+    live["firstSeenAt"] = json!(old["firstSeenAt"].as_i64().unwrap_or(at));
+    // A push can contain old commits. Start a new window when we observe
+    // the SHA change, even if the commit date predates the previous head.
+    // Seed first sync and pre-upgrade rows once, without delaying old PRs
+    // or resetting the clock for CI, comments or target branch updates.
+    live["headSeenAt"] = json!(if old.is_null() {
+        live["updatedAt"].as_i64().unwrap_or(at).min(at)
+    } else if live["headSha"] == old["headSha"] {
+        old["headSeenAt"].as_i64().or_else(|| old["updatedAt"].as_i64()).unwrap_or(at)
+    } else {
+        at
+    });
+    // Count observed revisions replaced while waiting, once per SHA change.
+    // This is local to the PR. It does not estimate tokens or count unseen pushes.
+    let replaced = old["headsReplacedDuringDelay"].as_u64().unwrap_or(0);
+    live["headsReplacedDuringDelay"] = json!(if live["headSha"] != old["headSha"]
+        && old["automaticReviewAfter"].as_i64().is_some_and(|after| after > at)
+    {
+        replaced.saturating_add(1)
+    } else {
+        replaced
+    });
     live["previouslyReviewed"] = json!(
         old["previouslyReviewed"] == true
             || !old["reviewedAt"].is_null()
@@ -685,6 +707,15 @@ fn cache(tx: &rusqlite::Transaction<'_>, live: Value, refresh: Refresh) -> Resul
     if old.is_null() {
         fresh["initialRevision"] = json!(refresh == Refresh::Initial);
     }
+    // A queued automatic review can be waiting behind another long run.
+    // Release its slot immediately so the user can still review on demand.
+    if fresh["headSha"] != old["headSha"] && triage::review_after(&fresh, &prefs) > now() {
+        tx.execute(
+            "DELETE FROM jobs WHERE id=?1 AND json_extract(document,'$.status')='queued'
+            AND json_extract(document,'$.automatic')=1",
+            [&review_job],
+        )?;
+    }
     // Keep unreviewed updates out of the attention queue while the daemon
     // works. A failed review returns to the user for a manual decision.
     if prefs["enabled"]==true && prefs["paused"]!=true && prefs["automation"]!="monitor"
@@ -693,7 +724,7 @@ fn cache(tx: &rusqlite::Transaction<'_>, live: Value, refresh: Refresh) -> Resul
             "SELECT EXISTS(SELECT 1 FROM jobs WHERE id='daemon' AND updated_at>?1 AND json_extract(document,'$.status')='running')",
             [now()-120], |row|row.get::<_,bool>(0))?)
         && fresh["reviewError"].is_null()
-        && (triage::due(&fresh,&prefs,now()) || tx.query_row(
+        && (triage::eligible(&fresh,&prefs,now()) || tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM jobs WHERE id=?1 AND updated_at>?2
              AND json_extract(document,'$.status')='running')",
             (review_job,now()-crate::inbox::store::REVIEW_TIMEOUT),|row| row.get::<_,bool>(0))?)
@@ -1093,6 +1124,55 @@ mod tests {
     }
 
     #[test]
+    fn only_a_new_head_resets_the_quiet_window_even_after_restart() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("inbox.sqlite3");
+        let open = || crate::inbox::store::init(Connection::open(&path)?);
+        let db = open()?;
+        let id = "org/repo#123";
+        subscribe(&db, "org/repo", None)?;
+        save_settings(&db, &json!({"enabled":true,"runAtLogin":true,"reviewDelayMinutes":60}))?;
+        let mut item = normalize("org/repo", &pr(), false)?;
+        cache_open(&db, "org/repo", vec![item.clone()])?;
+        let at = now();
+        item["headSha"] = json!("second");
+        item["committedAt"] = json!(at - 100_000);
+        cache_open(&db, "org/repo", vec![item.clone()])?;
+        let second = show(&db, id)?;
+        let seen = second["headSeenAt"].as_i64().unwrap();
+        assert!(seen >= at);
+        assert_eq!(second["automaticReviewAfter"], seen + 3600);
+        // Backdate the first observation to simulate a push 59 minutes ago.
+        let mut almost_due = second;
+        almost_due["headSeenAt"] = json!(at - 3540);
+        upsert(&db, &almost_due)?;
+        drop(db);
+        let db = open()?;
+        item["baseSha"] = json!("new-base");
+        item["activity"] = json!("comment");
+        item["updatedAt"] = json!(now());
+        cache_open(&db, "org/repo", vec![item.clone()])?;
+        assert_eq!(show(&db, id)?["automaticReviewAfter"], at + 60);
+        assert_eq!(show(&db, id)?["headsReplacedDuringDelay"], 0);
+        let key = format!("review:{id}");
+        job(&db, &json!({"id":key,"automatic":true,"status":"queued","headSha":"second"}))?;
+        item["headSha"] = json!("third");
+        cache_open(&db, "org/repo", vec![item.clone()])?;
+        assert!(show(&db, id)?["automaticReviewAfter"].as_i64().unwrap() >= at + 3600);
+        cache_open(&db, "org/repo", vec![item.clone()])?;
+        assert_eq!(show(&db, id)?["headsReplacedDuringDelay"], 1);
+        let queued = || {
+            db.query_row("SELECT count(*) FROM jobs WHERE id=?1", [&key], |r| r.get::<_, i64>(0))
+        };
+        assert_eq!(queued()?, 0);
+        job(&db, &json!({"id":key,"automatic":false,"status":"queued","headSha":"third"}))?;
+        item["headSha"] = json!("fourth");
+        cache_open(&db, "org/repo", vec![item])?;
+        assert_eq!(queued()?, 1);
+        Ok(())
+    }
+
+    #[test]
     fn first_sync_is_per_subscription_and_survives_empty_results_and_restarts() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("inbox.sqlite3");
@@ -1119,7 +1199,9 @@ mod tests {
         for field in ["headSha", "activity"] {
             let mut changed = next.clone();
             changed[field] = json!("new");
-            assert!(triage::due(&combine(changed, &first), &prefs, now()));
+            let updated = combine(changed, &first);
+            assert_eq!(triage::due(&updated, &prefs, now()), field == "activity");
+            assert!(triage::due(&updated, &prefs, now() + 14400));
         }
         next["updatedAt"] = json!(pull["updatedAt"].as_i64().unwrap() + 1);
         cache_open(&db, repo, vec![next.clone()])?;
@@ -1225,7 +1307,8 @@ mod tests {
         let updated = combine(normalize("org/repo", &data, true)?, &approved);
         assert!(updated["viewerReview"].is_null());
         assert_ne!(updated["status"], "ready");
-        assert!(triage::due(&updated, &json!({}), now()));
+        assert!(!triage::due(&updated, &json!({}), now()));
+        assert!(triage::due(&updated, &json!({}), now() + 14400));
         Ok(())
     }
 

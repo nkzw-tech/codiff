@@ -5266,6 +5266,26 @@ test('Inbox search puts waiting matches in the regular list with a collapsible h
   expect(query('.ib-scroller .ib-item')).toBeTruthy();
 });
 
+test('a PR waiting for a quiet branch can still be reviewed immediately', async () => {
+  const item = { ...decision(1), automaticReviewAfter: Math.floor(Date.now() / 1000) + 3600 };
+  const inbox = vi.fn(async () => ({ ...inboxSnapshot, items: [item] }));
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const details = () => app.container.querySelector('.ib-details')!;
+  await waitFor(() => expect(details()?.textContent).toContain('Automatic review after'));
+  const review = [...details().querySelectorAll('button')].find(
+    (button) => button.textContent === 'Review with Codex',
+  )!;
+  await act(async () => review.click());
+  expect(inbox).toHaveBeenCalledWith({
+    items: [{ headSha: item.headSha, id: item.id }],
+    verb: 'queue-reviews',
+  });
+});
+
 test('batch actions queue only eligible PRs in their own visible section', async () => {
   const waiting = (number: number) => ({ ...decision(number), status: 'waiting' as const });
   const items = [
@@ -5275,7 +5295,7 @@ test('batch actions queue only eligible PRs in their own visible section', async
       summary: 'Review needed',
     },
     decision(12),
-    waiting(2),
+    { ...waiting(2), automaticReviewAfter: Math.floor(Date.now() / 1000) + 3600 },
     waiting(13),
     { ...waiting(3), snoozedUntil: 253_402_300_799 },
     { ...waiting(4), draft: true },
@@ -7306,6 +7326,17 @@ test('Inbox setup subscribes only checked repositories, starts the daemon and fi
     (select) => select.id === initialLabel.htmlFor,
   )!;
   expect(initial.value).toBe('new');
+  const delayLabel = [...setup.querySelectorAll('label')].find(
+    (label) => label.textContent === 'Wait after last push',
+  )!;
+  const delay = [...setup.querySelectorAll('select')].find(
+    (select) => select.id === delayLabel.htmlFor,
+  )!;
+  expect(delay.value).toBe('240');
+  await act(async () => {
+    delay.value = '120';
+    delay.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   expect([...initial.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
     'New activity only',
     'Last 24 hours',
@@ -7345,7 +7376,7 @@ test('Inbox setup subscribes only checked repositories, starts the daemon and fi
     [{ repo: 'team/two', verb: 'subscribe' }],
   ]);
   expect(inbox).toHaveBeenCalledWith(
-    expect.objectContaining({ initialReview: '24h', verb: 'settings' }),
+    expect.objectContaining({ initialReview: '24h', reviewDelayMinutes: 120, verb: 'settings' }),
   );
   expect(inbox.mock.calls.findIndex(([request]) => request.verb === 'settings')).toBeLessThan(
     inbox.mock.calls.findIndex(([request]) => request.verb === 'start'),

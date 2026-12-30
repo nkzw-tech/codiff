@@ -411,6 +411,7 @@ export function InboxPreferences({
     automation: 'review' as const,
     initialReview: 'new' as const,
     prepareFeedback: true,
+    reviewDelayMinutes: 240,
     reviewNewRevisions: true,
     runAtLogin: onboarding && mac,
     ...current,
@@ -700,6 +701,25 @@ export function InboxPreferences({
           </Select>
         )}
       </Field>
+      {inbox.automation !== 'monitor' && (
+        <Field label="Wait after last push" layout="inline">
+          {(control) => (
+            <Select
+              {...control}
+              onChange={(value) => stage('reviewDelayMinutes', Number(value))}
+              value={String(inbox.reviewDelayMinutes)}
+            >
+              <option value="0">Review immediately</option>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="120">2 hours</option>
+              <option value="240">4 hours</option>
+              <option value="480">8 hours</option>
+            </Select>
+          )}
+        </Field>
+      )}
       {preference('reviewNewRevisions', 'Review new revisions')}
       {preference('prepareFeedback', 'Prepare feedback')}
     </>

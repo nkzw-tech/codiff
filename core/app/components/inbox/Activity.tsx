@@ -534,6 +534,15 @@ export function Details({
           </Button>
         )}
       </div>
+      {!reviewJob && needsReview && item.automaticReviewAfter && (
+        <span className="ib-sub">
+          Automatic review after{' '}
+          {new Date(item.automaticReviewAfter * 1000).toLocaleTimeString(undefined, {
+            hour: 'numeric',
+            minute: '2-digit',
+          })}
+        </span>
+      )}
       {reviewJob?.waitingForThread && (
         <span className="ib-sub">Waiting for Codex to release the thread</span>
       )}

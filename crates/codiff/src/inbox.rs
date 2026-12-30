@@ -513,6 +513,9 @@ pub async fn execute(db: &Connection, verb: &str, input: Value) -> Result<Value>
                     "automation" => {
                         matches!(value.as_str(), Some("monitor" | "review" | "automate"))
                     }
+                    "reviewDelayMinutes" => {
+                        matches!(value.as_u64(), Some(0 | 15 | 30 | 60 | 120 | 240 | 480))
+                    }
                     "initialReview" => true, // Validated alongside start above.
                     "relayUrl" => value.is_string(),
                     _ => anyhow::bail!("Unknown or read-only Inbox setting: {key}"),

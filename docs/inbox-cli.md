@@ -109,6 +109,20 @@ Choose an automation level with `codiff inbox settings --input -`.
 | `review` (default) | Review eligible updates with the configured agent and prepare feedback.   |
 | `automate`         | Also start a discussion when the review calls for feedback or a decision. |
 
+## Automatic review timing
+
+By default, Inbox waits **4 hours** after it sees a new head commit before starting an automatic review. Another push restarts the timer for that PR. Comments, CI updates and target branch changes leave the timer alone. The timer survives a restart. For PRs already open at first sync, Codiff uses the last GitHub update to avoid delaying older work.
+
+Choose **Wait after last push** in Settings → Automation. You can still request an immediate review in Inbox or with `codiff inbox triage 'owner/repo#42'`. The delay applies to automatic reviews across all subscriptions on this computer.
+
+```sh
+echo '{"reviewDelayMinutes":240}' | codiff inbox settings --input -
+```
+
+Supported values are `0` (immediate), `15`, `30`, `60`, `120`, `240` and `480`. The `automaticReviewAfter` field in Inbox JSON gives the earliest automatic review time in Unix seconds while a PR is waiting. Set `automation` to `monitor` to run reviews only on request.
+
+Inbox keeps timing data locally. Each PR’s `headsReplacedDuringDelay` counts revisions that Codiff saw replaced during the wait. It can’t count intermediate commits between syncs. For completed Codex reviews, `reviewHistory[].run` records `automatic`, `headSeenAt` and `startedAt` alongside token usage. Times are Unix seconds.
+
 ## Initial reviews
 
 The first successful sync caches every open PR in each subscribed repository. Choose **Initial reviews** during setup or in Settings → Inbox. In the terminal, press `e` to enable background sync and use Tab to change the selection before confirming.

@@ -154,10 +154,38 @@ pub(super) async fn drain(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+// Only a new head restarts the timer. Use the last known update for items
+// cached before headSeenAt was recorded. Manual batches and triage bypass it.
+pub(super) fn review_after(item: &Value, prefs: &Value) -> i64 {
+    let delay = prefs["reviewDelayMinutes"].as_i64().unwrap_or(240);
+    if delay == 0 {
+        return 0;
+    }
+    item["headSeenAt"]
+        .as_i64()
+        .or_else(|| item["updatedAt"].as_i64())
+        .map_or(0, |seen| seen.saturating_add(delay.saturating_mul(60)))
+}
+
+pub(in crate::inbox) fn automatic_review_after(item: &Value, prefs: &Value) -> Option<i64> {
+    let at = now();
+    let after = review_after(item, prefs);
+    (after > at
+        && prefs["enabled"] == true
+        && prefs["paused"] != true
+        && prefs["automation"] != "monitor"
+        && eligible(item, prefs, at))
+    .then_some(after)
+}
+
 pub(super) fn due(item: &Value, prefs: &Value, at: i64) -> bool {
+    at >= review_after(item, prefs) && eligible(item, prefs, at)
+}
+
+pub(super) fn eligible(item: &Value, prefs: &Value, at: i64) -> bool {
     // The window applies only to the unchanged first snapshot. Treat legacy
     // items as initial to avoid starting a backlog of reviews on upgrade.
-    let eligible = item["initialRevision"] == false
+    let in_window = item["initialRevision"] == false
         || match prefs["initialReview"].as_str() {
             Some("all") => true,
             Some("24h") => item["firstSeenAt"]
@@ -177,7 +205,7 @@ pub(super) fn due(item: &Value, prefs: &Value, at: i64) -> bool {
         && item["reviewedAt"].is_null()
         && (prefs["reviewNewRevisions"] != false || item["previouslyReviewed"] != true)
         && item["manualRetry"] != true
-        && eligible
+        && in_window
         && item["lastAttempt"].as_i64().is_none_or(|t| at - t >= 1800)
 }
 
@@ -236,7 +264,12 @@ const REVIEW_COPY: &str = r#"Write for the maintainer deciding what to do next.
 - For a decision, set decisionLocation to the most relevant changed file's repository-relative path and head line. If no precise location applies or the verdict is different, use an empty path and line 0. Keep findings for confirmed problems only.
 - Keep these two fields independent. Skip headings, lists, praise, command logs, CI and merge status. Codiff shows live failures separately. Leave individual issue details to findings."#;
 
-async fn context(id: &str, item: &Value, include_diff: bool) -> Result<Value> {
+async fn context(
+    id: &str,
+    item: &Value,
+    include_diff: bool,
+    automatic_db: Option<&Connection>,
+) -> Result<Value> {
     let (repo, n) = github::split_id(id)?;
     let n = n.to_string();
     let replies = format!("repos/{repo}/pulls/{n}/comments?sort=updated&direction=desc&per_page=5");
@@ -250,8 +283,8 @@ async fn context(id: &str, item: &Value, include_diff: bool) -> Result<Value> {
         },
         async {
             github::gh(&[
-                "pr", "view", &n, "--repo", repo, "--json", "body,comments,reviews", "--jq",
-                "{body,comments:[.comments[-5:][]|{author:.author.login,body}],reviews:[.reviews[-5:][]|{author:.author.login,body,state}]}",
+                "pr", "view", &n, "--repo", repo, "--json", "body,comments,reviews,headRefOid,state,isDraft", "--jq",
+                "{headRefOid,state,isDraft,body,comments:[.comments[-5:][]|{author:.author.login,body}],reviews:[.reviews[-5:][]|{author:.author.login,body,state}]}",
             ])
             .await
         },
@@ -265,6 +298,18 @@ async fn context(id: &str, item: &Value, include_diff: bool) -> Result<Value> {
             .await
         },
     )?;
+    // After sleep or a long queue the daemon can beat the next sync. Check
+    // the head in the conversation request we already made, before setup.
+    if let Some(db) = automatic_db {
+        let live: Value = serde_json::from_str(&conversation)?;
+        if live["headRefOid"] != item["headSha"]
+            || live["state"] != "OPEN"
+            || live["isDraft"] != false
+        {
+            github::current(db, id).await?;
+            return Err(Superseded.into());
+        }
+    }
     // The isolated reviewer can page through large comments on disk.
     // Text-only discussions and other adapters still need bounded inline input.
     let (conversation, inline) = if include_diff {
@@ -386,7 +431,9 @@ async fn evaluate(
     request: ReviewRequest,
 ) -> Result<bool> {
     let codex = cfg.agent == Agent::Codex;
-    let mut data = context(id, item, !codex).await?;
+    let mut data =
+        context(id, item, !codex, matches!(request, ReviewRequest::Automatic).then_some(db))
+            .await?;
     let assessment = if codex {
         let mut workspace = repository::Workspace::prepare(db, item).await?;
         #[cfg(target_os = "macos")]
@@ -411,6 +458,8 @@ async fn evaluate(
         // Removing two dependency trees can block the daemon for several seconds.
         tokio::task::spawn_blocking(move || drop(workspace)).await?;
         let CodexReply { text, thread, probe, mut run } = response?;
+        run["automatic"] = json!(matches!(request, ReviewRequest::Automatic));
+        run["headSeenAt"] = item["headSeenAt"].clone();
         run["focus"] = data["focus"].take();
         run["patchScope"] = data["patchScope"].take();
         if !messages.is_null() {
@@ -699,8 +748,19 @@ async fn dispatch(
     let label = req["label"].as_str().context("Missing job label")?;
     let repo = github::split_id(id)?.0;
     let initial = settings(db)?;
-    let cfg = selected(&initial);
     let discussion = req["body"].as_str();
+    // A long queue can outlive a push or a change to the delay. Discard
+    // only this exact automatic job, before contacting a connected agent.
+    if req["automatic"] == true
+        && discussion.is_none()
+        && let Some(original) = queued
+        && let Ok(item) = show(db, id)
+        && now() < review_after(&item, &initial)
+    {
+        db.execute("DELETE FROM jobs WHERE id=?1 AND document=?2", (key, original))?;
+        return Ok(Value::Null);
+    }
+    let cfg = selected(&initial);
     if in_thread(req, now())
         && cfg.as_ref().is_ok_and(|cfg| cfg.agent == Agent::Codex)
         && bound_thread(db, repo)?.as_deref() == req["inlineThreadId"].as_str()
@@ -1008,7 +1068,7 @@ async fn codex_thread(
             prefs["enabled"] == true
                 && prefs["paused"] != true
                 && (!matches!(request, Some(ReviewRequest::Automatic))
-                    || prefs["automation"] != "monitor")
+                    || (prefs["automation"] != "monitor" && now() >= review_after(&fresh, &prefs)))
                 && selected(&prefs)? == *cfg,
             Superseded
         );
@@ -1037,6 +1097,7 @@ async fn codex_thread(
     let mut diagnostics = String::new();
     let read = async {
         let mut run = metadata;
+        run["startedAt"] = json!(now());
         let mut commands = 0u64;
         let mut failed = 0u64;
         let mut id = None;
@@ -1152,7 +1213,7 @@ async fn reply(
     item: &Value,
     cfg: &agent::Settings,
 ) -> Result<Value> {
-    let mut data = context(id, item, true).await?;
+    let mut data = context(id, item, true, None).await?;
     // The linked conversation may never have seen the isolated review.
     // Supply the current accepted assessment, never stale history or commands.
     if cfg.agent == Agent::Codex && item["reviewedAt"].is_number() {
@@ -1392,7 +1453,7 @@ mod tests {
         let db = crate::inbox::init(Connection::open_in_memory()?)?;
         subscribe(&db, "org/one", None)?;
         save_settings(&db, &json!({"enabled":true,"automation":"review"}))?;
-        let mut current = json!({"repo":"org/one","id":"org/one#1","number":1,"headSha":"a","baseRef":"main","activity":"a","status":"decision","viewerReview":null,"initialRevision":false});
+        let mut current = json!({"repo":"org/one","id":"org/one#1","number":1,"headSha":"a","baseRef":"main","activity":"a","status":"decision","viewerReview":null,"initialRevision":false,"headSeenAt":1});
         let key = "review:org/one#1";
         upsert(&db, &current)?;
         schedule_due(&db)?;
@@ -1439,7 +1500,7 @@ mod tests {
         save_settings(&db, &json!({"enabled":true,"agent":"codex"}))?;
         let id = "org/one#1";
         let key = "review:org/one#1";
-        let item = json!({"repo":"org/one","id":id,"number":1,"headSha":"a","baseRef":"main","activity":"a","status":"decision","viewerReview":null,"initialRevision":false});
+        let item = json!({"repo":"org/one","id":id,"number":1,"headSha":"a","baseRef":"main","activity":"a","status":"decision","viewerReview":null,"initialRevision":false,"headSeenAt":1});
         upsert(&db, &item)?;
         let mut req = queued_review(&item);
         req["automatic"] = json!(true);
@@ -1490,8 +1551,43 @@ mod tests {
     }
 
     #[test]
+    fn quiet_window_delays_only_automatic_reviews_and_tracks_preferences() -> Result<()> {
+        let db = crate::inbox::init(Connection::open_in_memory()?)?;
+        subscribe(&db, "org/one", None)?;
+        save_settings(&db, &json!({"enabled":true,"automation":"review"}))?;
+        let at = now();
+        let id = "org/one#1";
+        let item = json!({"id":id,"repo":"org/one","number":1,"headSha":"a","baseRef":"main",
+            "status":"waiting","viewerReview":null,"initialRevision":false,
+            "headSeenAt":at,"updatedAt":at+3400,"committedAt":at-86400});
+        let prefs = settings(&db)?;
+        assert!(!due(&item, &prefs, at + 14399));
+        assert!(due(&item, &prefs, at + 14400));
+        assert!(due(&item, &json!({"reviewDelayMinutes":0}), at));
+        assert!(!due(&item, &json!({"reviewDelayMinutes":60}), at + 3599));
+        assert!(due(&item, &json!({"reviewDelayMinutes":60}), at + 3600));
+        upsert(&db, &item)?;
+        schedule_due(&db)?;
+        let key = "review:org/one#1";
+        assert!(active_job(&db, key)?.is_none());
+        assert_eq!(show(&db, id)?["automaticReviewAfter"], at + 14400);
+        save_settings(&db, &json!({"reviewDelayMinutes":0}))?;
+        schedule_due(&db)?;
+        let automatic = active_job(&db, key)?.unwrap();
+        assert_eq!(automatic["automatic"], true);
+        save_settings(&db, &json!({"reviewDelayMinutes":120}))?;
+        assert!(!should_review(&automatic, &item, &settings(&db)?));
+        assert_eq!(show(&db, id)?["automaticReviewAfter"], at + 7200);
+        enqueue(&db, &json!({"items":[{"id":id,"headSha":"a"}]}))?;
+        let manual = active_job(&db, key)?.unwrap();
+        assert_eq!(manual["automatic"], false);
+        assert!(should_review(&manual, &item, &settings(&db)?));
+        Ok(())
+    }
+
+    #[test]
     fn scheduling_respects_budget() {
-        let item = json!({"viewerReview":null,"initialRevision":false,"updatedAt":99999,"firstSeenAt":100000});
+        let item = json!({"viewerReview":null,"initialRevision":false,"updatedAt":85000,"firstSeenAt":100000});
         assert!(due(&item, &json!({}), 100000));
         for (key, value) in [
             ("removed", json!(true)),

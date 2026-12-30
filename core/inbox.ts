@@ -31,6 +31,7 @@ export type InboxItem = {
   additions?: number;
   agentSummary?: string;
   author: string;
+  automaticReviewAfter?: number;
   baseRef?: string;
   baseSha?: string;
   canOverride?: boolean;
@@ -165,6 +166,7 @@ export type InboxSettings = {
   paused: boolean;
   prepareFeedback?: boolean;
   relayUrl?: string;
+  reviewDelayMinutes?: number;
   reviewNewRevisions?: boolean;
   runAtLogin?: boolean;
 };

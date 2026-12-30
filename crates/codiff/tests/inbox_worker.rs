@@ -99,7 +99,7 @@ case "$1 $2" in
     'api repos/org/project/pulls/42/comments?since='*) /bin/cat "$HOME/inline" ;;
     'api repos/org/project/pulls/42/reviews?per_page='*) /bin/cat "$HOME/reviews" ;;
     'pr diff') printf '%s\n' 'diff --git a/app.rs b/app.rs' '@@ -1 +1 @@' '-old' '+new' ;;
-    'pr view') printf '%s\n' '{"body":"Test PR","comments":[],"reviews":[]}' ;;
+    'pr view') /bin/cat "$HOME/view-json" ;;
     'api repos/org/project/pulls/'*'/comments?sort=updated&direction=desc&per_page=5')
         printf '%s\n' '[{"author":"sam","body":"Check this inline reply","line":1,"path":"app.rs"}]' ;;
     'api --method')
@@ -221,6 +221,7 @@ fi
         // Duplicate entries can occur when the updated-at order changes across pages.
         f.put("list-json", json!([page, page]));
         f.put("current-json", current(&f.head));
+        f.put("view-json", json!({"body":"Test PR","comments":[],"reviews":[],"headRefOid":f.head,"state":"OPEN","isDraft":false}));
         f.put("next-json", current(&f.next));
         f.run(&["subscribe", "org/project"]);
         f.run(&["sync"]);
@@ -1435,11 +1436,12 @@ impl Fixture {
         let db = rusqlite::Connection::open(self.home.path().join("inbox.sqlite3")).unwrap();
         db.execute(
             "INSERT OR REPLACE INTO preferences(id,document) VALUES (1,?1)",
-            [json!({"enabled":true,"agent":"codex","automation":"review","initialReview":"all"})
+            [json!({"enabled":true,"agent":"codex","automation":"review","initialReview":"all","reviewDelayMinutes":0})
                 .to_string()],
         )
         .unwrap();
         let item = self.run(&["show", ID]);
+        self.put("view-json", json!({"body":"Test PR","comments":[],"reviews":[],"headRefOid":item["headSha"],"state":"OPEN","isDraft":false}));
         let job = json!({"id":format!("review:{ID}"),"itemId":ID,"repo":"org/project",
             "label":"Review PR","status":"queued","headSha":item["headSha"],
             "baseRef":item["baseRef"],"activity":item["activity"],"automatic":automatic});
@@ -1492,6 +1494,8 @@ fn background_reviews_borrow_preferences_without_replacing_the_connected_chat() 
     assert_eq!(item["reviewHistory"][0]["threadId"], THREAD);
     let run = &item["reviewHistory"][0]["run"];
     assert_eq!(run["mode"], "isolated");
+    assert_eq!(run["automatic"], true);
+    assert!(run["startedAt"].is_number());
     assert_eq!(run["focus"], "full");
     assert_eq!(run["patchScope"], "full");
     assert_eq!(run["commands"], 1);
@@ -1537,6 +1541,48 @@ fn isolated_review_cannot_claim_ready_without_running_a_probe() {
     assert_eq!(item["reviewHistory"][0]["run"]["mode"], "isolated");
     assert_eq!(item["verdict"], "decision");
     assert_eq!(item["reviewComplete"], false);
+}
+
+#[test]
+fn upgrade_defers_legacy_automatic_jobs_but_allows_manual_reviews() {
+    let f = Fixture::new();
+    f.connect_reviewer();
+    f.queue_background(true);
+    let db = rusqlite::Connection::open(f.home.path().join("inbox.sqlite3")).unwrap();
+    db.execute("UPDATE preferences SET document=json_remove(document,'$.reviewDelayMinutes')", [])
+        .unwrap();
+    db.execute(
+        "UPDATE items SET document=json_set(json_remove(document,'$.headSeenAt'),'$.updatedAt',unixepoch()) WHERE id=?1",
+        [ID],
+    ).unwrap();
+    let mut current: Value = serde_json::from_str(&f.read("current-json")).unwrap();
+    let updated: String =
+        db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')", [], |row| row.get(0)).unwrap();
+    current["data"]["repository"]["pullRequest"]["updatedAt"] = json!(updated);
+    f.put("current-json", current);
+    f.run(&["drain-reviews"]);
+    assert!(!f.home.path().join("codex-log").exists());
+    assert!(f.run(&["show", ID])["automaticReviewAfter"].is_number());
+    f.run(&["triage", ID]);
+    let reviewed = f.run(&["show", ID]);
+    assert!(reviewed["reviewedAt"].is_number());
+    assert!(reviewed["automaticReviewAfter"].is_null());
+    assert_eq!(reviewed["reviewHistory"][0]["run"]["automatic"], false);
+}
+
+#[test]
+fn a_push_before_the_first_sync_cannot_launch_a_stale_review() {
+    let f = Fixture::new();
+    f.connect_reviewer();
+    f.queue_background(true);
+    fs::copy(f.home.path().join("next-json"), f.home.path().join("current-json")).unwrap();
+    f.put("view-json", json!({"headRefOid":f.next,"state":"OPEN","isDraft":false}));
+    f.run(&["drain-reviews"]);
+    assert!(!f.home.path().join("codex-log").exists());
+    let item = f.run(&["show", ID]);
+    assert_eq!(item["headSha"], f.next);
+    assert!(item["reviewError"].is_null() && item["lastAttempt"].is_null());
+    assert!(item["reviewedAt"].is_null());
 }
 
 #[test]

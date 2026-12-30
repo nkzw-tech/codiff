@@ -7,7 +7,7 @@ mod service;
 mod threads;
 mod triage;
 pub(super) use github::{classify, read_gh as gh, split_id};
-pub(super) use triage::verify;
+pub(super) use triage::{automatic_review_after, verify};
 
 use super::{
     job, now, patch_revision, save_settings, settings, show, snapshot, subscribe, upsert,
