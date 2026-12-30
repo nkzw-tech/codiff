@@ -5,6 +5,7 @@ const {
   fileSort,
   getFingerprint,
   git,
+  patchBlocks,
   readGitImageFile,
   summarizeContent,
   validateRepositoryPath,
@@ -26,9 +27,20 @@ const { createEmptyFileContent, readGitFiles } = require('./git-files.cjs');
  */
 const createComparisonPatchArgs = (newRef, oldRef, items) => {
   const paths = items.flatMap((item) => (item.oldPath ? [item.oldPath, item.path] : [item.path]));
-  return oldRef
-    ? ['diff', '--patch', '--no-ext-diff', '--find-renames', oldRef, newRef, '--', ...paths]
-    : ['show', '--format=', '--patch', '--no-ext-diff', '--find-renames', newRef, '--', ...paths];
+  return [
+    '--literal-pathspecs',
+    ...(oldRef ? ['diff'] : ['show', '--format=']),
+    '--patch',
+    '--no-ext-diff',
+    '--find-renames',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    '--submodule=short',
+    ...(oldRef ? [oldRef] : []),
+    newRef,
+    '--',
+    ...paths,
+  ];
 };
 
 /**
@@ -37,8 +49,14 @@ const createComparisonPatchArgs = (newRef, oldRef, items) => {
  * @param {string | undefined} oldRef
  * @param {Pick<StatusItem, 'oldPath' | 'path'>} item
  */
-const readComparisonPatch = (repoRoot, newRef, oldRef, item) =>
-  git(repoRoot, createComparisonPatchArgs(newRef, oldRef, [item]));
+const readComparisonPatch = async (repoRoot, newRef, oldRef, item) => {
+  const raw = await git(repoRoot, createComparisonPatchArgs(newRef, oldRef, [item]));
+  // An old file path can also select a directory in the new revision.
+  return [...patchBlocks(raw)]
+    .filter(({ path }) => path === item.path)
+    .map(({ patch }) => patch)
+    .join('');
+};
 
 /** @template T @param {ReadonlyArray<T>} values @param {number} size */
 const chunk = (values, size) => {
@@ -49,14 +67,6 @@ const chunk = (values, size) => {
   }
   return chunks;
 };
-
-/** @param {string} patch */
-const splitCommitPatch = (patch) =>
-  patch
-    .split(/(?=^diff --git )/m)
-    .map((part) => part.trimEnd())
-    .filter((part) => part.startsWith('diff --git '))
-    .map((part) => `${part}\n`);
 
 /**
  * @param {string} repoRoot
@@ -74,11 +84,13 @@ const readComparisonPatches = async (repoRoot, newRef, oldRef, items) => {
     }
 
     const patch = await git(repoRoot, createComparisonPatchArgs(newRef, oldRef, itemChunk));
-    const patchChunks = splitCommitPatch(patch);
-
-    if (patchChunks.length === itemChunk.length) {
-      for (let index = 0; index < itemChunk.length; index += 1) {
-        patches.set(itemChunk[index].path, patchChunks[index]);
+    const blocks = [...patchBlocks(patch)];
+    if (
+      blocks.length === itemChunk.length &&
+      blocks.every(({ path }, index) => path === itemChunk[index].path)
+    ) {
+      for (const block of blocks) {
+        patches.set(block.path, `${block.patch.trimEnd()}\n`);
       }
     } else {
       await Promise.all(

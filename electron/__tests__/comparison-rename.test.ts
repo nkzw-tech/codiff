@@ -32,6 +32,9 @@ test('renames are patched as renames, with and without edits', async () => {
     await mkdir(join(root, 'moved'));
     await git('mv', 'pure.txt', 'moved/pure.txt');
     await git('mv', 'edited.txt', 'moved/edited.txt');
+    // The old file path now selects a directory when passed to Git.
+    await mkdir(join(root, 'edited.txt'));
+    await writeFile(join(root, 'edited.txt/local'), 'unrelated\n');
     await writeFile(join(root, 'moved/edited.txt'), lines.replace('line 10\n', 'changed\n'));
     await git('add', '.');
     await git('commit', '-qm', 'move');
@@ -53,6 +56,7 @@ test('renames are patched as renames, with and without edits', async () => {
     expect(edited).toContain('rename from edited.txt\nrename to moved/edited.txt\n');
     expect(edited).toContain('-line 10\n+changed\n');
     expect(edited).not.toContain('new file mode');
+    expect(edited).not.toContain('edited.txt/local');
     expect(pure).toContain('rename from pure.txt\nrename to moved/pure.txt\n');
     expect(pure).not.toContain('@@');
 
