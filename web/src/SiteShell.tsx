@@ -113,12 +113,19 @@ export function SiteLink(props: LinkProps) {
 
 export const github = 'https://github.com/nkzw-tech/codiff';
 
+const homeLinks = [
+  ['#install', 'Install'],
+  ['#commands', 'Commands'],
+] as const;
+
 export default function SiteShell({
   children,
   guide = false,
+  homeSection,
 }: {
   children: ReactNode;
   guide?: boolean;
+  homeSection?: string;
 }) {
   return (
     <div className="codiff-web-shell" data-nkzw="auto">
@@ -132,8 +139,17 @@ export default function SiteShell({
         }
         github={github}
       >
-        <SiteLink href="/#install">Install</SiteLink>
-        <SiteLink href="/#commands">Commands</SiteLink>
+        {homeLinks.map(([hash, label]) => {
+          return homeSection === undefined ? (
+            <SiteLink href={`/${hash}`} key={label}>
+              {label}
+            </SiteLink>
+          ) : (
+            <a aria-current={homeSection === hash ? 'location' : undefined} href={hash} key={label}>
+              {label}
+            </a>
+          );
+        })}
         <SiteLink aria-current={guide ? 'page' : undefined} href="/guide">
           Docs
         </SiteLink>

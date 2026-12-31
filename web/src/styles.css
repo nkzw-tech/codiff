@@ -60,6 +60,10 @@ body:has(.codiff-web-shell) {
   min-height: 100dvh;
 }
 
+.codiff-web-shell .nkzw-site-links a[aria-current='location'] {
+  background-color: var(--nkzw-site-tint);
+}
+
 .codiff-web-account-pending {
   visibility: hidden;
 }

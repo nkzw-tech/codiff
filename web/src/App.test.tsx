@@ -118,6 +118,23 @@ test('renders stats inside the standard public shell and header', async () => {
   expect(container.querySelector('.codiff-web-stats')?.textContent).toBe('Stats');
 });
 
+test('only highlights the current homepage section', async () => {
+  auth.useSession.mockReturnValue({ data: null, isPending: false });
+  window.history.replaceState({}, '', '/');
+  await act(async () => root.render(<App />));
+  const header = container.querySelector('header')!;
+  const selected = () =>
+    Array.from(header.querySelectorAll('a[aria-current]'), (link) => link.textContent);
+  expect(selected()).toEqual([]);
+  for (const hash of ['install', 'commands', '']) {
+    await act(async () => {
+      window.history.replaceState({}, '', '/' + (hash ? '#' + hash : ''));
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(selected()).toEqual(hash ? [hash === 'install' ? 'Install' : 'Commands'] : []);
+  }
+});
+
 test('shows the aligned public guide and starts GitHub sign-in from the header', async () => {
   auth.useSession.mockReturnValue({ data: null, isPending: false });
 
