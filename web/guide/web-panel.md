@@ -18,7 +18,9 @@ The agent writes a walkthrough of the change and opens it in the app's built-in 
 2. Click **Send** at the top. Your new and edited comments go to the agent, together with the code they are about.
 3. When the agent has changed the code, refresh the review from the banner at the top and check the result.
 
-> [!NOTE] Using another agent?
+> [!NOTE]
+> **Using another agent?**
+>
 > Codex and Claude Code receive your comments as a message. With other agents, tell them that you sent feedback.
 
 ## Open it yourself
