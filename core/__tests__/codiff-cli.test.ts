@@ -1764,6 +1764,29 @@ test('codiff --walkthrough-guide prints the guide and embedded schema, then exit
   expect(stdout).toContain('"const": 4');
 });
 
+test('packaged terminal helper prints the guide without returning to the gateway', async () => {
+  await using install = await createPackagedInstall(
+    'codiff',
+    '#!/bin/sh\nprintf "%s\\n" "CODIFF_DESKTOP_CLI=${CODIFF_DESKTOP_CLI:-}" "ELECTRON_RUN_AS_NODE=${ELECTRON_RUN_AS_NODE:-}" "$@"\n',
+  );
+  const entryPath = join(install.binPath, 'codiff.js');
+  // The helper only checks that this exists. The stub runtime never runs it.
+  await writeFile(entryPath, '');
+
+  const { stdout } = await execFileAsync(install.helperPath, ['--walkthrough-guide'], {
+    env: { ...install.env, CODIFF_DESKTOP_CLI: '1' },
+    timeout: 5000,
+  });
+
+  // Without CODIFF_DESKTOP_CLI, codiff.js starts the bundled binary, which runs this helper again.
+  expect(stdout.trimEnd().split('\n')).toEqual([
+    'CODIFF_DESKTOP_CLI=1',
+    'ELECTRON_RUN_AS_NODE=1',
+    entryPath,
+    '--walkthrough-guide',
+  ]);
+});
+
 test('parseArguments reads base...target and base..target as a range', async () => {
   await withCwd(refRepositoryPath, () => {
     expect(parseArguments(['-w', 'base...target'])).toMatchObject({
