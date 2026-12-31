@@ -1,0 +1,34 @@
+:root {
+  --vp-c-bg: var(--nkzw-canvas);
+  --vp-c-bg-alt: var(--nkzw-subtle);
+  --vp-c-bg-elv: var(--nkzw-surface);
+  --vp-c-bg-soft: var(--nkzw-subtle);
+  --vp-c-brand-1: var(--nkzw-accent);
+  --vp-c-brand-2: var(--nkzw-accent);
+  --vp-c-brand-3: var(--nkzw-accent-fill);
+  --vp-c-divider: var(--nkzw-border);
+  --vp-c-gutter: var(--nkzw-border);
+  --vp-c-text-1: var(--nkzw-text);
+  --vp-c-text-2: var(--nkzw-muted);
+  --vp-font-family-mono: var(--nkzw-mono);
+}
+
+.dark .light-only,
+html:not(.dark) .dark-only {
+  display: none;
+}
+
+.guide-logo {
+  height: 28px;
+  margin-inline-end: 8px;
+  width: 28px;
+}
+
+.vp-doc kbd {
+  background: var(--nkzw-surface);
+  border: 1px solid var(--nkzw-border);
+  border-radius: 6px;
+  font: 500 12px/1 var(--vp-font-family-mono);
+  padding: 3px 6px;
+  white-space: nowrap;
+}

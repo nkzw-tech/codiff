@@ -47,5 +47,8 @@ export default defineConfig({
     conditions: codiffSourceConditions,
     dedupe: ['react', 'react-dom'],
   },
-  server: { port: 6002 },
+  server: {
+    port: 6002,
+    proxy: { '/guide': { target: 'http://localhost:6003', ws: true } },
+  },
 });

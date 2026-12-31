@@ -1,6 +1,11 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { getWorkerAssetsDir, getWorkerConfigPath } from '@cloudflare/build-output-utils';
+import {
+  getWorkerAssetsDir,
+  getWorkerConfigPath,
+  writeAssets,
+} from '@cloudflare/build-output-utils';
+import { build } from 'vitepress';
 
 // Void emits individual Cloudflare bypass rules, but Codiff has more chunks than
 // Cloudflare's 100-rule limit. Exclude the fingerprinted directory as a whole.
@@ -8,6 +13,12 @@ export const optimizeBuild = async (root: string, assetsDir: string) => {
   const clientDir = resolve(root, 'dist/client');
   const wranglerPath = resolve(root, 'dist/ssr/wrangler.json');
   const workerConfigPath = getWorkerConfigPath(root);
+
+  const guideDir = resolve(clientDir, 'guide');
+  await build(resolve(root, 'guide'), { outDir: guideDir });
+  // Agents look for this file at the root of the site.
+  await cp(resolve(guideDir, 'llms.txt'), resolve(clientDir, 'llms.txt'));
+  await writeAssets({ root, sourceDirectory: clientDir });
 
   // Auth middleware can apply private/no-store headers to signed-in asset requests. Bypass the
   // Worker for emitted files and let the asset layer cache fingerprinted files for a year.
@@ -28,7 +39,9 @@ export const optimizeBuild = async (root: string, assetsDir: string) => {
   for (const dir of [clientDir, getWorkerAssetsDir(root)]) {
     await writeFile(
       resolve(dir, '_headers'),
-      `/${assetsDir}/*\n  Cache-Control: public, max-age=31536000, immutable\n`,
+      [assetsDir, 'guide/assets']
+        .map((path) => `/${path}/*\n  Cache-Control: public, max-age=31536000, immutable\n`)
+        .join(''),
     );
   }
 };
