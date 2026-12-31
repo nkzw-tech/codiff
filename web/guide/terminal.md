@@ -2,12 +2,9 @@
 description: Review changes, send comments and use Codiff in Rex with codiff --tui.
 ---
 
-# In the Terminal
+# In the terminal
 
 `codiff --tui` opens a review in your terminal. It shares your comments, viewed files and walkthroughs with the desktop app.
-
-<img loading="lazy" class="light-only" alt="A split diff in the Codiff terminal interface" src="@assets/codiff-tui-light.webp">
-<img loading="lazy" class="dark-only" alt="A split diff in the Codiff terminal interface" src="@assets/codiff-tui-dark.webp">
 
 ## Open a review
 

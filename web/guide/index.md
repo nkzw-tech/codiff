@@ -2,12 +2,9 @@
 description: Install Codiff on macOS, Linux or Windows and finish your first review.
 ---
 
-# Getting Started
+# Getting started
 
 Codiff shows you the changes in a Git repository, whether you or an agent wrote them. This page takes you from installing it to finishing your first review.
-
-<img loading="lazy" class="light-only" alt="A pull request in the Codiff Inbox with its review findings" src="@assets/codiff-light.webp">
-<img loading="lazy" class="dark-only" alt="A pull request in the Codiff Inbox with its review findings" src="@assets/codiff-dark.webp">
 
 ## Prerequisites
 

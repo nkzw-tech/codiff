@@ -2,7 +2,7 @@
 description: Connect Codex, Claude Code, OpenCode, Pi or Antigravity and install the Codiff skill.
 ---
 
-# Set Up Your Agent
+# Set up your agent
 
 Connect the agent you already use. It can explain changes in Codiff, and you can open Codiff right from your conversation with it.
 
@@ -18,7 +18,9 @@ To use another agent for a single review, add `--agent` with `codex`, `claude`, 
 codiff -w --agent claude
 ```
 
-::: details Codiff cannot find my agent
+<details>
+<summary>Codiff cannot find my agent</summary>
+
 Tell Codiff where the agent is installed:
 
 ```bash
@@ -26,7 +28,8 @@ CODIFF_CLAUDE_PATH=/path/to/claude codiff -w --agent claude
 ```
 
 For the other agents, use `CODIFF_CODEX_PATH`, `CODIFF_OPENCODE_PATH`, `CODIFF_PI_PATH` or `CODIFF_AGY_PATH`.
-:::
+
+</details>
 
 ## Install the Codiff skill
 

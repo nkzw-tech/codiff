@@ -2,7 +2,7 @@
 description: Keep the Inbox up to date while Codiff is closed, with polling or webhooks.
 ---
 
-# Background Updates
+# Background updates
 
 The Inbox can stay up to date and review pull requests while Codiff is closed.
 
@@ -45,11 +45,14 @@ The connection lasts 90 days. Run `codiff inbox connect` again to renew it and `
 
 Hover over the icon beside a repository in **Settings → Inbox** to see whether it uses webhooks.
 
-::: details What codiff.dev receives
+<details>
+<summary>What codiff.dev receives</summary>
+
 GitHub sends each event to codiff.dev, which keeps only an ID, the number of the repository and a time, for about a day. When Codiff asks for updates, it sends the names of the repositories you follow, and codiff.dev checks with your GitHub sign-in that you can access them.
 
 Your computer reads the pull requests directly from GitHub with your own `gh` login, which is never sent to codiff.dev. You can also [host this service yourself](./relay).
-:::
+
+</details>
 
 ## Check that it works
 

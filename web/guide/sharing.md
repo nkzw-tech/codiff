@@ -2,7 +2,7 @@
 description: Upload a walkthrough to codiff.dev, who can read it and how to delete it.
 ---
 
-# Share a Review
+# Share a review
 
 Sharing uploads a [walkthrough](./walkthroughs) to codiff.dev and gives you a link that opens in any browser.
 

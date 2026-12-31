@@ -2,7 +2,7 @@
 description: Default keys for the desktop app and the terminal and how to change them.
 ---
 
-# Keyboard Shortcuts
+# Keyboard shortcuts
 
 ## Desktop app and browser panel
 

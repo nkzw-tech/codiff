@@ -24,7 +24,8 @@ export default defineConfig({
       },
     },
   },
-  optimizeDeps: { exclude: workspacePackages },
+  // Let Void discover Markdown and code block styles before hydration in dev.
+  optimizeDeps: { exclude: [...workspacePackages, '@nkzw/design/markdown'] },
   plugins: [
     ...(lazyPlugins(() => [...voidPlugin(), ...voidReact({ react: { compiler: true } })]) ?? []),
     fate({
@@ -47,8 +48,5 @@ export default defineConfig({
     conditions: codiffSourceConditions,
     dedupe: ['react', 'react-dom'],
   },
-  server: {
-    port: 6002,
-    proxy: { '/guide': { target: 'http://localhost:6003', ws: true } },
-  },
+  server: { port: 6002 },
 });

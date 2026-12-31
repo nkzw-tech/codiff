@@ -35,9 +35,10 @@ Two things decide where a pull request goes. An agent reviews the code and gives
 | **Waiting**        | There is nothing for you to do yet. It is a draft, checks are running or changes were requested. |
 | **Merged**         | It has been merged.                                                                              |
 
-::: tip Why is a pull request not ready to merge?
-A positive review is not enough. If CI failed, is missing or cannot be read, the pull request goes to **Your decision** and the card says why. Being behind the base branch does not move it out of **Ready to merge**.
-:::
+> [!TIP]
+> **Why is a pull request not ready to merge?**
+>
+> A positive review is not enough. If CI failed, is missing or cannot be read, the pull request goes to **Your decision** and the card says why. Being behind the base branch does not move it out of **Ready to merge**.
 
 ## Work through the list
 

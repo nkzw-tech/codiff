@@ -2,7 +2,7 @@
 description: Review in a browser with codiff --web and send your comments to the agent.
 ---
 
-# In the Browser
+# In the browser
 
 `codiff --web` opens a review in a browser. Use it beside the chat in apps with a built-in browser, such as Codex and Claude, and send your comments to the agent without copying them. It works like the desktop app, but only for local changes.
 

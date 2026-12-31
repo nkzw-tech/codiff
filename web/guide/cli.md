@@ -148,21 +148,17 @@ codiff inbox merge 'owner/repo#42' --action merge --method squash --head-sha <sh
 
 ## Shell completions
 
-::: code-group
-
-```bash [bash]
+```bash title="bash"
 # Add to ~/.bashrc
 source <(codiff --completions bash)
 ```
 
-```fish [fish]
+```fish title="fish"
 # Add to ~/.config/fish/completions/codiff.fish
 codiff --completions fish | source
 ```
 
-```zsh [zsh]
+```zsh title="zsh"
 # Use a folder that is on your fpath
 codiff --completions zsh > ~/.zsh/completions/_codiff
 ```
-
-:::

@@ -1,32 +1,10 @@
 import { Box, CopyButton, SegmentedControl } from '@nkzw/design';
 import { Grid } from '@nkzw/design/layout';
-import { DesktopIcon } from '@phosphor-icons/react/Desktop';
 import { DownloadSimpleIcon } from '@phosphor-icons/react/DownloadSimple';
-import { TerminalWindowIcon } from '@phosphor-icons/react/TerminalWindow';
 import { useState } from 'react';
-import darkPreview from './assets/codiff-dark.webp';
-import lightPreview from './assets/codiff-light.webp';
-import darkTerminal from './assets/codiff-tui-dark.webp';
-import lightTerminal from './assets/codiff-tui-light.webp';
 import CodiffLogo from './CodiffLogo.tsx';
-import { github } from './SiteShell.tsx';
-
-const previews = [
-  {
-    alt: 'Codiff Inbox showing a pull request and its review findings',
-    dark: darkPreview,
-    icon: DesktopIcon,
-    label: 'Desktop app',
-    light: lightPreview,
-  },
-  {
-    alt: 'Codiff terminal showing a split diff with production files above tests',
-    dark: darkTerminal,
-    icon: TerminalWindowIcon,
-    label: 'Terminal',
-    light: lightTerminal,
-  },
-];
+import { previews } from './previews.ts';
+import { github, SiteLink } from './SiteShell.tsx';
 
 const cliCommands = [
   ['codiff', 'Review changes in the current repository.'],
@@ -98,9 +76,14 @@ export default function HomeGuide() {
               <DownloadSimpleIcon aria-hidden size={18} weight="bold" />
               Download Codiff
             </a>
-            <a className="nkzw-button" data-nkzw-motion="subtle" data-size="large" href="/guide/">
+            <SiteLink
+              className="nkzw-button"
+              data-nkzw-motion="subtle"
+              data-size="large"
+              href="/guide"
+            >
               Get started
-            </a>
+            </SiteLink>
           </div>
         </section>
         <Preview />

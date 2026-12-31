@@ -9,14 +9,12 @@
     "db:migrate:remote": "vp exec void db migrate --remote",
     "deploy": "vp exec void deploy --platform cloudflare",
     "dev": "vp dev",
-    "docs:build": "vitepress build guide",
-    "docs:dev": "vitepress dev guide --port 6003",
     "fate:generate": "node ../node_modules/react-fate/lib/cli.mjs generate"
   },
   "dependencies": {
     "@nkzw/codiff-core": "workspace:*",
     "@nkzw/codiff-service": "workspace:*",
-    "@nkzw/design": "1.8.1",
+    "@nkzw/design": "1.9.0",
     "@phosphor-icons/react": "^2.1.10",
     "@void/react": "1.19.1",
     "better-auth": "^1.7.31",
@@ -36,9 +34,6 @@
     "oxc-transform-react": "^0.164.0",
     "typescript": "^7.1.2",
     "vite": "catalog:",
-    "vite-plus": "catalog:",
-    "vitepress": "2.0.0-alpha.21",
-    "vitepress-plugin-llms": "^1.15.0",
-    "vue": "^3.5.43"
+    "vite-plus": "catalog:"
   }
 }

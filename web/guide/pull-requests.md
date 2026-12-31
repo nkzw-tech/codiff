@@ -2,7 +2,7 @@
 description: Open, review and merge GitHub pull requests and GitLab merge requests.
 ---
 
-# Pull Requests
+# Pull requests
 
 Review GitHub pull requests and GitLab merge requests just like your local changes. The desktop app supports both, and the terminal supports GitHub.
 
@@ -10,17 +10,13 @@ Review GitHub pull requests and GitLab merge requests just like your local chang
 
 Codiff uses the [GitHub CLI](https://cli.github.com) for GitHub and the [GitLab CLI](https://docs.gitlab.com/cli/) for GitLab. Install the one you need and sign in:
 
-::: code-group
-
-```bash [GitHub]
+```bash title="GitHub"
 gh auth login
 ```
 
-```bash [GitLab]
+```bash title="GitLab"
 glab auth login
 ```
-
-:::
 
 Self-hosted GitLab instances work without extra configuration.
 

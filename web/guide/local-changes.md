@@ -2,7 +2,7 @@
 description: Review uncommitted changes, commits, branches and ranges, then comment, edit and commit.
 ---
 
-# Local Changes
+# Local changes
 
 Review uncommitted work, a commit or a whole branch before anyone else sees it.
 

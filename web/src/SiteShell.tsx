@@ -1,9 +1,10 @@
 import { Avatar, Button, DropdownMenu, Holo, useAction } from '@nkzw/design';
 import '@nkzw/design/nakazawa.css';
+import '@nkzw/design/site.css';
 import { Footer, Header } from '@nkzw/design/site';
 import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
-import { Link } from '@void/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Link, type LinkProps } from '@void/react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { auth } from 'void/client/react';
 import CodiffLogo from './CodiffLogo.tsx';
 import { signInWithGitHub } from './sharing/utils.ts';
@@ -97,24 +98,45 @@ function Account() {
   );
 }
 
+const motion = globalThis.matchMedia?.('(prefers-reduced-motion: no-preference)');
+const subscribeToMotion = (notify: () => void) => {
+  motion?.addEventListener('change', notify);
+  return () => motion?.removeEventListener('change', notify);
+};
+
+export const canAnimate = () => motion?.matches ?? false;
+
+export function SiteLink(props: LinkProps) {
+  const animate = useSyncExternalStore(subscribeToMotion, canAnimate, () => false);
+  return <Link {...props} prefetch="hover" viewTransition={animate} />;
+}
+
 export const github = 'https://github.com/nkzw-tech/codiff';
 
-export default function SiteShell({ children }: { children: ReactNode }) {
+export default function SiteShell({
+  children,
+  guide = false,
+}: {
+  children: ReactNode;
+  guide?: boolean;
+}) {
   return (
     <div className="codiff-web-shell" data-nkzw="auto">
       <Header
         actions={<Account />}
         brand={
-          <Link href="/">
+          <SiteLink href="/">
             <CodiffLogo size={32} />
             Codiff
-          </Link>
+          </SiteLink>
         }
         github={github}
       >
-        <a href="/#install">Install</a>
-        <a href="/#commands">Commands</a>
-        <a href="/guide/">Docs</a>
+        <SiteLink href="/#install">Install</SiteLink>
+        <SiteLink href="/#commands">Commands</SiteLink>
+        <SiteLink aria-current={guide ? 'page' : undefined} href="/guide">
+          Docs
+        </SiteLink>
       </Header>
       {children}
       <Footer

@@ -2,7 +2,7 @@
 description: Choose when agents review pull requests, what they check and how the sandbox works.
 ---
 
-# Agent Reviews
+# Agent reviews
 
 The Inbox can have an agent review pull requests before you look at them. You decide how much it does.
 
@@ -24,9 +24,10 @@ Without the desktop app, set the policy to `monitor`, `review` or `automate` on 
 echo '{"automation":"monitor"}' | codiff inbox settings --input -
 ```
 
-::: warning Use Codex for complete reviews
-Only Codex checks out the code and runs tests. Reviews by other agents are a first assessment, so their pull requests always go to **Your decision** and never to **Ready to merge** or **Needs feedback**.
-:::
+> [!WARNING]
+> **Use Codex for complete reviews**
+>
+> Only Codex checks out the code and runs tests. Reviews by other agents are a first assessment, so their pull requests always go to **Your decision** and never to **Ready to merge** or **Needs feedback**.
 
 ## Which pull requests are reviewed
 
@@ -46,9 +47,10 @@ Codiff skips drafts, snoozed and removed pull requests, and those you have alrea
 
 A review can take up to 20 minutes, and Codiff runs one at a time.
 
-::: warning Reviews run code from the pull request
-Codex runs in a sandbox without internet access or your credentials. On macOS, tests can still reach services on your own computer through localhost. Choose **Monitor** for repositories whose code you do not trust.
-:::
+> [!WARNING]
+> **Reviews run code from the pull request**
+>
+> Codex runs in a sandbox without internet access or your credentials. On macOS, tests can still reach services on your own computer through localhost. Choose **Monitor** for repositories whose code you do not trust.
 
 ## Give Codex your guidelines
 

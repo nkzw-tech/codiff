@@ -2,7 +2,7 @@
 description: Run your own webhook relay for the Inbox instead of the one on codiff.dev.
 ---
 
-# Self-Hosting the Relay
+# Self-hosting the relay
 
 The relay receives webhooks from GitHub and tells the [Inbox](./background-updates#get-updates-faster-with-webhooks) which repositories have changed. codiff.dev provides one, and you can run your own if you do not want to depend on it.
 

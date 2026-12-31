@@ -28,7 +28,7 @@ const workerFiles = (dir: string): Array<string> =>
     return entry.isDirectory() ? workerFiles(path) : [path];
   });
 const modules = workerFiles(workerDir)
-  .filter((path) => path.endsWith('.js'))
+  .filter((path) => path.endsWith('.js') || path.endsWith('.wasm'))
   .sort((a, b) =>
     relative(workerDir, a) === 'index.js'
       ? -1
@@ -36,7 +36,10 @@ const modules = workerFiles(workerDir)
         ? 1
         : a.localeCompare(b),
   )
-  .map((path) => ({ path, type: 'ESModule' as const }));
+  .map((path) => ({
+    path,
+    type: path.endsWith('.wasm') ? ('CompiledWasm' as const) : ('ESModule' as const),
+  }));
 const server = new Miniflare(
   convertV4MiniflareOptions({
     bindings: {
@@ -142,6 +145,48 @@ test.each(pages)(
     }
   },
 );
+
+test('renders every guide page and resolves internal links on the server', async () => {
+  const guide = new Map<string, string>();
+  for (const file of readdirSync(new URL('../web/guide/', import.meta.url))) {
+    if (!file.endsWith('.md')) {
+      continue;
+    }
+    const path = file === 'index.md' ? '/guide' : '/guide/' + file.slice(0, -3);
+    const response = await SELF.fetch(origin + path);
+    expect(response.status, path).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<article>');
+    expect(html).toContain('class="nkzw-contents-persistent"');
+    guide.set(path, html);
+  }
+  const home = guide.get('/guide') ?? '';
+  expect(home).toContain('<title>Getting started · Codiff</title>');
+  const head = home.split('</head>')[0];
+  const css = Array.from(head.matchAll(/<link rel="stylesheet" href="\/([^"]+)"/g), ([, file]) =>
+    readFileSync(join(workerDir, '../client', file), 'utf8'),
+  ).join('\n');
+  for (const selector of [
+    '.nkzw-site-row',
+    '.nkzw-markdown',
+    '.nkzw-code-block',
+    '.guide-sidebar',
+  ]) {
+    expect(css.includes(selector), selector).toBe(true);
+  }
+  expect(guide.get('/guide/cli')).toContain('href="/guide/agents#install-the-codiff-skill"');
+  for (const [path, html] of guide) {
+    for (const [, href] of html.matchAll(/href="((?:\/guide|#)[^"]*)"/g)) {
+      const [target, id] = href.split('#');
+      const destination = guide.get(target || path);
+      expect(destination, href).toBeDefined();
+      if (id) {
+        expect(destination, href).toContain(`id="${id}"`);
+      }
+    }
+  }
+  expect((await SELF.fetch(origin + '/guide/missing')).status).toBe(404);
+});
 
 test('returns 404 for unknown pages instead of rendering the home page', async () => {
   const response = await SELF.fetch(`${origin}/statss`);
