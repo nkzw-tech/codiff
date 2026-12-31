@@ -540,7 +540,7 @@ for arg in "$@"; do
       # bundled Electron as Node so no separate node install is required.
       electron_path="$(bundled_electron_path || true)"
       if [ -n "$electron_path" ] && [ -f "$script_dir/codiff.js" ]; then
-        ELECTRON_RUN_AS_NODE=1 "$electron_path" "$script_dir/codiff.js" --walkthrough-guide
+        CODIFF_DESKTOP_CLI=1 ELECTRON_RUN_AS_NODE=1 "$electron_path" "$script_dir/codiff.js" --walkthrough-guide
       else
         cat "$script_dir/walkthrough-guide.md"
       fi
