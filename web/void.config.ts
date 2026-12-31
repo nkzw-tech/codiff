@@ -79,5 +79,6 @@ export default defineConfig({
     ],
     title: 'Codiff',
   },
+  inference: { appType: 'void' },
   routing: { typedRoutes: true },
 });
