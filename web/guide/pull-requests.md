@@ -50,7 +50,9 @@ Comments you have not posted stay on your computer until you submit the review.
 
 In the desktop app, **Review & discuss** also shows the whole conversation, where you can reply to threads and resolve them.
 
-> [!NOTE] Comments on GitLab
+> [!NOTE]
+> **Comments on GitLab**
+>
 > Submitting with **Comment** posts each of your comments separately instead of as one review.
 
 ## Merge

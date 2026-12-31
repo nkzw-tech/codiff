@@ -6,7 +6,9 @@ description: Upload a walkthrough to codiff.dev, who can read it and how to dele
 
 Sharing uploads a [walkthrough](./walkthroughs) to codiff.dev and gives you a link that opens in any browser.
 
-> [!IMPORTANT] Shared links are public
+> [!IMPORTANT]
+> **Shared links are public**
+>
 > Anyone with the link can read the code without signing in. Do not share code that has to stay private.
 
 ## Create a link
