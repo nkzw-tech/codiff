@@ -6404,13 +6404,22 @@ test('Automation applies its policy separately from pending subscriptions', asyn
   expect(query(apply).textContent).toBe('Apply');
   await click('.ib-settings nav button:last-child');
   expect(query(apply)).toBeNull();
+  await click('input[name="automation"][value="once"]');
+  await act(async () => {
+    const delay = query('.ib-settings select:has(option[value="120"])');
+    delay.value = '120';
+    delay.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   await click('input[name="automation"][value="monitor"]');
-  await click('.ib-settings [role="switch"]');
+  expect(query('.nkzw-settings > section').textContent).toContain('No automatic reviews');
+  expect(query('.nkzw-settings > section').textContent).toContain('Agent for manual reviews');
+  expect(query('.nkzw-settings > section').textContent).not.toMatch(
+    /Wait after last push|On first sync|Start an agent discussion|Review new revisions/,
+  );
   expect(inbox).not.toHaveBeenCalledWith(expect.objectContaining({ verb: 'settings' }));
   await click(apply);
   expect(inbox).toHaveBeenCalledWith({
     automation: 'monitor',
-    reviewNewRevisions: false,
     verb: 'settings',
   });
   expect(inbox).not.toHaveBeenCalledWith(expect.objectContaining({ verb: 'unsubscribe' }));
@@ -6418,6 +6427,55 @@ test('Automation applies its policy separately from pending subscriptions', asyn
   await click('.ib-settings nav button:nth-last-child(3)');
   await click(apply);
   expect(inbox).toHaveBeenCalledWith({ repo: inboxPR.repo, verb: 'unsubscribe' });
+});
+
+test('Review frequency and automatic discussions are independent when leaving Monitor', async () => {
+  let snapshot: InboxSnapshot = {
+    ...inboxSnapshot,
+    settings: { ...inboxSnapshot.settings, automation: 'monitor', reviewDelayMinutes: 120 },
+  };
+  const inbox = vi.fn(async (request: InboxRequest) => {
+    if (request.verb === 'settings') {
+      const { verb: _verb, ...patch } = request;
+      snapshot = { ...snapshot, settings: { ...snapshot.settings, ...patch } };
+    }
+    return snapshot;
+  });
+  window.codiff = createCodiffMock({
+    getLaunchOptions: launchInbox,
+    inbox: inbox as Window['codiff']['inbox'],
+  });
+  await using app = await renderReact(<App />);
+  const query = (selector: string) => app.container.querySelector<HTMLButtonElement>(selector)!;
+  const click = async (selector: string) => act(async () => query(selector).click());
+  const settings = '.ib-workspace [aria-label="Settings"]';
+  const apply = '.nkzw-settings > section > .nkzw-row button';
+  const mode = 'input[name="automation"]';
+  await waitFor(() => expect(query(settings)).toBeTruthy());
+  await click(settings);
+  await click('.ib-settings nav button:last-child');
+  expect(query(mode + '[value="monitor"]:checked')).toBeTruthy();
+  await click(mode + '[value="once"]');
+  expect(query('.nkzw-settings > section').textContent).toContain('updated while Monitor was on');
+  expect(query('.ib-settings select:has(option[value="120"])').value).toBe('120');
+  await click(apply);
+  expect(inbox).toHaveBeenCalledWith({
+    automation: 'review',
+    reviewNewRevisions: false,
+    verb: 'settings',
+  });
+  await waitFor(() => expect(query(apply)).toBeNull());
+  expect(query(mode + '[value="once"]:checked')).toBeTruthy();
+  await click('.ib-settings [role="switch"]');
+  await click(apply);
+  expect(inbox).toHaveBeenCalledWith({ automation: 'automate', verb: 'settings' });
+  await waitFor(() => expect(query(apply)).toBeNull());
+  await click(mode + '[value="updates"]');
+  await click(apply);
+  expect(inbox).toHaveBeenCalledWith({ reviewNewRevisions: true, verb: 'settings' });
+  expect(query(mode + '[value="updates"]:checked')).toBeTruthy();
+  expect(snapshot.settings.automation).toBe('automate');
+  expect(snapshot.settings.reviewDelayMinutes).toBe(120);
 });
 
 test('Inbox describes the local Codex sandbox when automated reviews are enabled', async () => {
@@ -7373,8 +7431,21 @@ test('Inbox setup subscribes only checked repositories, starts the daemon and fi
     app.container.querySelector('.ib-workspace > .review-top-bar .review-mode-control'),
   ).toBeTruthy();
   expect(setup.querySelector('[aria-live="polite"]')?.textContent).toBe('0 selected');
+  const mode = [...setup.querySelectorAll('select')].find((select) =>
+    select.querySelector('option[value="monitor"]'),
+  )!;
+  const changeMode = (value: string) =>
+    act(async () => {
+      mode.value = value;
+      mode.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  expect(mode.value).toBe('updates');
+  await changeMode('monitor');
+  expect(setup.textContent).toContain('Agent for manual reviews');
+  expect(setup.textContent).not.toContain('Wait after last push');
+  await changeMode('updates');
   const initialLabel = [...setup.querySelectorAll('label')].find(
-    (label) => label.textContent === 'Initial reviews',
+    (label) => label.textContent === 'On first sync',
   )!;
   const initial = [...setup.querySelectorAll('select')].find(
     (select) => select.id === initialLabel.htmlFor,

@@ -1295,6 +1295,23 @@ a.review-repository-path {
   flex-wrap: wrap;
   min-height: var(--nkzw-height);
 }
+.ib-settings .nkzw-settings > section:has(input[name='automation']) {
+  gap: var(--nkzw-space-12);
+
+  .nkzw-radio {
+    padding-block: var(--nkzw-space-8);
+    font-weight: 600;
+  }
+  .nkzw-hint,
+  .ib-sub {
+    color: var(--nkzw-muted);
+    font-weight: 400;
+  }
+  .nkzw-form-field > label,
+  .nkzw-switch {
+    font-weight: 450;
+  }
+}
 .ib-settings .ib-stack:has(.ib-editor) {
   gap: var(--nkzw-space-8);
 }

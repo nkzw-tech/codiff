@@ -54,13 +54,21 @@ const categories = [
 ] as const;
 type Section = (typeof categories)[number]['value'];
 const agents = ['codex', 'claude', 'opencode', 'pi', 'agy'] as const;
-const policy = [
-  { description: 'Track pull requests and checks.', label: 'Monitor', value: 'monitor' },
-  { description: 'Review revisions and prepare feedback.', label: 'Review', value: 'review' },
+const reviewModes = [
   {
-    description: 'Start a discussion for actionable findings.',
-    label: 'Automate',
-    value: 'automate',
+    description: 'Sync PRs and checks. No automatic reviews.',
+    label: 'Monitor',
+    value: 'monitor',
+  },
+  {
+    description: 'Run the first review automatically. Request follow-ups manually.',
+    label: 'Review once per PR',
+    value: 'once',
+  },
+  {
+    description: 'Review PRs automatically and re-review them after changes.',
+    label: 'Review new and updated PRs',
+    value: 'updates',
   },
 ] as const;
 
@@ -419,11 +427,30 @@ export function InboxPreferences({
   };
   const inbox = { ...saved, ...patch };
   const stage = <K extends keyof InboxSettings>(key: K, value: InboxSettings[K]) => {
-    const next = { ...patch, [key]: value };
-    if (value === saved[key]) {
-      delete next[key];
+    update((previous) => {
+      const next = { ...previous, [key]: value };
+      if (value === saved[key]) {
+        delete next[key];
+      }
+      return next;
+    });
+  };
+  // The worker stores follow-up discussions separately from review frequency.
+  const monitoring = inbox.automation === 'monitor';
+  const reviewMode = monitoring ? 'monitor' : inbox.reviewNewRevisions ? 'updates' : 'once';
+  const changeReviewMode = (mode: string) => {
+    if (mode === 'monitor') {
+      stage('automation', 'monitor');
+      // Don't apply unsaved automatic review options once they're hidden.
+      for (const key of ['reviewNewRevisions', 'initialReview', 'reviewDelayMinutes'] as const) {
+        stage(key, saved[key]);
+      }
+    } else {
+      if (monitoring) {
+        stage('automation', saved.automation === 'automate' ? 'automate' : 'review');
+      }
+      stage('reviewNewRevisions', mode === 'updates');
     }
-    update(next);
   };
 
   const { busy, clearError, error, errorMessage, run } = useOperation();
@@ -473,15 +500,12 @@ export function InboxPreferences({
   const toggle = (key: keyof CodiffSettings, label: string) => (
     <Switch checked={!!settings[key]} label={label} onChange={(v) => set(key, v)} />
   );
-  const preference = (
-    key: 'runAtLogin' | 'notifications' | 'prepareFeedback' | 'reviewNewRevisions',
-    label: string,
-  ) => (
+  const preference = (key: 'runAtLogin' | 'notifications' | 'prepareFeedback', label: string) => (
     <Switch
       checked={!!inbox[key]}
       label={label}
       onChange={(value) => {
-        if (onboarding || key === 'prepareFeedback' || key === 'reviewNewRevisions') {
+        if (onboarding || key === 'prepareFeedback') {
           stage(key, value);
         } else if (key === 'runAtLogin') {
           void run(async () => {
@@ -553,7 +577,12 @@ export function InboxPreferences({
     />
   );
   const agentChoice = (
-    <Field label="Agent" layout="inline">
+    <Field
+      label={
+        monitoring && (onboarding || section === 'rules') ? 'Agent for manual reviews' : 'Agent'
+      }
+      layout="inline"
+    >
       {(control) => (
         <Select
           {...control}
@@ -682,46 +711,84 @@ export function InboxPreferences({
       )}
     </>
   );
-  const reviewNote = agent === 'codex' && inbox.automation !== 'monitor' && (
-    <p className="ib-sub">Codex runs local tests in a temporary sandbox without network access.</p>
-  );
   const controls = (
     <>
-      {reviewNote}
-      <Field label="Initial reviews" layout="inline">
-        {(control) => (
-          <Select
-            {...control}
-            onChange={(value) => stage('initialReview', value as InboxSettings['initialReview'])}
-            value={inbox.initialReview ?? 'new'}
-          >
-            <option value="new">New activity only</option>
-            <option value="24h">Last 24 hours</option>
-            <option value="all">All open PRs</option>
-          </Select>
-        )}
-      </Field>
-      {inbox.automation !== 'monitor' && (
-        <Field label="Wait after last push" layout="inline">
+      {onboarding ? (
+        <Field label="Pull request reviews" layout="inline">
           {(control) => (
-            <Select
-              {...control}
-              onChange={(value) => stage('reviewDelayMinutes', Number(value))}
-              value={String(inbox.reviewDelayMinutes)}
-            >
-              <option value="0">Review immediately</option>
-              <option value="15">15 minutes</option>
-              <option value="30">30 minutes</option>
-              <option value="60">1 hour</option>
-              <option value="120">2 hours</option>
-              <option value="240">4 hours</option>
-              <option value="480">8 hours</option>
+            <Select {...control} onChange={changeReviewMode} value={reviewMode}>
+              {reviewModes.map(({ label, value }) => (
+                <option key={value} value={value}>
+                  {value === 'monitor' ? 'Monitor (manual reviews only)' : label}
+                </option>
+              ))}
             </Select>
           )}
         </Field>
+      ) : (
+        <RadioGroup
+          label="Pull request reviews"
+          name="automation"
+          onChange={changeReviewMode}
+          options={reviewModes}
+          value={reviewMode}
+        />
       )}
-      {preference('reviewNewRevisions', 'Review new revisions')}
-      {preference('prepareFeedback', 'Prepare feedback')}
+      {!monitoring && (
+        <>
+          {!onboarding && saved.automation === 'monitor' && (
+            <p className="ib-sub">
+              PRs updated while Monitor was on may be reviewed as soon as you apply.
+            </p>
+          )}
+          <Field label="On first sync" layout="inline">
+            {(control) => (
+              <Select
+                {...control}
+                onChange={(value) =>
+                  stage('initialReview', value as InboxSettings['initialReview'])
+                }
+                value={inbox.initialReview ?? 'new'}
+              >
+                <option value="new">New activity only</option>
+                <option value="24h">Last 24 hours</option>
+                <option value="all">All open PRs</option>
+              </Select>
+            )}
+          </Field>
+          <Field label="Wait after last push" layout="inline">
+            {(control) => (
+              <Select
+                {...control}
+                onChange={(value) => stage('reviewDelayMinutes', Number(value))}
+                value={String(inbox.reviewDelayMinutes)}
+              >
+                <option value="0">Review immediately</option>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="60">1 hour</option>
+                <option value="120">2 hours</option>
+                <option value="240">4 hours</option>
+                <option value="480">8 hours</option>
+              </Select>
+            )}
+          </Field>
+          <Switch
+            checked={inbox.automation === 'automate'}
+            label="Start an agent discussion when a PR needs my input"
+            onChange={(enabled) => stage('automation', enabled ? 'automate' : 'review')}
+          />
+        </>
+      )}
+      {!onboarding && <hr />}
+      {agentChoice}
+      {onboarding && cards}
+      {preference('prepareFeedback', 'Prefill feedback from review findings')}
+      {agent === 'codex' && !monitoring && (
+        <p className="ib-sub">
+          Codex runs local tests in a temporary sandbox without network access.
+        </p>
+      )}
     </>
   );
   const pages = {
@@ -794,19 +861,7 @@ export function InboxPreferences({
       </>
     ),
     notifications: <NotificationSettings notify={notify} teach={educate} />,
-    rules: (
-      <>
-        {agentChoice}
-        <RadioGroup
-          label="Review policy"
-          name="automation"
-          onChange={(value) => stage('automation', value as (typeof policy)[number]['value'])}
-          options={policy}
-          value={inbox.automation}
-        />
-        {controls}
-      </>
-    ),
+    rules: controls,
     settings: (
       <>
         {choice('interface', 'Open Codiff in', ['', 'app', 'tui'])}
@@ -874,8 +929,6 @@ export function InboxPreferences({
             />
           )}
         </Field>
-        {agentChoice}
-        {cards}
         {controls}
         {mac ? preference('runAtLogin', 'Run at login') : <code>codiff inbox daemon</code>}
         {error}

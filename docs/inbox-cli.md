@@ -109,6 +109,14 @@ Choose an automation level with `codiff inbox settings --input -`.
 | `review` (default) | Review eligible updates with the configured agent and prepare feedback.   |
 | `automate`         | Also start a discussion when the review calls for feedback or a decision. |
 
+In the desktop app, choose a review frequency in Settings → Automation.
+
+- **Monitor** keeps PRs and checks in sync. Reviews only run on request. Notification triage has its own settings.
+- **Review once per PR** runs the first review automatically (`reviewNewRevisions: false`). Request any follow-ups manually.
+- **Review new and updated PRs** also reviews eligible updates (`reviewNewRevisions: true`).
+
+Both automatic options use `review` unless you enable **Start an agent discussion when a PR needs my input**, which selects `automate`. When you leave Monitor, PRs updated while it was on may already be eligible for review.
+
 ## Automatic review timing
 
 By default, Inbox waits **4 hours** after it sees a new head commit before starting an automatic review. Another push restarts the timer for that PR. Comments, CI updates and target branch changes leave the timer alone. The timer survives a restart. For PRs already open at first sync, Codiff uses the last GitHub update to avoid delaying older work.
@@ -125,7 +133,7 @@ Inbox keeps timing data locally. Each PR’s `headsReplacedDuringDelay` counts r
 
 ## Initial reviews
 
-The first successful sync caches every open PR in each subscribed repository. Choose **Initial reviews** during setup or in Settings → Inbox. In the terminal, press `e` to enable background sync and use Tab to change the selection before confirming.
+The first successful sync caches every open PR in each subscribed repository. Choose **On first sync** during setup or in Settings → Automation. In the terminal, press `e` to enable background sync and use Tab to change the selection before confirming.
 
 | Initial reviews             | `initialReview` | Automatic reviews                                              |
 | --------------------------- | --------------- | -------------------------------------------------------------- |
@@ -155,7 +163,7 @@ Personal notifications use a separate poll that respects GitHub’s `X-Poll-Inte
 
 ## Agent work
 
-The daemon reviews one PR at a time. The first sync follows **Initial reviews**. Later pushes and conversation updates can trigger another review. A CI refresh alone rechecks readiness without starting an agent. The Inbox batch button includes unreviewed PRs from the initial import that match the active filters. It shows how many waiting PRs it includes. Use `triage` to review one PR on demand.
+The daemon reviews one PR at a time. The first sync follows **On first sync**. Later pushes and conversation updates can trigger another review. A CI refresh alone rechecks readiness without starting an agent. The Inbox batch button includes unreviewed PRs from the initial import that match the active filters. It shows how many waiting PRs it includes. Use `triage` to review one PR on demand.
 
 ### Send waiting reviews to an open Codex chat
 
@@ -204,7 +212,7 @@ Codiff rechecks GitHub before saving. A successful write updates the card, revie
 
 Codiff fetches the exact base and head commits into temporary Git worktrees. It uses the matching linked checkout as a source when possible. The reviewer can inspect the full diff, read related code, build, run focused tests and ask a subagent to challenge high-risk changes. Codiff includes a local `<repository-name>-pr-reviews/SKILL.md` from the Codex or user agent skills directory when present. A missing skill leaves the general review instructions in place.
 
-New threads use Codiff’s configured model and reasoning effort. When resuming a thread for a review or discussion, Codiff uses the current model and effort reported by Codex. If Codex omits either setting, Codiff leaves it to Codex. Review commands run under a restricted Codex permissions profile with a scratch home and access to installed toolchains. On macOS the managed network proxy allows loopback for integration tests. The allowlist includes localhost, 127.0.0.1 and ::1. Localhost access can also reach other services on this Mac. Use monitor mode for repositories whose code you would not run with that access. Other platforms and offline dependency installs keep networking disabled. On macOS, Codiff attempts a frozen pnpm install for each revision using the local offline cache with install scripts disabled. A linked checkout can also supply read-only access to its root `node_modules` directory. Codiff removes the scratch trees after each review. An unavailable dependency or a test that requires a live service can leave the review incomplete. The worker allows 20 minutes per Codex review. Switch to `monitor` to disable automatic agent calls.
+New threads use Codiff’s configured model and reasoning effort. When resuming a thread for a review or discussion, Codiff uses the current model and effort reported by Codex. If Codex omits either setting, Codiff leaves it to Codex. Review commands run under a restricted Codex permissions profile with a scratch home and access to installed toolchains. On macOS the managed network proxy allows loopback for integration tests. The allowlist includes localhost, 127.0.0.1 and ::1. Localhost access can also reach other services on this Mac. Use monitor mode for repositories whose code you would not run with that access. Other platforms and offline dependency installs keep networking disabled. On macOS, Codiff attempts a frozen pnpm install for each revision using the local offline cache with install scripts disabled. A linked checkout can also supply read-only access to its root `node_modules` directory. Codiff removes the scratch trees after each review. An unavailable dependency or a test that requires a live service can leave the review incomplete. The worker allows 20 minutes per Codex review. Switch to `monitor` to disable automatic PR reviews.
 
 **Ready to merge** requires a complete review, a recorded successful verification command, supporting evidence, a green check rollup and a successful applicable Actions workflow for the head SHA. A missing workflow or an inaccessible Actions API leaves CI unverified. A workflow awaiting approval shows **CI approval required**. An outstanding human review can still appear under **Ready to merge**. If an otherwise ready PR is behind its base branch, the summary includes the branch name, for example `Behind main`. The merge panel still enforces GitHub’s requirements for a normal merge. An override is a separate action.
 
