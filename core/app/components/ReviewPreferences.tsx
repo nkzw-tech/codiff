@@ -112,6 +112,12 @@ export function DiffSettings({ children, preferences, set }: SettingsProps) {
         value={preferences.diffStyle}
       />
       <SettingChoice
+        label="Diff view"
+        options={['new', 'classic'] as const}
+        set={(view) => set('diffView', view)}
+        value={preferences.diffView ?? 'new'}
+      />
+      <SettingChoice
         label="Markdown"
         options={['preview', 'source'] as const}
         set={(mode) => set('renderMarkdownAs', mode)}

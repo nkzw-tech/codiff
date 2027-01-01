@@ -56,7 +56,12 @@ import codexIconUrl from '../../assets/codex.svg';
 import opencodeIconUrl from '../../assets/opencode.svg';
 import piIconUrl from '../../assets/pi.svg';
 import { getShortcutLabel, matchesShortcut } from '../../config/keymap.ts';
-import type { CodiffAgentBackend, CodiffDiffStyle, CodiffKeymap } from '../../config/types.ts';
+import type {
+  CodiffAgentBackend,
+  CodiffDiffStyle,
+  CodiffDiffView,
+  CodiffKeymap,
+} from '../../config/types.ts';
 import { getAgentLabel } from '../../lib/app-constants.ts';
 import type {
   CodeViewInstance,
@@ -148,6 +153,7 @@ import { useCodeViewPlaceholderFile } from '../hooks/useCodeViewPlaceholderFile.
 import type { PathMatch } from '../hooks/useDiffSearchNavigation.ts';
 import { usePendingReviewDraft } from '../hooks/usePendingReviewDraft.ts';
 import { renderComments } from './BotComments.tsx';
+import { ConnectedSplitDiffView } from './ConnectedSplitDiffView.tsx';
 import { DefinitionPopover } from './DefinitionPopover.tsx';
 import { DiffLineCountBadge } from './DiffLineCountBadge.tsx';
 import { MarkdownEditor, preloadMarkdownEditor } from './LazyMarkdownEditor.tsx';
@@ -2608,6 +2614,7 @@ export function ReviewCodeView({
   copyPath,
   diffLineHeight = DIFF_LINE_HEIGHT,
   diffStyle,
+  diffView = 'new',
   disableWorkerPool = false,
   expandedReviewKeys = emptyExpandedReviewKeys,
   expandUnchanged = false,
@@ -2678,6 +2685,7 @@ export function ReviewCodeView({
   copyPath?: (path: string) => string;
   diffLineHeight?: number;
   diffStyle: CodiffDiffStyle;
+  diffView?: CodiffDiffView;
   disableWorkerPool?: boolean;
   expandedReviewKeys?: ReadonlySet<string>;
   expandUnchanged?: boolean;
@@ -2830,6 +2838,7 @@ export function ReviewCodeView({
   } | null>(null);
   const definitionLookupRequestRef = useRef(0);
   const definitionModifierActiveRef = useRef(false);
+  const lastIdentifierNavActiveRef = useRef(false);
   const sourceKey = getSourceKey(source);
   const [definitionLookupSourceKey, setDefinitionLookupSourceKey] = useState(sourceKey);
   if (definitionLookupSourceKey !== sourceKey) {
@@ -2896,6 +2905,7 @@ export function ReviewCodeView({
     );
   }, [sourceDescriptionItemId]);
   const stickyHeaderFrameRef = useRef<number | null>(null);
+  const stickyHeaderViewerRef = useRef<CodeViewInstance | null>(null);
 
   const reviewBlocks = useMemo(() => blocks ?? createFileReviewBlocks(files), [blocks, files]);
   // Most reviews can search the existing items without rebuilding the viewer.
@@ -4022,6 +4032,7 @@ export function ReviewCodeView({
           if (isReadOnly || context.item.edit) {
             return;
           }
+          ignoreNextLineSelectionEndRef.current = false;
           setActiveCommentHighlight(null);
           updateLineSelectingHost(context.item.id, range);
         },
@@ -4783,6 +4794,13 @@ export function ReviewCodeView({
 
   const updateRenderedIdentifierNavigation = useCallback(
     (active: boolean, viewer?: CodeViewInstance) => {
+      if (
+        !active &&
+        !lastIdentifierNavActiveRef.current &&
+        definitionHighlightFrameRef.current == null
+      ) {
+        return;
+      }
       const nextViewer = viewer ?? codeViewRef.current?.getInstance();
       if (!nextViewer) {
         return;
@@ -4792,6 +4810,10 @@ export function ReviewCodeView({
         definitionHighlightFrameRef.current = null;
       }
       if (!active) {
+        if (!lastIdentifierNavActiveRef.current) {
+          return;
+        }
+        lastIdentifierNavActiveRef.current = false;
         applyIdentifierNavigationState(
           nextViewer.getRenderedItems().filter(({ item }) => !item.edit),
           false,
@@ -4800,6 +4822,7 @@ export function ReviewCodeView({
       }
       definitionHighlightFrameRef.current = window.requestAnimationFrame(() => {
         definitionHighlightFrameRef.current = null;
+        lastIdentifierNavActiveRef.current = true;
         applyIdentifierNavigationState(
           nextViewer.getRenderedItems().filter(({ item }) => !item.edit),
           true,
@@ -4815,13 +4838,18 @@ export function ReviewCodeView({
       return;
     }
 
+    stickyHeaderViewerRef.current = nextViewer;
     if (stickyHeaderFrameRef.current != null) {
-      window.cancelAnimationFrame(stickyHeaderFrameRef.current);
+      return;
     }
 
     stickyHeaderFrameRef.current = window.requestAnimationFrame(() => {
       stickyHeaderFrameRef.current = null;
-      updateStickyHeaderState(nextViewer);
+      const targetViewer = stickyHeaderViewerRef.current;
+      stickyHeaderViewerRef.current = null;
+      if (targetViewer) {
+        updateStickyHeaderState(targetViewer);
+      }
     });
   }, []);
 
@@ -5289,6 +5317,9 @@ export function ReviewCodeView({
     ],
   );
 
+  const useConnectedSplitDiff =
+    diffView === 'new' && diffStyle === 'split' && codeEditing.sessions.size === 0;
+
   const handleScroll = useCallback(
     (_scrollTop: number, viewer: CodeViewInstance) => {
       onSelectPathFromScroll(viewer);
@@ -5299,7 +5330,14 @@ export function ReviewCodeView({
           onActiveBlockChange(activeBlockId);
         }
       }
-      scheduleStickyHeaderStateUpdate(viewer);
+      if (useConnectedSplitDiff) {
+        // ConnectedSplitDiffView already invokes onScroll inside its single
+        // scroll rAF during the read phase — update sticky headers directly
+        // without queuing a redundant second rAF.
+        updateStickyHeaderState(viewer);
+      } else {
+        scheduleStickyHeaderStateUpdate(viewer);
+      }
       if (definitionModifierActiveRef.current) {
         updateRenderedIdentifierNavigation(true, viewer);
       }
@@ -5311,10 +5349,34 @@ export function ReviewCodeView({
       onSelectPathFromScroll,
       scheduleStickyHeaderStateUpdate,
       updateRenderedIdentifierNavigation,
+      useConnectedSplitDiff,
     ],
   );
 
-  const codeView = (
+  const codeView = useConnectedSplitDiff ? (
+    <ConnectedSplitDiffView
+      className={`code-view${compactHeaders ? ' compact-file-headers' : ''}`}
+      containerRef={setCodeViewElement}
+      diffLineHeight={diffLineHeight}
+      highlighterOptions={highlighterOptions}
+      itemMetadata={itemMetadata}
+      items={codeEditing.items}
+      onScroll={handleScroll}
+      onSelectedLinesChange={setCodeViewSelectedLines}
+      options={codeViewOptions}
+      ref={codeViewRef}
+      renderAnnotation={renderAnnotation}
+      renderCodeViewHeader={sourceDescriptionItemId ? renderCodeViewHeader : undefined}
+      renderCustomHeader={renderCustomHeader}
+      renderSearchPanel={renderSearchPanel}
+      selectedHeaderItemIds={selectedHeaderItemIds}
+      selectedPath={selectedPath}
+      source={source}
+      style={codeViewStyle}
+      theme={theme}
+      wordWrap={wordWrap}
+    />
+  ) : (
     <CodeView
       className={`code-view${compactHeaders ? ' compact-file-headers' : ''}`}
       containerRef={setCodeViewElement}
@@ -5335,33 +5397,34 @@ export function ReviewCodeView({
     />
   );
 
-  const renderedCodeView = disableWorkerPool ? (
-    codeView
-  ) : (
-    <WorkerPoolContextProvider
-      highlighterOptions={highlighterOptions}
-      poolOptions={workerPoolOptions}
-    >
-      <CodeView
-        className={`code-view${compactHeaders ? ' compact-file-headers' : ''}`}
-        containerRef={setCodeViewElement}
-        disableWorkerPool={false}
-        editorOptions={codeEditing.editorOptions}
-        items={codeEditing.items}
-        onItemEditChange={codeEditing.onItemEditChange}
-        onItemEditComplete={codeEditing.onItemEditComplete}
-        onScroll={handleScroll}
-        onSelectedLinesChange={setCodeViewSelectedLines}
-        options={codeViewOptions}
-        ref={codeViewRef}
-        renderAnnotation={renderAnnotation}
-        renderCodeViewHeader={sourceDescriptionItemId ? renderCodeViewHeader : undefined}
-        renderCustomHeader={renderCustomHeader}
-        renderSearchPanel={renderSearchPanel}
-        style={codeViewStyle}
-      />
-    </WorkerPoolContextProvider>
-  );
+  const renderedCodeView =
+    useConnectedSplitDiff || disableWorkerPool ? (
+      codeView
+    ) : (
+      <WorkerPoolContextProvider
+        highlighterOptions={highlighterOptions}
+        poolOptions={workerPoolOptions}
+      >
+        <CodeView
+          className={`code-view${compactHeaders ? ' compact-file-headers' : ''}`}
+          containerRef={setCodeViewElement}
+          disableWorkerPool={false}
+          editorOptions={codeEditing.editorOptions}
+          items={codeEditing.items}
+          onItemEditChange={codeEditing.onItemEditChange}
+          onItemEditComplete={codeEditing.onItemEditComplete}
+          onScroll={handleScroll}
+          onSelectedLinesChange={setCodeViewSelectedLines}
+          options={codeViewOptions}
+          ref={codeViewRef}
+          renderAnnotation={renderAnnotation}
+          renderCodeViewHeader={sourceDescriptionItemId ? renderCodeViewHeader : undefined}
+          renderCustomHeader={renderCustomHeader}
+          renderSearchPanel={renderSearchPanel}
+          style={codeViewStyle}
+        />
+      </WorkerPoolContextProvider>
+    );
 
   return (
     <>

@@ -152,6 +152,7 @@ declare global {
         comments: ReadonlyArray<{ body: string; id: string }>,
       ) => Promise<string>;
       setDiffStyle: (value: CodiffPreferences['diffStyle']) => Promise<void>;
+      setDiffView?: (value: CodiffPreferences['diffView']) => Promise<void>;
       setInboxVisible?: (visible: boolean) => void;
       setProductionFirst?: (value: boolean) => Promise<void>;
       setPullRequestFileViewed: (request: SetPullRequestFileViewedRequest) => Promise<void>;

@@ -218,6 +218,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
     codeFontSize: defaultSettings.codeFontSize,
     copyCommentsOnClose: true,
     diffStyle: 'split' as const,
+    diffView: 'new' as const,
     editorCommand: '',
     expandUnchanged: false,
     lastRepositoryPath: '/repo',
@@ -302,6 +303,7 @@ const createCodiffMock = (overrides: Partial<Window['codiff']> = {}): Window['co
   })),
   selectRepositoryFolder: vi.fn(async () => undefined),
   setDiffStyle: vi.fn(async () => {}),
+  setDiffView: vi.fn(async () => {}),
   setPullRequestFileViewed: vi.fn(async () => {}),
   setShowOutdated: vi.fn(async () => {}),
   setWordWrap: vi.fn(async () => {}),
@@ -2805,6 +2807,13 @@ test('walkthrough hunk expansion serves pull request contents from app state', a
   } satisfies NarrativeWalkthrough;
 
   window.codiff = createCodiffMock({
+    getConfig: vi.fn(async () => {
+      const config = createDefaultConfig();
+      return {
+        ...config,
+        settings: { ...config.settings, diffView: 'classic' as const },
+      };
+    }),
     getLaunchOptions: vi.fn(async () => ({
       repositoryPathProvided: true,
       source,

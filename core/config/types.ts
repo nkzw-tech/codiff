@@ -4,6 +4,7 @@ export type CodeTheme = NonNullable<DiffsTheme['zed']>;
 export type CodeThemeSetting = string | { dark?: string; light?: string };
 
 export type CodiffDiffStyle = 'split' | 'unified';
+export type CodiffDiffView = 'new' | 'classic';
 export type CodiffTheme = 'system' | 'light' | 'dark';
 export type CodiffAgentBackend = 'codex' | 'claude' | 'opencode' | 'pi' | 'agy';
 
@@ -19,6 +20,7 @@ export type CodiffSettings = {
   copyCommentsOnClose: boolean;
   defaultView: 'review' | 'inbox';
   diffStyle: CodiffDiffStyle;
+  diffView: CodiffDiffView;
   editorCommand: string;
   expandUnchanged: boolean;
   interface?: 'app' | 'tui';

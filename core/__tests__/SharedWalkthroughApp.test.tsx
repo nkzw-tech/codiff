@@ -1000,6 +1000,7 @@ test('a read-only review surface expands patch-only context through its content 
   }));
   await using view = await renderTreeReview([file], contentLoader);
   const getExpandButton = () =>
+    view.container.querySelector<HTMLElement>('[data-expand-button]') ??
     [...view.container.querySelectorAll('diffs-container')]
       .map((host) => host.shadowRoot?.querySelector<HTMLElement>('[data-expand-button]'))
       .find((button) => button != null);

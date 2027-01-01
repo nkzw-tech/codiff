@@ -155,6 +155,16 @@ test('electron and renderer defaults match', () => {
   expect(createElectronDefaultConfig()).toEqual(createDefaultConfig());
 });
 
+test('electron config normalizes diffView settings', () => {
+  expect(readElectronConfig({}).settings.diffView).toBe('new');
+  expect(readElectronConfig({ settings: { diffView: 'classic' } }).settings.diffView).toBe(
+    'classic',
+  );
+  expect(readElectronConfig({ settings: { diffView: 'new' } }).settings.diffView).toBe('new');
+  expect(readElectronConfig({ settings: { diffView: 'legacy' } }).settings.diffView).toBe('new');
+  expect(readElectronConfig({ settings: { diffView: 42 } }).settings.diffView).toBe('new');
+});
+
 test('electron config normalizes code font settings', () => {
   expect(readElectronConfig({}).settings.codeFontFamily).toBe('');
   expect(readElectronConfig({}).settings.codeFontSize).toBe(13);

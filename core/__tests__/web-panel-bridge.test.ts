@@ -147,4 +147,6 @@ test('narrow panels use unified without rewriting the desktop default or overrid
   layout.matches = true;
   layout.dispatchEvent(new Event('change'));
   expect((await window.codiff.getConfig()).settings.diffStyle).toBe('split');
+  await window.codiff.setDiffView?.('classic');
+  expect((await window.codiff.getConfig()).settings.diffView).toBe('classic');
 });

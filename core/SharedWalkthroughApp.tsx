@@ -1035,6 +1035,7 @@ export function ReviewSurface({
     copyPath,
     diffLineHeight,
     diffStyle: snapshot.preferences.diffStyle,
+    diffView: snapshot.preferences.diffView,
     disableWorkerPool: true,
     expandedReviewKeys,
     focusCommentId,

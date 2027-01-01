@@ -49,6 +49,7 @@ const getInitialReviewPreferences = (
   snapshotPreferences: Partial<ReviewPreferences>,
 ): ReviewPreferences => ({
   ...defaultReviewPreferences,
+  diffView: 'new',
   productionFirst: true,
   renderMarkdownAs: 'preview',
   ...snapshotPreferences,
@@ -80,6 +81,10 @@ const parseReviewPreferences = (
         parsedPreferences.diffStyle === 'split' || parsedPreferences.diffStyle === 'unified'
           ? parsedPreferences.diffStyle
           : fallback.diffStyle,
+      diffView:
+        parsedPreferences.diffView === 'new' || parsedPreferences.diffView === 'classic'
+          ? parsedPreferences.diffView
+          : fallback.diffView,
       productionFirst:
         typeof parsedPreferences.productionFirst === 'boolean'
           ? parsedPreferences.productionFirst

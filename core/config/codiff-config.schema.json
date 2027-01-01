@@ -82,6 +82,12 @@
           "default": "split",
           "description": "Diff layout style. 'split' shows deleted and added lines side by side; 'unified' shows them in one column."
         },
+        "diffView": {
+          "type": "string",
+          "enum": ["new", "classic"],
+          "default": "new",
+          "description": "Diff view renderer for split diffs. 'new' uses the connected split diff view with Bézier ribbons; 'classic' uses the classic CodeView renderer."
+        },
         "editorCommand": {
           "type": "string",
           "default": "",
