@@ -87,6 +87,96 @@ export type ConnectedBlock = {
   rightRows: ReadonlyArray<BlockSideRow>;
 };
 
+// One entry per row boundary, including the bottom of the last row.
+export type WrappedBlockLayout = Readonly<Record<SplitSide, ReadonlyArray<number>>>;
+
+// Match pre-wrap's preference for breaking at whitespace before splitting a
+// long word. The browser supplies the final height for rows inside the window.
+function estimateVisualLines(text: string, columns: number): number {
+  if (text.length <= columns && !text.includes('\t')) {
+    return 1;
+  }
+  let lines = 1;
+  let width = 0;
+  let word = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 32 || code === 9) {
+      width += code === 9 ? 4 - (width % 4) : 1;
+      word = 0;
+    } else {
+      width++;
+      word++;
+      if (width > columns) {
+        lines++;
+        if (word > columns) {
+          word = 1;
+        }
+        width = word;
+      }
+    }
+  }
+  return lines;
+}
+
+export function estimateWrappedBlockLayout(
+  block: ConnectedBlock,
+  cols: SplitColumnsLayout,
+  charWidth: number,
+  rowHeight: number,
+): WrappedBlockLayout {
+  const estimate = (rows: ReadonlyArray<BlockSideRow>, width: number) => {
+    const charsPerLine = Math.max(1, Math.floor((width - SPLIT_CODE_PAD_LEFT_PX - 8) / charWidth));
+    const offsets = [0];
+    let top = 0;
+    for (const row of rows) {
+      const lines = row.type === 'line' ? estimateVisualLines(row.text, charsPerLine) : 1;
+      top += lines * rowHeight;
+      offsets.push(top);
+    }
+    return offsets;
+  };
+  return {
+    additions: estimate(block.rightRows, cols.rightCodeWidth),
+    deletions: estimate(block.leftRows, cols.leftCodeWidth),
+  };
+}
+
+export const wrappedBlockHeight = (layout: WrappedBlockLayout) =>
+  Math.max(layout.deletions.at(-1)!, layout.additions.at(-1)!);
+
+export const wrappedRowAt = (offsets: ReadonlyArray<number>, y: number) =>
+  Math.max(0, partitionPoint(offsets, (top) => top <= y) - 1);
+
+// Only copy the offset table when a visible row wrapped differently from its
+// estimate. Retain earlier measurements when its neighbors leave the window.
+export function updateWrappedOffsets(
+  offsets: ReadonlyArray<number>,
+  start: number,
+  heights: ReadonlyArray<number>,
+): ReadonlyArray<number> {
+  let next: Array<number> | undefined;
+  let delta = 0;
+  for (let i = 0; i < heights.length; i++) {
+    const index = start + i;
+    const height = heights[i]!;
+    const estimated = offsets[index + 1]! - offsets[index]!;
+    if (height > 0 && height !== estimated) {
+      next ??= offsets.slice();
+      delta += height - estimated;
+    }
+    if (next) {
+      next[index + 1] = offsets[index + 1]! + delta;
+    }
+  }
+  if (next && delta !== 0) {
+    for (let i = start + heights.length + 1; i < next.length; i++) {
+      next[i] += delta;
+    }
+  }
+  return next ?? offsets;
+}
+
 export type ConnectedDiffSegment<T> =
   | {
       block: ConnectedBlock;
@@ -109,22 +199,51 @@ export type ConnectedDiffDocument<T> = {
   fileAnnotations: ReadonlyArray<DiffLineAnnotation<T>>;
   hasNoRows: boolean;
   lineNumberDigits: number;
-  locations: {
-    additions: ReadonlyMap<number, ConnectedLineLocation>;
-    deletions: ReadonlyMap<number, ConnectedLineLocation>;
-  };
+  maxLineLength: number;
   segments: ReadonlyArray<ConnectedDiffSegment<T>>;
   totalHunks: number;
 };
 
+// Line numbers are ordered on each side. Look them up on demand instead of
+// allocating two maps and a location object per line while mounting a file.
+export function findConnectedLineLocation<T>(
+  document: ConnectedDiffDocument<T>,
+  side: SplitSide,
+  lineNumber: number,
+): ConnectedLineLocation | undefined {
+  for (let segmentIndex = 0; segmentIndex < document.segments.length; segmentIndex++) {
+    const segment = document.segments[segmentIndex]!;
+    if (segment.type !== 'block') {
+      continue;
+    }
+    const rows = side === 'additions' ? segment.block.rightRows : segment.block.leftRows;
+    let lo = 0;
+    let hi = rows.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      let index = mid;
+      // A fold has no line number. Compare the next real line in this interval.
+      while (index < hi && rows[index]!.type === 'fold') {
+        index++;
+      }
+      const row = rows[index];
+      if (index >= hi || row?.type !== 'line' || row.lineNumber > lineNumber) {
+        hi = mid;
+      } else if (row.lineNumber === lineNumber) {
+        return { localRowIx: index, segmentIndex };
+      } else {
+        lo = index + 1;
+      }
+    }
+  }
+}
+
 export type ConnectedDiffLayoutEstimate = {
   additions: number;
-  curve: AnchorCurve;
   deletions: number;
   hasNoRows: boolean;
-  leftRowCount: number;
   lineNumberDigits: number;
-  rightRowCount: number;
+  metrics: SplitBlockMetrics;
   totalHunks: number;
 };
 
@@ -249,6 +368,43 @@ function computeSideBaseY(
   return base < 0 ? 0 : base > targetMaxBase ? targetMaxBase : base;
 }
 
+// File virtualization only needs these counts. Allocate scroll curves and
+// their knot tables when a block actually mounts.
+class SplitBlockMetrics {
+  readonly leftLines: number;
+  readonly masterLines: number;
+  readonly rightLines: number;
+
+  constructor(leftLines: number, rightLines: number, masterLines: number) {
+    this.leftLines = leftLines;
+    this.rightLines = rightLines;
+    this.masterLines = masterLines;
+  }
+
+  compactHeight(rowHeight: number): number {
+    return (this.leftLines > this.rightLines ? this.leftLines : this.rightLines) * rowHeight;
+  }
+
+  usesDualScroll(rowHeight: number, viewportHeight: number): boolean {
+    return (
+      this.leftLines > 0 &&
+      this.rightLines > 0 &&
+      (this.leftLines !== this.masterLines || this.rightLines !== this.masterLines) &&
+      viewportHeight > rowHeight * 2 &&
+      this.compactHeight(rowHeight) > viewportHeight
+    );
+  }
+
+  totalHeight(rowHeight: number, viewportHeight: number): number {
+    const compact = this.compactHeight(rowHeight);
+    if (this.usesDualScroll(rowHeight, viewportHeight)) {
+      const masterH = this.masterLines * rowHeight;
+      return masterH > compact ? masterH : compact;
+    }
+    return compact;
+  }
+}
+
 /**
  * Piecewise-linear anchor curve mapping master vertical progress `m ∈ [0, M]`
  * to left document progress `ly ∈ [0, L*H]` and right document progress `ry ∈ [0, R*H]`.
@@ -256,13 +412,10 @@ function computeSideBaseY(
  * Invariant: between every pair of consecutive anchors, `0 <= Δly/Δm <= 1` and
  * `0 <= Δry/Δm <= 1`, guaranteeing strict monotonic scrolling with zero backward jumps.
  */
-export class AnchorCurve {
+export class AnchorCurve extends SplitBlockMetrics {
   readonly knots: ReadonlyArray<readonly [number, number, number]>;
   readonly lastActiveLeftMaster: number;
   readonly lastActiveRightMaster: number;
-  readonly leftLines: number;
-  readonly masterLines: number;
-  readonly rightLines: number;
   private readonly knotL: Int32Array;
   private readonly knotM: Int32Array;
   private readonly knotR: Int32Array;
@@ -278,15 +431,13 @@ export class AnchorCurve {
     leftLines: number,
     rightLines: number,
   ) {
+    super(leftLines, rightLines, masterLines);
     this.knots = knots;
     this.knotM = knotM;
     this.knotL = knotL;
     this.knotR = knotR;
     this.lastActiveLeftMaster = lastActiveLeftMaster;
     this.lastActiveRightMaster = lastActiveRightMaster;
-    this.masterLines = masterLines;
-    this.leftLines = leftLines;
-    this.rightLines = rightLines;
   }
 
   static build(
@@ -374,28 +525,6 @@ export class AnchorCurve {
       leftCount,
       rightCount,
     );
-  }
-
-  compactHeight(rowHeight: number): number {
-    return (this.leftLines > this.rightLines ? this.leftLines : this.rightLines) * rowHeight;
-  }
-
-  usesDualScroll(rowHeight: number, viewportHeight: number): boolean {
-    return (
-      this.leftLines > 0 &&
-      this.rightLines > 0 &&
-      viewportHeight > rowHeight * 2 &&
-      this.compactHeight(rowHeight) > viewportHeight
-    );
-  }
-
-  totalHeight(rowHeight: number, viewportHeight: number): number {
-    const compact = this.compactHeight(rowHeight);
-    if (this.usesDualScroll(rowHeight, viewportHeight)) {
-      const masterH = this.masterLines * rowHeight;
-      return masterH > compact ? masterH : compact;
-    }
-    return compact;
   }
 
   private findKnotIndexForMaster(m: number): number {
@@ -551,8 +680,11 @@ export class AnchorCurve {
     localLineIx: number,
     rowHeight: number,
     viewportHeight: number,
+    viewportOffset = 0,
   ): number {
-    const targetY = localLineIx * rowHeight;
+    // Apply alignment in the side's coordinate system, before inverting the
+    // curve. Moving the master by the same distance can move this side less.
+    const targetY = localLineIx * rowHeight - viewportOffset;
     if (!this.usesDualScroll(rowHeight, viewportHeight)) {
       return targetY;
     }
@@ -582,11 +714,17 @@ export class AnchorCurve {
       const m0 = this.knotM[ix - 1]!;
       const m1 = this.knotM[ix]!;
       const mPx = (m0 + (m1 - m0) * t) * rowHeight;
-      return clamp(mPx, 0, maxS);
+      return clamp(mPx, 0, maxS) - viewportOffset;
     }
 
-    const maxSideScroll = sidePx > viewportHeight ? sidePx - viewportHeight : 0;
-    const targetScroll = clamp(targetY, 0, maxSideScroll);
+    // Beyond the block's scroll range, both columns move with the feed.
+    const maxSideScroll = sidePx - viewportHeight;
+    if (targetY <= 0) {
+      return targetY;
+    }
+    if (targetY >= maxSideScroll) {
+      return maxS + targetY - maxSideScroll;
+    }
     const focusY = viewportHeight * DUAL_SCROLL_FOCUS_FRACTION;
     const lastActive = isLeft ? this.lastActiveLeftMaster : this.lastActiveRightMaster;
     const hasKnots = rowHeight > 0 && this.knotM.length >= 2;
@@ -620,7 +758,7 @@ export class AnchorCurve {
         rowHeight,
       );
       const current = mid > base ? mid - base : 0;
-      if (current < targetScroll) {
+      if (current < targetY) {
         lo = mid;
       } else {
         hi = mid;
@@ -860,6 +998,9 @@ function sortedIdSimilarity(
   return (2 * common) / (lenA + lenB);
 }
 
+const pairByPosition = (m: number, n: number) =>
+  (m === 1 && n === 1) || m * n > MAX_LINE_PAIR_MATRIX;
+
 let pairScoresScratch = new Float32Array(MAX_LINE_PAIR_MATRIX);
 let pairDpScratch = new Float32Array((MAX_LINE_PAIR_MATRIX + 1) * 2);
 let pairLeftIdsScratch = new Int32Array(2048);
@@ -880,10 +1021,7 @@ export function pairModifiedHunkLines(
   if (m === 0 || n === 0) {
     return [];
   }
-  if (m === 1 && n === 1) {
-    return [[0, 0]];
-  }
-  if (m * n > MAX_LINE_PAIR_MATRIX) {
+  if (pairByPosition(m, n)) {
     const count = m < n ? m : n;
     const pairs = new Array<readonly [number, number]>(count);
     for (let index = 0; index < count; index += 1) {
@@ -1467,86 +1605,119 @@ function ensureModifiedHunkPairs(state: LazyModifiedHunkState): void {
   state.leftPairOfRight = leftPairOfRight;
 }
 
-function getLazyLeftInlineRanges(
-  state: LazyModifiedHunkState,
-  li: number,
-): ReadonlyArray<readonly [number, number]> {
-  const cached = state.leftCache[li];
-  if (cached !== undefined) {
-    return cached;
-  }
-  ensureModifiedHunkPairs(state);
-  const ri = state.rightPairOfLeft![li]!;
-  if (ri < 0) {
-    state.leftCache[li] = EMPTY_INLINE_RANGES;
-    return EMPTY_INLINE_RANGES;
-  }
-  const { newRuns, oldRuns } = computeInlineChangedRuns(
-    state.leftTexts[li]!,
-    state.rightTexts[ri]!,
-  );
-  const resolvedOld = oldRuns.length > 0 ? oldRuns : EMPTY_INLINE_RANGES;
-  const resolvedNew = newRuns.length > 0 ? newRuns : EMPTY_INLINE_RANGES;
-  state.leftCache[li] = resolvedOld;
-  state.rightCache[ri] = resolvedNew;
-  return resolvedOld;
-}
-
-function getLazyRightInlineRanges(
-  state: LazyModifiedHunkState,
-  ri: number,
-): ReadonlyArray<readonly [number, number]> {
-  const cached = state.rightCache[ri];
-  if (cached !== undefined) {
-    return cached;
-  }
-  ensureModifiedHunkPairs(state);
-  const li = state.leftPairOfRight![ri]!;
-  if (li < 0) {
-    state.rightCache[ri] = EMPTY_INLINE_RANGES;
-    return EMPTY_INLINE_RANGES;
-  }
-  const { newRuns, oldRuns } = computeInlineChangedRuns(
-    state.leftTexts[li]!,
-    state.rightTexts[ri]!,
-  );
-  const resolvedOld = oldRuns.length > 0 ? oldRuns : EMPTY_INLINE_RANGES;
-  const resolvedNew = newRuns.length > 0 ? newRuns : EMPTY_INLINE_RANGES;
-  state.leftCache[li] = resolvedOld;
-  state.rightCache[ri] = resolvedNew;
-  return resolvedNew;
-}
-
-function createLazyModifiedLineRow(
-  lineIndex: number,
-  lineNumber: number,
-  noNewlineAtEnd: boolean,
-  text: string,
+function getLazyInlineRanges(
   state: LazyModifiedHunkState,
   offset: number,
   isLeft: boolean,
-): BlockLineRow {
-  return {
-    changeKind: 'modified',
-    groupEnd: false,
-    groupStart: false,
-    get inlineChangedRanges(): ReadonlyArray<readonly [number, number]> {
-      return isLeft
-        ? getLazyLeftInlineRanges(state, offset)
-        : getLazyRightInlineRanges(state, offset);
+): ReadonlyArray<readonly [number, number]> {
+  const cache = isLeft ? state.leftCache : state.rightCache;
+  const cached = cache[offset];
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  // Large hunks use positional pairing. Resolve just this pair without building
+  // a tuple for every off-screen line and then copying it into two index arrays.
+  let li = offset;
+  let ri = offset;
+  if (!pairByPosition(state.leftTexts.length, state.rightTexts.length)) {
+    ensureModifiedHunkPairs(state);
+    if (isLeft) {
+      ri = state.rightPairOfLeft![li]!;
+    } else {
+      li = state.leftPairOfRight![ri]!;
+    }
+  }
+  if (li < 0 || ri < 0 || li >= state.leftTexts.length || ri >= state.rightTexts.length) {
+    cache[offset] = EMPTY_INLINE_RANGES;
+    return EMPTY_INLINE_RANGES;
+  }
+  const { newRuns, oldRuns } = computeInlineChangedRuns(
+    state.leftTexts[li]!,
+    state.rightTexts[ri]!,
+  );
+  state.leftCache[li] = oldRuns.length > 0 ? oldRuns : EMPTY_INLINE_RANGES;
+  state.rightCache[ri] = newRuns.length > 0 ? newRuns : EMPTY_INLINE_RANGES;
+  return cache[offset]!;
+}
+
+// Share a single getter across all modified rows, including unrelated hunks.
+// Keep it enumerable on the row so spreading a row still includes its changes.
+class ModifiedLine implements BlockLineRow {
+  readonly changeKind = 'modified';
+  groupEnd = false;
+  groupStart = false;
+  declare readonly inlineChangedRanges: BlockLineRow['inlineChangedRanges'];
+  readonly lineIndex: number;
+  readonly lineNumber: number;
+  readonly noNewlineAtEnd: boolean;
+  readonly text: string;
+  readonly type = 'line';
+
+  readonly #getRanges: (index: number) => BlockLineRow['inlineChangedRanges'];
+  static readonly #ranges = {
+    configurable: true,
+    enumerable: true,
+    get(this: ModifiedLine) {
+      return this.#getRanges(this.lineIndex);
     },
-    lineIndex,
-    lineNumber,
-    noNewlineAtEnd,
-    text,
-    type: 'line',
   };
+
+  constructor(
+    lineIndex: number,
+    lineNumber: number,
+    noNewlineAtEnd: boolean,
+    text: string,
+    getRanges: (index: number) => BlockLineRow['inlineChangedRanges'],
+  ) {
+    this.lineIndex = lineIndex;
+    this.lineNumber = lineNumber;
+    this.noNewlineAtEnd = noNewlineAtEnd;
+    this.text = text;
+    this.#getRanges = getRanges;
+    Object.defineProperty(this, 'inlineChangedRanges', ModifiedLine.#ranges);
+  }
+}
+
+function createChangeRows(
+  kind: ChangeKind,
+  texts: ReadonlyArray<string>,
+  lineIndexStart: number,
+  lineNumberStart: number,
+  noNewlineLast: boolean,
+  state: LazyModifiedHunkState | null,
+  isLeft: boolean,
+): Array<BlockLineRow> {
+  const ranges =
+    state && ((index: number) => getLazyInlineRanges(state, index - lineIndexStart, isLeft));
+  const rows = new Array<BlockLineRow>(texts.length);
+  for (let offset = 0; offset < texts.length; offset++) {
+    const lineIndex = lineIndexStart + offset;
+    const lineNumber = lineNumberStart + offset;
+    const noNewlineAtEnd = noNewlineLast && offset === texts.length - 1;
+    const text = texts[offset]!;
+    rows[offset] = ranges
+      ? new ModifiedLine(lineIndex, lineNumber, noNewlineAtEnd, text, ranges)
+      : {
+          changeKind: kind,
+          groupEnd: false,
+          groupStart: false,
+          inlineChangedRanges: EMPTY_INLINE_RANGES,
+          lineIndex,
+          lineNumber,
+          noNewlineAtEnd,
+          text,
+          type: 'line',
+        };
+  }
+  return rows;
 }
 
 class ConnectedBlockBuilder {
   foldConnectors: Array<readonly [number, number]> = [];
   groups: Array<BlockChangeGroup> = [];
   leftRows: Array<BlockSideRow> = [];
+  maxLineLength = 0;
   rightRows: Array<BlockSideRow> = [];
 
   get isEmpty(): boolean {
@@ -1563,6 +1734,7 @@ class ConnectedBlockBuilder {
     additionText: string,
     additionNoEOFCR: boolean,
   ): void {
+    this.maxLineLength = Math.max(this.maxLineLength, deletionText.length, additionText.length);
     this.leftRows.push({
       changeKind: null,
       groupEnd: false,
@@ -1613,6 +1785,8 @@ class ConnectedBlockBuilder {
     const lastOffset = count - 1;
 
     for (let offset = 0; offset < count; offset += 1) {
+      const text = stripLineEnding(sourceLines[lineIndexStart + offset] ?? '');
+      this.maxLineLength = Math.max(this.maxLineLength, text.length);
       target.push({
         changeKind: kind,
         groupEnd: offset === lastOffset,
@@ -1621,7 +1795,7 @@ class ConnectedBlockBuilder {
         lineIndex: lineIndexStart + offset,
         lineNumber: lineNumberStart + offset,
         noNewlineAtEnd: noEOFCRLast && offset === lastOffset,
-        text: stripLineEnding(sourceLines[lineIndexStart + offset] ?? ''),
+        text,
         type: 'line',
       });
     }
@@ -1651,6 +1825,7 @@ class ConnectedBlockBuilder {
     const leftLast = leftLen - 1;
     for (let idx = 0; idx < leftLen; idx += 1) {
       const line = leftLines[idx]!;
+      this.maxLineLength = Math.max(this.maxLineLength, line.text.length);
       line.groupStart = idx === 0;
       line.groupEnd = idx === leftLast;
       this.leftRows.push(line);
@@ -1661,6 +1836,7 @@ class ConnectedBlockBuilder {
     const rightLast = rightLen - 1;
     for (let idx = 0; idx < rightLen; idx += 1) {
       const line = rightLines[idx]!;
+      this.maxLineLength = Math.max(this.maxLineLength, line.text.length);
       line.groupStart = idx === 0;
       line.groupEnd = idx === rightLast;
       this.rightRows.push(line);
@@ -1882,8 +2058,6 @@ export function buildConnectedDiffDocument<T>({
   const hasLineAnnotations = deletionAnnotations.size > 0 || additionAnnotations.size > 0;
 
   const segments: Array<ConnectedDiffSegment<T>> = [];
-  const deletionLocations = new Map<number, ConnectedLineLocation>();
-  const additionLocations = new Map<number, ConnectedLineLocation>();
   const builder = new ConnectedBlockBuilder();
   let blockCounter = 0;
   let annotationCounter = 0;
@@ -1903,21 +2077,6 @@ export function buildConnectedDiffDocument<T>({
       return;
     }
     blockCounter += 1;
-    const segmentIndex = segments.length;
-    const leftRows = block.leftRows;
-    for (let localRowIx = 0; localRowIx < leftRows.length; localRowIx += 1) {
-      const row = leftRows[localRowIx]!;
-      if (row.type === 'line') {
-        deletionLocations.set(row.lineNumber, { localRowIx, segmentIndex });
-      }
-    }
-    const rightRows = block.rightRows;
-    for (let localRowIx = 0; localRowIx < rightRows.length; localRowIx += 1) {
-      const row = rightRows[localRowIx]!;
-      if (row.type === 'line') {
-        additionLocations.set(row.lineNumber, { localRowIx, segmentIndex });
-      }
-    }
     segments.push({ block, type: 'block' });
   };
 
@@ -2186,62 +2345,29 @@ export function buildConnectedDiffDocument<T>({
             }
           : null;
 
-      const leftLines = new Array<BlockLineRow>(leftCount);
-      const lastLeft = leftCount - 1;
-      for (let offset = 0; offset < leftCount; offset += 1) {
-        const lineNumber = deletionNumberAt + offset;
-        trackLineNumber(lineNumber);
-        const noEOF = isLastContent && offset === lastLeft && hunk.noEOFCRDeletions;
-        leftLines[offset] = lazyState
-          ? createLazyModifiedLineRow(
-              deletionIndexAt + offset,
-              lineNumber,
-              noEOF,
-              leftTexts[offset]!,
-              lazyState,
-              offset,
-              true,
-            )
-          : {
-              changeKind: kind,
-              groupEnd: false,
-              groupStart: false,
-              inlineChangedRanges: EMPTY_INLINE_RANGES,
-              lineIndex: deletionIndexAt + offset,
-              lineNumber,
-              noNewlineAtEnd: noEOF,
-              text: leftTexts[offset]!,
-              type: 'line',
-            };
+      const leftLines = createChangeRows(
+        kind,
+        leftTexts,
+        deletionIndexAt,
+        deletionNumberAt,
+        isLastContent && hunk.noEOFCRDeletions,
+        lazyState,
+        true,
+      );
+      const rightLines = createChangeRows(
+        kind,
+        rightTexts,
+        additionIndexAt,
+        additionNumberAt,
+        isLastContent && hunk.noEOFCRAdditions,
+        lazyState,
+        false,
+      );
+      if (leftCount > 0) {
+        trackLineNumber(deletionNumberAt + leftCount - 1);
       }
-
-      const rightLines = new Array<BlockLineRow>(rightCount);
-      const lastRight = rightCount - 1;
-      for (let offset = 0; offset < rightCount; offset += 1) {
-        const lineNumber = additionNumberAt + offset;
-        trackLineNumber(lineNumber);
-        const noEOF = isLastContent && offset === lastRight && hunk.noEOFCRAdditions;
-        rightLines[offset] = lazyState
-          ? createLazyModifiedLineRow(
-              additionIndexAt + offset,
-              lineNumber,
-              noEOF,
-              rightTexts[offset]!,
-              lazyState,
-              offset,
-              false,
-            )
-          : {
-              changeKind: kind,
-              groupEnd: false,
-              groupStart: false,
-              inlineChangedRanges: EMPTY_INLINE_RANGES,
-              lineIndex: additionIndexAt + offset,
-              lineNumber,
-              noNewlineAtEnd: noEOF,
-              text: rightTexts[offset]!,
-              type: 'line',
-            };
+      if (rightCount > 0) {
+        trackLineNumber(additionNumberAt + rightCount - 1);
       }
 
       let hasChangeAnns = false;
@@ -2419,10 +2545,7 @@ export function buildConnectedDiffDocument<T>({
     fileAnnotations,
     hasNoRows: segments.length === 0,
     lineNumberDigits: Math.max(1, String(maxLineNumber).length),
-    locations: {
-      additions: additionLocations,
-      deletions: deletionLocations,
-    },
+    maxLineLength: builder.maxLineLength,
     segments,
     totalHunks: fileDiff.hunks.length,
   };
@@ -2441,9 +2564,8 @@ export function buildConnectedDiffDocument<T>({
 }
 
 /**
- * O(hunks) exact layout estimator for unannotated diff cards: computes exact row counts,
- * `AnchorCurve`, additions/deletions, and line-number digits without allocating row arrays
- * or scanning line text. Useful for off-screen card height virtualization.
+ * Compute unannotated card dimensions from hunk counts without allocating rows,
+ * change groups or scroll curves, or scanning the line text.
  */
 export function estimateConnectedDiffLayout({
   canHydrateContext = false,
@@ -2458,7 +2580,7 @@ export function estimateConnectedDiffLayout({
   expandUnchanged?: boolean;
   fileDiff: FileDiffMetadata;
 }): ConnectedDiffLayoutEstimate {
-  const groups: Array<BlockChangeGroup> = [];
+  let extraRightRows = 0;
   let leftRowCount = 0;
   let rightRowCount = 0;
   let maxLineNumber = 1;
@@ -2551,10 +2673,9 @@ export function estimateConnectedDiffLayout({
         deletionNumberAt += content.lines;
         additionNumberAt += content.lines;
       } else {
-        const kind: ChangeKind =
-          content.deletions === 0 ? 'added' : content.additions === 0 ? 'deleted' : 'modified';
-        const leftStart = leftRowCount;
-        const rightStart = rightRowCount;
+        // The curve advances by the longer side of each change. Context
+        // and fold rows advance both sides equally, so add just the excess.
+        extraRightRows += Math.max(0, content.additions - content.deletions);
         leftRowCount += content.deletions;
         rightRowCount += content.additions;
         if (content.deletions > 0) {
@@ -2568,16 +2689,6 @@ export function estimateConnectedDiffLayout({
           if (maxAdd > maxLineNumber) {
             maxLineNumber = maxAdd;
           }
-        }
-        if (content.deletions > 0 || content.additions > 0) {
-          groups.push({
-            hunkIndex,
-            kind,
-            leftEnd: leftRowCount,
-            leftStart,
-            rightEnd: rightRowCount,
-            rightStart,
-          });
         }
         deletionNumberAt += content.deletions;
         additionNumberAt += content.additions;
@@ -2622,12 +2733,10 @@ export function estimateConnectedDiffLayout({
 
   return {
     additions: totalAdditions,
-    curve: AnchorCurve.build(leftRowCount, rightRowCount, groups),
     deletions: totalDeletions,
     hasNoRows: leftRowCount === 0 && rightRowCount === 0,
-    leftRowCount,
     lineNumberDigits: Math.max(1, String(maxLineNumber).length),
-    rightRowCount,
+    metrics: new SplitBlockMetrics(leftRowCount, rightRowCount, leftRowCount + extraRightRows),
     totalHunks: fileDiff.hunks.length,
   };
 }

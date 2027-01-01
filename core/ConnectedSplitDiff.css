@@ -62,8 +62,10 @@
   position: relative;
 }
 
-.connected-diff-card.is-virtualized {
+.connected-diff-spacer {
   contain: strict;
+  flex: none;
+  pointer-events: none;
 }
 
 .connected-diff-card.codiff-walkthrough-header-item {
@@ -84,11 +86,22 @@
   backdrop-filter: none;
 }
 
+.connected-diff-body,
+.connected-diff-font-sample {
+  font-family: var(--font-diff-mono, var(--font-mono));
+  font-size: var(--font-diff-size, 13px);
+}
+
+.connected-diff-font-sample {
+  height: 0;
+  position: absolute;
+  visibility: hidden;
+  width: 10ch;
+}
+
 .connected-diff-body {
   background: var(--code-bg);
   color: var(--text);
-  font-family: var(--font-diff-mono, var(--font-mono));
-  font-size: var(--font-diff-size, 13px);
   line-height: var(--font-diff-line-height, 20px);
   position: relative;
 }
@@ -184,11 +197,6 @@
   width: 100%;
 }
 
-.connected-diff-block.is-wrapped {
-  contain: layout style;
-  height: auto;
-}
-
 .connected-diff-canvas {
   display: block;
   left: 0;
@@ -214,26 +222,14 @@
   will-change: transform;
 }
 
-.connected-diff-wrap-columns {
-  align-items: flex-start;
-  display: flex;
-  position: relative;
-  width: 100%;
-  z-index: 1;
-}
-
-.connected-diff-column {
-  flex: none;
-  min-width: 0;
-}
-
-.connected-diff-bridge {
-  flex: none;
-  pointer-events: none;
+.connected-diff-block.is-wrapped .connected-diff-side-layer {
+  bottom: auto;
+  pointer-events: auto;
 }
 
 .connected-diff-row {
   align-items: stretch;
+  contain: content;
   display: flex;
   min-height: var(--connected-row-height, 20px);
   position: relative;
@@ -338,6 +334,7 @@
   flex: none;
   font-variant-numeric: tabular-nums;
   justify-content: flex-end;
+  line-height: 1;
   padding: 0 8px 0 22px;
   position: relative;
   user-select: none;
@@ -360,10 +357,6 @@
 .connected-diff-gutter[data-codiff-comment-line] {
   color: var(--connected-selection-accent);
   font-weight: 500;
-}
-
-.connected-diff-line-number {
-  line-height: 1;
 }
 
 .connected-diff-add-btn {

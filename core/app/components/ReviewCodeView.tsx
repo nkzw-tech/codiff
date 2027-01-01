@@ -3536,26 +3536,29 @@ export function ReviewCodeView({
     }
   }, [isReadOnly]);
 
-  const syncActiveCommentHighlight = useCallback(
-    (renderedItems?: ReadonlyArray<{ element: HTMLElement; id: string }>) => {
-      const targets = renderedItems ?? codeViewRef.current?.getInstance()?.getRenderedItems();
-      if (!targets) {
-        return;
-      }
-      applyActiveCommentLineHighlight(targets, activeCommentHighlightRef.current);
-    },
-    [],
-  );
+  const useConnectedSplitDiff =
+    diffView === 'new' && diffStyle === 'split' && codeEditing.sessions.size === 0;
 
+  // Connected rows mount as the viewport moves. Give them the active range
+  // so newly visible rows can render their own comment highlight.
+  const [connectedCommentHighlight, setConnectedCommentHighlight] =
+    useState<ActiveCommentLineHighlight | null>(null);
   const setActiveCommentHighlight = useCallback(
     (next: ActiveCommentLineHighlight | null) => {
+      if (useConnectedSplitDiff) {
+        setConnectedCommentHighlight(next);
+        return;
+      }
       if (!next && !activeCommentHighlightRef.current) {
         return;
       }
       activeCommentHighlightRef.current = next;
-      syncActiveCommentHighlight();
+      const targets = codeViewRef.current?.getInstance()?.getRenderedItems();
+      if (targets) {
+        applyActiveCommentLineHighlight(targets, next);
+      }
     },
-    [syncActiveCommentHighlight],
+    [useConnectedSplitDiff],
   );
 
   const clearLineSelectingHost = useCallback(() => {
@@ -5317,9 +5320,6 @@ export function ReviewCodeView({
     ],
   );
 
-  const useConnectedSplitDiff =
-    diffView === 'new' && diffStyle === 'split' && codeEditing.sessions.size === 0;
-
   const handleScroll = useCallback(
     (_scrollTop: number, viewer: CodeViewInstance) => {
       onSelectPathFromScroll(viewer);
@@ -5355,6 +5355,7 @@ export function ReviewCodeView({
 
   const codeView = useConnectedSplitDiff ? (
     <ConnectedSplitDiffView
+      activeCommentHighlight={connectedCommentHighlight}
       className={`code-view${compactHeaders ? ' compact-file-headers' : ''}`}
       containerRef={setCodeViewElement}
       diffLineHeight={diffLineHeight}

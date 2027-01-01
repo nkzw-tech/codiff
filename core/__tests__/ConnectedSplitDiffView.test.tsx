@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
-import { act } from 'react';
+import { parsePatchFiles } from '@pierre/diffs';
+import { act, createRef, type ComponentRef } from 'react';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
+import { ConnectedSplitDiffView } from '../app/components/ConnectedSplitDiffView.tsx';
 import { ReviewCodeView } from '../app/components/ReviewCodeView.tsx';
 import { defaultKeymap } from '../config/defaults.ts';
 import type { ReviewComment } from '../lib/app-types.ts';
@@ -79,6 +81,7 @@ function renderSplitReview(
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 test('renders Winc-style connected split diff with center-flanking gutters, side header, compact rows, and Bézier canvas', async () => {
@@ -169,6 +172,8 @@ test('supports gutter + comment button, code line click, and gutter drag range s
   );
   expect(leftCodeLine).not.toBeNull();
   await act(async () => leftCodeLine!.click());
+  expect(leftCodeLine!.hasAttribute('data-codiff-comment-line')).toBe(true);
+  expect(view.container.querySelector('[data-additions] [data-codiff-comment-line]')).toBeNull();
   expect(onCreateComment).toHaveBeenLastCalledWith(
     expect.objectContaining({
       filePath: 'src/comments.ts',
@@ -272,6 +277,158 @@ test('supports soft-wrap mode and in-diff search highlights', async () => {
   expect(view.container.querySelector('[data-search-match="current"]')).not.toBeNull();
 });
 
+test('windows wrapped rows and canvas, measures visible heights and restores deep scroll anchors', async () => {
+  let resizeCard: () => void;
+  let resizeFont: () => void;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class implements ResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.classList.contains('connected-diff-card')) {
+          resizeCard = () =>
+            this.callback(
+              [{ contentRect: new DOMRect(0, 0, 1024, 80_094), target } as ResizeObserverEntry],
+              this,
+            );
+        } else if (target.classList.contains('connected-diff-font-sample')) {
+          resizeFont = () => this.callback([], this);
+        }
+      }
+      disconnect() {}
+      unobserve() {}
+    },
+  );
+  const ctx = createSpyCanvasContext();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    ctx as unknown as CanvasRenderingContext2D,
+  );
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.classList.contains('connected-diff-block')) {
+      const scrollTop = this.closest('.code-view')!.scrollTop;
+      return new DOMRect(0, 65 - scrollTop, 1024, Number.parseFloat(this.style.height));
+    }
+    return getRect.call(this);
+  });
+  // Two rows are taller than estimated, one at the top and one near the jump.
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.classList.contains('connected-diff-row')) {
+      return this.querySelector('[data-line="1"], [data-line="888"]') ? 60 : 40;
+    }
+    return 0;
+  });
+  const fileDiff = parsePatchFiles(
+    [
+      'diff --git a/wrap.ts b/wrap.ts',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/wrap.ts',
+      '@@ -0,0 +1,2000 @@',
+      ...Array.from({ length: 2000 }, () => `+${'x'.repeat(80)}`),
+    ].join('\n'),
+  )[0]!.files[0]!;
+  const ref = createRef<ComponentRef<typeof ConnectedSplitDiffView>>();
+  await using view = await renderReact(
+    <ConnectedSplitDiffView
+      activeCommentHighlight={{ endLine: 900, itemId: 'wrap', side: 'additions', startLine: 899 }}
+      itemMetadata={new Map()}
+      items={[{ fileDiff, id: 'wrap', type: 'diff' }]}
+      options={{}}
+      ref={ref}
+      source={workingTreeSource}
+      wordWrap
+    />,
+  );
+  const scroller = view.container.querySelector<HTMLElement>('.code-view')!;
+  vi.spyOn(scroller, 'scrollHeight', 'get').mockReturnValue(80_040);
+  const block = scroller.querySelector<HTMLElement>('.connected-diff-block')!;
+  const canvas = block.querySelector('canvas')!;
+  expect(block.style.height).toBe('80020px');
+  expect(block.querySelectorAll('[data-line]').length).toBeLessThan(100);
+  expect(canvas.height).toBeLessThanOrEqual(2560 * window.devicePixelRatio);
+  expect(ctx.clearRect).toHaveBeenCalled();
+
+  await act(async () =>
+    ref.current!.scrollTo({
+      align: 'center',
+      id: 'wrap',
+      lineNumber: 900,
+      side: 'additions',
+      type: 'line',
+    }),
+  );
+  expect(scroller.scrollTop).toBe(65 + 899 * 40 + 20 - 768 / 2);
+  await act(async () => {
+    scroller.dispatchEvent(new Event('scrollend'));
+  });
+  const position = scroller.scrollTop;
+  expect(position).toBe(65 + 899 * 40 + 40 - 768 / 2);
+  expect(block.querySelector('[data-line="900"]')).not.toBeNull();
+  expect(block.querySelectorAll('[data-codiff-comment-line]')).toHaveLength(4);
+  expect(block.querySelector('[data-line="1"]')).toBeNull();
+  expect(block.querySelectorAll('[data-line]').length).toBeLessThan(100);
+  expect(canvas.style.transform).toContain('translate3d');
+  const anchor = ref.current!.captureScrollAnchor()!;
+  expect(anchor).toMatchObject({ id: 'wrap', lineNumber: 891, side: 'additions', type: 'line' });
+  await act(async () => ref.current!.scrollTo({ position: 0, type: 'position' }));
+  expect(block.querySelectorAll('[data-codiff-comment-line]')).toHaveLength(0);
+  await act(async () => ref.current!.scrollToAnchor(anchor));
+  expect(scroller.scrollTop).toBe(position);
+  expect(block.querySelectorAll('[data-codiff-comment-line]')).toHaveLength(4);
+  // A manual scroll supersedes any pending correction.
+  await act(async () => {
+    scroller.scrollTop = 1234;
+    scroller.dispatchEvent(new Event('scrollend'));
+  });
+  expect(scroller.scrollTop).toBe(1234);
+
+  // Loading the code font changes the character width without necessarily
+  // causing another card resize. The lower half still belongs to this file.
+  await act(async () => resizeCard());
+  const sample = scroller.querySelector('.connected-diff-font-sample')!;
+  vi.spyOn(sample, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 80, 0));
+  await act(async () => resizeFont());
+  await act(async () => ref.current!.scrollTo({ position: 65_000, type: 'position' }));
+  expect(ref.current!.captureScrollAnchor()).toMatchObject({ id: 'wrap', type: 'line' });
+});
+
+test('restores a reading position while one pane pauses over a change in the other', async () => {
+  const fileDiff = parsePatchFiles(
+    [
+      'diff --git a/both.ts b/both.ts',
+      '--- a/both.ts',
+      '+++ b/both.ts',
+      '@@ -1,900 +1,900 @@',
+      ...Array.from({ length: 300 }, () => '-old\n context\n+new\n context'),
+    ].join('\n'),
+  )[0]!.files[0]!;
+  const ref = createRef<ComponentRef<typeof ConnectedSplitDiffView>>();
+  await using view = await renderReact(
+    <ConnectedSplitDiffView
+      itemMetadata={new Map()}
+      items={[{ fileDiff, id: 'both', type: 'diff' }]}
+      options={{}}
+      ref={ref}
+      source={workingTreeSource}
+      wordWrap={false}
+    />,
+  );
+  const scroller = view.container.querySelector<HTMLElement>('.code-view')!;
+  for (const position of [466, 7690, 15_614]) {
+    await act(async () => ref.current!.scrollTo({ position, type: 'position' }));
+    const anchor = ref.current!.captureScrollAnchor()!;
+    expect(anchor).toMatchObject({ id: 'both', type: 'line' });
+    await act(async () => ref.current!.scrollTo({ position: 0, type: 'position' }));
+    await act(async () => ref.current!.scrollToAnchor(anchor));
+    expect(Math.abs(scroller.scrollTop - position)).toBeLessThan(1);
+  }
+});
+
 test('skips redundant bridge canvas repaints when scrolling within overscanned buffer on tall added files', async () => {
   const ctx = createSpyCanvasContext();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
@@ -330,7 +487,7 @@ test('skips redundant bridge canvas repaints when scrolling within overscanned b
   await flushRaf();
 
   const paintsAfterInitial = ctx.clearRect.mock.calls.length;
-  expect(paintsAfterInitial).toBeGreaterThan(0);
+  expect(paintsAfterInitial).toBe(1);
 
   // Scroll 30 frames (20px each = 600px total) well inside the ~1715px overscanned canvas buffer.
   for (let step = 1; step <= 30; step += 1) {
@@ -344,6 +501,7 @@ test('skips redundant bridge canvas repaints when scrolling within overscanned b
 
   // Zero canvas repaints across all 30 scroll frames inside the overscan buffer!
   expect(ctx.clearRect.mock.calls.length).toBe(paintsAfterInitial);
+  expect(blockHost.getBoundingClientRect).toHaveBeenCalledOnce();
 
   // Verify scrolling past the overscan buffer edge (~1200px) DOES reposition and repaint once.
   currentScrollTop = 1400;
@@ -381,12 +539,13 @@ test('virtualizes far off-screen cards, preserves search across virtualized file
   });
 
   const allCards = view.container.querySelectorAll('.connected-diff-card');
-  const virtualizedCards = view.container.querySelectorAll('.connected-diff-card.is-virtualized');
+  const spacers = view.container.querySelectorAll<HTMLElement>('.connected-diff-spacer');
   const mountedBlocks = view.container.querySelectorAll('.connected-diff-block');
-  expect(allCards).toHaveLength(25);
-  // Most far off-screen cards remain lightweight virtualized placeholders.
-  expect(virtualizedCards.length).toBeGreaterThanOrEqual(20);
-  expect(mountedBlocks.length).toBeLessThanOrEqual(4);
+  expect(allCards).toHaveLength(2);
+  expect(mountedBlocks).toHaveLength(2);
+  expect(spacers).toHaveLength(1);
+  // One spacer for 23 unmounted cards, with gaps only between them.
+  expect(spacers[0]!.style.height).toBe(`${23 * (54 + 28 + 100 * 20) + 22 * 12}px`);
 
   // Lean row DOM: no wrapper div and no per-row SVG inside add buttons.
   expect(view.container.querySelector('.connected-diff-positioned-row')).toBeNull();
@@ -407,6 +566,57 @@ test('virtualizes far off-screen cards, preserves search across virtualized file
   await waitFor(() =>
     expect(view.container.querySelector('[data-search-match="current"]')).not.toBeNull(),
   );
+});
+
+test('keeps focused and selected files in order between spacers during a distant jump', async () => {
+  const fileDiff = parsePatchFiles(
+    [
+      'diff --git a/f.ts b/f.ts',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/f.ts',
+      '@@ -0,0 +1,100 @@',
+      ...Array.from({ length: 100 }, (_, index) => `+const value = ${index};`),
+    ].join('\n'),
+  )[0]!.files[0]!;
+  const items = Array.from({ length: 25 }, (_, index) => ({
+    fileDiff,
+    id: String(index),
+    type: 'diff' as const,
+  }));
+  const ref = createRef<ComponentRef<typeof ConnectedSplitDiffView>>();
+  await using view = await renderReact(
+    <ConnectedSplitDiffView
+      itemMetadata={new Map()}
+      items={items}
+      options={{}}
+      ref={ref}
+      renderCustomHeader={(item) => <button type="button">{item.id}</button>}
+      source={workingTreeSource}
+      wordWrap={false}
+    />,
+  );
+  const feed = view.container.querySelector<HTMLElement>('.connected-diff-feed')!;
+  const button = feed.querySelector('button')!;
+  await act(async () => {
+    button.focus();
+    ref.current!.setSelectedLines({ id: '7', range: { end: 5, side: 'additions', start: 1 } });
+  });
+  await act(async () => ref.current!.scrollTo({ id: '16', type: 'item' }));
+  const cardHeight = 54 + 28 + 100 * 20;
+  const space = (count: number) => `${count * cardHeight + (count - 1) * 12}px`;
+  const order = () =>
+    Array.from(feed.children, (element) => {
+      const node = element as HTMLElement;
+      return node.dataset.itemId ?? node.style.height;
+    });
+  expect(document.activeElement).toBe(button);
+  expect(order()).toEqual(['0', space(6), '7', space(7), '15', '16', '17', space(7)]);
+  await act(async () => {
+    button.blur();
+    ref.current!.clearSelectedLines();
+  });
+  expect(order()).toEqual([space(15), '15', '16', '17', space(7)]);
 });
 
 test('collapsing a tall top file after scrolling mounts newly revealed cards immediately and selectedPath changes skip canvas repaints', async () => {
@@ -446,11 +656,8 @@ test('collapsing a tall top file after scrolling mounts newly revealed cards imm
   });
 
   // File 1 starts virtualized because File 0 is ~6,080px tall.
-  expect(
-    view.container
-      .querySelectorAll('.connected-diff-card')[1]!
-      .classList.contains('is-virtualized'),
-  ).toBe(true);
+  expect(view.container.querySelectorAll('.connected-diff-card')).toHaveLength(1);
+  expect(view.container.querySelector('.connected-diff-spacer')).not.toBeNull();
 
   const paintsBeforeSelectionChange = ctx.clearRect.mock.calls.length;
   // Changing selectedPath (as happens on scroll across file boundaries) must NOT repaint canvas.
@@ -534,11 +741,8 @@ test('collapsing a tall top file after scrolling mounts newly revealed cards imm
     />,
   );
 
-  expect(
-    view.container
-      .querySelectorAll('.connected-diff-card')[1]!
-      .classList.contains('is-virtualized'),
-  ).toBe(false);
+  expect(view.container.querySelectorAll('.connected-diff-card')).toHaveLength(2);
+  expect(view.container.querySelector('.connected-diff-spacer')).toBeNull();
   expect(view.container.textContent).toContain('export const below = 2;');
 });
 

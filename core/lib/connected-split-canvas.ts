@@ -1,5 +1,7 @@
 import {
   MAX_BEZIER_EXTENT_PX,
+  partitionPoint,
+  type WrappedBlockLayout,
   type BlockChangeGroup,
   type ChangeKind,
   type SplitColumnsLayout,
@@ -157,11 +159,9 @@ export function connectorsMatch(
   return true;
 }
 
-/**
- * Collects visible connectors for fixed-height (non-wrapped) blocks using zero-allocation
- * O(log N) binary-search culling over monotonically sorted fold connectors and change groups.
- */
-export function collectFixedHeightConnectors({
+// Both sides are ordered. A ribbon can cross the canvas even when neither
+// endpoint is visible, so cull only when both ends are above or below it.
+export function collectVisibleConnectors({
   blockBotInCanvas,
   blockTopInCanvas,
   canvasHeight,
@@ -171,6 +171,7 @@ export function collectFixedHeightConnectors({
   palette,
   rightOriginY,
   rowHeight,
+  wrapped,
 }: {
   blockBotInCanvas: number;
   blockTopInCanvas: number;
@@ -181,290 +182,80 @@ export function collectFixedHeightConnectors({
   palette: ConnectorPalette;
   rightOriginY: number;
   rowHeight: number;
+  wrapped?: WrappedBlockLayout;
 }): Array<PaintedConnector> {
   if (canvasHeight <= 0 || rowHeight <= 0) {
     return [];
   }
 
+  const leftY = (index: number) =>
+    leftOriginY + (wrapped ? wrapped.deletions[index]! : index * rowHeight);
+  const rightY = (index: number) =>
+    rightOriginY + (wrapped ? wrapped.additions[index]! : index * rowHeight);
   const minRuleY = blockTopInCanvas + 0.5;
-  const maxRuleY = blockBotInCanvas - 0.5 > minRuleY ? blockBotInCanvas - 0.5 : minRuleY;
+  const maxRuleY = Math.max(minRuleY, blockBotInCanvas - 0.5);
+  const snapRule = (y: number) => clamp(Math.round(y) + 0.5, minRuleY, maxRuleY);
   const minExtent = -MAX_BEZIER_EXTENT_PX;
   const maxExtent = canvasHeight + MAX_BEZIER_EXTENT_PX;
   const visMin = -rowHeight * 2;
   const visMax = canvasHeight + rowHeight * 2;
-
   const connectors: Array<PaintedConnector> = [];
 
-  // Paint subtle neutral fold ribbons first so semantic change bands stay crisp on top.
-  const foldLen = foldConnectors.length;
-  if (foldLen > 0) {
-    let foldStart = 0;
-    let hi = foldLen;
-    while (foldStart < hi) {
-      const mid = (foldStart + hi) >>> 1;
-      const pair = foldConnectors[mid]!;
-      const ly1 = leftOriginY + (pair[0] + 1) * rowHeight;
-      const ry1 = rightOriginY + (pair[1] + 1) * rowHeight;
-      if ((ly1 > ry1 ? ly1 : ry1) < visMin) {
-        foldStart = mid + 1;
-      } else {
-        hi = mid;
-      }
+  // Paint folds first so change bands stay on top.
+  const firstFold = partitionPoint(
+    foldConnectors,
+    ([left, right]) => leftY(left + 1) < visMin && rightY(right + 1) < visMin,
+  );
+  for (let idx = firstFold; idx < foldConnectors.length; idx++) {
+    const [left, right] = foldConnectors[idx]!;
+    const ly0 = leftY(left);
+    const ry0 = rightY(right);
+    if (ly0 > visMax && ry0 > visMax) {
+      break;
     }
-
-    let foldEnd = foldStart;
-    hi = foldLen;
-    while (foldEnd < hi) {
-      const mid = (foldEnd + hi) >>> 1;
-      const pair = foldConnectors[mid]!;
-      const ly0 = leftOriginY + pair[0] * rowHeight;
-      const ry0 = rightOriginY + pair[1] * rowHeight;
-      if ((ly0 < ry0 ? ly0 : ry0) <= visMax) {
-        foldEnd = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-
-    for (let idx = foldStart; idx < foldEnd; idx += 1) {
-      const pair = foldConnectors[idx]!;
-      const ly0 = leftOriginY + pair[0] * rowHeight;
-      const ly1 = ly0 + rowHeight;
-      const ry0 = rightOriginY + pair[1] * rowHeight;
-      const ry1 = ry0 + rowHeight;
-      if ((ly1 > ry1 ? ly1 : ry1) < visMin || (ly0 < ry0 ? ly0 : ry0) > visMax) {
-        continue;
-      }
-      connectors.push({
-        colors: palette.fold,
-        kind: 'modified',
-        ly0: clamp(ly0, minExtent, maxExtent),
-        ly1: clamp(ly1, minExtent, maxExtent),
-        ry0: clamp(ry0, minExtent, maxExtent),
-        ry1: clamp(ry1, minExtent, maxExtent),
-      });
-    }
-  }
-
-  const grpLen = groups.length;
-  if (grpLen > 0) {
-    const grpVisMin = visMin - 2;
-    const grpVisMax = visMax + 2;
-
-    let grpStart = 0;
-    let hi = grpLen;
-    while (grpStart < hi) {
-      const mid = (grpStart + hi) >>> 1;
-      const group = groups[mid]!;
-      const ly1 = leftOriginY + group.leftEnd * rowHeight;
-      const ry1 = rightOriginY + group.rightEnd * rowHeight;
-      if ((ly1 > ry1 ? ly1 : ry1) < grpVisMin) {
-        grpStart = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-
-    let grpEnd = grpStart;
-    hi = grpLen;
-    while (grpEnd < hi) {
-      const mid = (grpEnd + hi) >>> 1;
-      const group = groups[mid]!;
-      const ly0 = leftOriginY + group.leftStart * rowHeight;
-      const ry0 = rightOriginY + group.rightStart * rowHeight;
-      if ((ly0 < ry0 ? ly0 : ry0) <= grpVisMax) {
-        grpEnd = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-
-    for (let idx = grpStart; idx < grpEnd; idx += 1) {
-      const group = groups[idx]!;
-      let ly0 = leftOriginY + group.leftStart * rowHeight;
-      let ly1 = leftOriginY + group.leftEnd * rowHeight;
-      let ry0 = rightOriginY + group.rightStart * rowHeight;
-      let ry1 = rightOriginY + group.rightEnd * rowHeight;
-
-      // Keep 1px insertion/deletion rules pixel-snapped and inside block bounds so edge hunks stay crisp.
-      if (group.leftStart === group.leftEnd) {
-        const y = clamp(Math.round(ly0) + 0.5, minRuleY, maxRuleY);
-        ly0 = y;
-        ly1 = y;
-      }
-      if (group.rightStart === group.rightEnd) {
-        const y = clamp(Math.round(ry0) + 0.5, minRuleY, maxRuleY);
-        ry0 = y;
-        ry1 = y;
-      }
-
-      if ((ly1 > ry1 ? ly1 : ry1) < visMin || (ly0 < ry0 ? ly0 : ry0) > visMax) {
-        continue;
-      }
-
-      const colors =
-        group.kind === 'added'
-          ? palette.added
-          : group.kind === 'deleted'
-            ? palette.deleted
-            : palette.modified;
-
-      connectors.push({
-        colors,
-        kind: group.kind,
-        ly0: clamp(ly0, minExtent, maxExtent),
-        ly1: clamp(ly1, minExtent, maxExtent),
-        ry0: clamp(ry0, minExtent, maxExtent),
-        ry1: clamp(ry1, minExtent, maxExtent),
-      });
-    }
-  }
-
-  return connectors;
-}
-
-export function wrappedSpanY(
-  bounds: ReadonlyArray<readonly [number, number] | undefined>,
-  start: number,
-  end: number,
-  count: number,
-  blockHeight: number,
-): readonly [number, number] {
-  const minRule = 0.5;
-  const maxRule = blockHeight - 0.5 > minRule ? blockHeight - 0.5 : minRule;
-  if (start === end) {
-    let y: number;
-    if (start === 0) {
-      y = minRule;
-    } else if (bounds[start - 1]) {
-      y = bounds[start - 1]![1];
-    } else if (bounds[start]) {
-      y = bounds[start]![0];
-    } else if (count === 0) {
-      y = minRule;
-    } else {
-      y = maxRule;
-    }
-    const clamped = clamp(Math.round(y) + 0.5, minRule, maxRule);
-    return [clamped, clamped];
-  }
-
-  const y0 = bounds[start]?.[0] ?? 0;
-  const y1 = bounds[end - 1]?.[1] ?? y0;
-  return [y0, y1];
-}
-
-function wrappedSpanYInto(
-  bounds: ReadonlyArray<readonly [number, number] | undefined>,
-  start: number,
-  end: number,
-  count: number,
-  maxRule: number,
-  out: Float64Array,
-  offset: number,
-): void {
-  if (start === end) {
-    let y: number;
-    if (start === 0) {
-      y = 0.5;
-    } else if (bounds[start - 1]) {
-      y = bounds[start - 1]![1];
-    } else if (bounds[start]) {
-      y = bounds[start]![0];
-    } else if (count === 0) {
-      y = 0.5;
-    } else {
-      y = maxRule;
-    }
-    const clamped = clamp(Math.round(y) + 0.5, 0.5, maxRule);
-    out[offset] = clamped;
-    out[offset + 1] = clamped;
-    return;
-  }
-  const y0 = bounds[start]?.[0] ?? 0;
-  out[offset] = y0;
-  out[offset + 1] = bounds[end - 1]?.[1] ?? y0;
-}
-
-const wrappedBoundsScratch = new Float64Array(4);
-
-export function collectWrappedConnectors({
-  blockHeight,
-  foldConnectors,
-  groups,
-  leftBounds,
-  leftCount,
-  palette,
-  rightBounds,
-  rightCount,
-}: {
-  blockHeight: number;
-  foldConnectors: ReadonlyArray<readonly [number, number]>;
-  groups: ReadonlyArray<BlockChangeGroup>;
-  leftBounds: ReadonlyArray<readonly [number, number] | undefined>;
-  leftCount: number;
-  palette: ConnectorPalette;
-  rightBounds: ReadonlyArray<readonly [number, number] | undefined>;
-  rightCount: number;
-}): Array<PaintedConnector> {
-  const maxRule = blockHeight - 0.5 > 0.5 ? blockHeight - 0.5 : 0.5;
-  const connectors: Array<PaintedConnector> = [];
-  for (let idx = 0; idx < foldConnectors.length; idx += 1) {
-    const pair = foldConnectors[idx]!;
-    wrappedSpanYInto(leftBounds, pair[0], pair[0] + 1, leftCount, maxRule, wrappedBoundsScratch, 0);
-    wrappedSpanYInto(
-      rightBounds,
-      pair[1],
-      pair[1] + 1,
-      rightCount,
-      maxRule,
-      wrappedBoundsScratch,
-      2,
-    );
     connectors.push({
       colors: palette.fold,
       kind: 'modified',
-      ly0: wrappedBoundsScratch[0]!,
-      ly1: wrappedBoundsScratch[1]!,
-      ry0: wrappedBoundsScratch[2]!,
-      ry1: wrappedBoundsScratch[3]!,
+      ly0: clamp(ly0, minExtent, maxExtent),
+      ly1: clamp(leftY(left + 1), minExtent, maxExtent),
+      ry0: clamp(ry0, minExtent, maxExtent),
+      ry1: clamp(rightY(right + 1), minExtent, maxExtent),
     });
   }
-  for (let idx = 0; idx < groups.length; idx += 1) {
+
+  // Leave room for pixel snapping at zero-length insertions and deletions.
+  const firstGroup = partitionPoint(
+    groups,
+    (group) => leftY(group.leftEnd) < visMin - 2 && rightY(group.rightEnd) < visMin - 2,
+  );
+  for (let idx = firstGroup; idx < groups.length; idx++) {
     const group = groups[idx]!;
-    const colors =
-      group.kind === 'added'
-        ? palette.added
-        : group.kind === 'deleted'
-          ? palette.deleted
-          : palette.modified;
-    wrappedSpanYInto(
-      leftBounds,
-      group.leftStart,
-      group.leftEnd,
-      leftCount,
-      maxRule,
-      wrappedBoundsScratch,
-      0,
-    );
-    wrappedSpanYInto(
-      rightBounds,
-      group.rightStart,
-      group.rightEnd,
-      rightCount,
-      maxRule,
-      wrappedBoundsScratch,
-      2,
-    );
+    let ly0 = leftY(group.leftStart);
+    let ry0 = rightY(group.rightStart);
+    if (ly0 > visMax + 2 && ry0 > visMax + 2) {
+      break;
+    }
+    let ly1 = leftY(group.leftEnd);
+    let ry1 = rightY(group.rightEnd);
+    if (group.leftStart === group.leftEnd) {
+      ly0 = ly1 = snapRule(ly0);
+    }
+    if (group.rightStart === group.rightEnd) {
+      ry0 = ry1 = snapRule(ry0);
+    }
+    if (Math.max(ly1, ry1) < visMin || Math.min(ly0, ry0) > visMax) {
+      continue;
+    }
     connectors.push({
-      colors,
+      colors: palette[group.kind],
       kind: group.kind,
-      ly0: wrappedBoundsScratch[0]!,
-      ly1: wrappedBoundsScratch[1]!,
-      ry0: wrappedBoundsScratch[2]!,
-      ry1: wrappedBoundsScratch[3]!,
+      ly0: clamp(ly0, minExtent, maxExtent),
+      ly1: clamp(ly1, minExtent, maxExtent),
+      ry0: clamp(ry0, minExtent, maxExtent),
+      ry1: clamp(ry1, minExtent, maxExtent),
     });
   }
+
   return connectors;
 }
 

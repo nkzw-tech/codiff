@@ -6,8 +6,7 @@ import {
 } from '@pierre/diffs';
 import { describe, expect, test, vi } from 'vite-plus/test';
 import {
-  collectFixedHeightConnectors,
-  collectWrappedConnectors,
+  collectVisibleConnectors,
   computeClippedBridgeBezier,
   connectorsMatch,
   paintConnectedBridgeCanvas,
@@ -22,9 +21,14 @@ import {
   computeInlineChangedRuns,
   computeSplitColumnsLayout,
   estimateConnectedDiffLayout,
+  estimateWrappedBlockLayout,
+  findConnectedLineLocation,
   getContextDeletionLineMap,
   growHunkExpansionRegion,
   pairModifiedHunkLines,
+  updateWrappedOffsets,
+  wrappedBlockHeight,
+  wrappedRowAt,
   type BlockChangeGroup,
 } from '../lib/connected-split-diff.ts';
 import { mergeCodeHighlightLayers } from '../lib/connected-split-highlight.ts';
@@ -172,6 +176,61 @@ describe('pairModifiedHunkLines and computeInlineChangedRuns', () => {
 });
 
 describe('buildConnectedDiffDocument', () => {
+  test('locates visible lines on each side across folds, insertions and annotations', () => {
+    const oldLines = Array.from({ length: 120 }, (_, index) => `line ${index + 1}`);
+    const newLines = [...oldLines];
+    newLines.splice(86, 2, 'modified');
+    newLines.splice(17, 0, 'a much wider inserted line', 'inserted');
+    const fileDiff = parseDiffFromFile(
+      { contents: oldLines.join('\n'), name: 'changes.ts' },
+      { contents: newLines.join('\n'), name: 'changes.ts' },
+    );
+    const doc = buildConnectedDiffDocument({
+      annotations: [{ lineNumber: 19, metadata: 'comment', side: 'additions' }],
+      fileDiff,
+    });
+    expect(doc.maxLineLength).toBe('a much wider inserted line'.length);
+    expect(doc.segments.some((segment) => segment.type === 'annotation')).toBe(true);
+    for (const side of ['deletions', 'additions'] as const) {
+      expect(findConnectedLineLocation(doc, side, 50)).toBeUndefined();
+      expect(findConnectedLineLocation(doc, side, 121)).toBeUndefined();
+      for (const [segmentIndex, segment] of doc.segments.entries()) {
+        if (segment.type === 'block') {
+          const rows = side === 'additions' ? segment.block.rightRows : segment.block.leftRows;
+          for (const [localRowIx, row] of rows.entries()) {
+            if (row.type === 'line') {
+              expect(findConnectedLineLocation(doc, side, row.lineNumber)).toEqual({
+                localRowIx,
+                segmentIndex,
+              });
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test('uses the original positional pair across annotation splits in a large replacement', () => {
+    const oldLines = Array.from({ length: 25 }, (_, i) => `const oldName = ${i};`);
+    const newLines = Array.from({ length: 30 }, (_, i) => `const newName = ${i};`);
+    const fileDiff = parseDiffFromFile(
+      { contents: oldLines.join('\n'), name: 'many.ts' },
+      { contents: newLines.join('\n'), name: 'many.ts' },
+    );
+    const doc = buildConnectedDiffDocument({
+      annotations: [{ lineNumber: 12, metadata: 'comment', side: 'additions' }],
+      fileDiff,
+    });
+    const tail = doc.segments.at(-1)!;
+    expect(tail.type).toBe('block');
+    if (tail.type === 'block') {
+      const [first, last] = [tail.block.rightRows[0]!, tail.block.rightRows.at(-1)!];
+      expect(first.type === 'line' && first.lineNumber).toBe(13);
+      expect(first.type === 'line' && first.inlineChangedRanges).toEqual([[6, 13]]);
+      expect(last.type === 'line' && last.inlineChangedRanges).toEqual([]);
+    }
+  });
+
   test('builds compact unpadded columns with semantic change kinds and fold ribbons', () => {
     const oldLines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
     const newLines = [...oldLines];
@@ -267,6 +326,42 @@ describe('buildConnectedDiffDocument', () => {
   });
 });
 
+describe('wrapped row layout', () => {
+  test('accounts for word boundaries, long words and tabs independently on each side', () => {
+    const fileDiff = parseDiffFromFile(
+      { contents: 'one\ntwo\n', name: 'wrap.ts' },
+      { contents: 'a bbbbbbb\n\tabcd\n', name: 'wrap.ts' },
+    );
+    const segment = buildConnectedDiffDocument({ fileDiff }).segments[0]!;
+    expect(segment.type).toBe('block');
+    if (segment.type === 'block') {
+      // 20px of padding and five monospace columns in each pane.
+      const cols = {
+        ...computeSplitColumnsLayout(320, 10, 1),
+        leftCodeWidth: 52,
+        rightCodeWidth: 52,
+      };
+      const layout = estimateWrappedBlockLayout(segment.block, cols, 6.2, 20);
+      expect(layout.deletions).toEqual([0, 20, 40]);
+      expect(layout.additions).toEqual([0, 60, 100]);
+      expect(wrappedBlockHeight(layout)).toBe(100);
+      expect(wrappedRowAt(layout.additions, 59)).toBe(0);
+      expect(wrappedRowAt(layout.additions, 60)).toBe(1);
+      expect(wrappedRowAt(layout.deletions, 60)).toBe(2);
+    }
+  });
+
+  test('only changes offsets for new measurements and carries the correction past the window', () => {
+    const original = [0, 20, 40, 80, 100, 120];
+    expect(updateWrappedOffsets(original, 1, [20, 40])).toBe(original);
+    expect(updateWrappedOffsets(original, 1, [0, 0])).toBe(original);
+    const corrected = updateWrappedOffsets(original, 1, [60, 20]);
+    expect(corrected).toEqual([0, 20, 80, 100, 120, 140]);
+    expect(updateWrappedOffsets(corrected, 3, [40])).toEqual([0, 20, 80, 100, 140, 160]);
+    expect(original).toEqual([0, 20, 40, 80, 100, 120]);
+  });
+});
+
 describe('connector collection and Canvas Bézier painter', () => {
   const palette = resolveConnectorPalette(null, true);
 
@@ -283,7 +378,7 @@ describe('connector collection and Canvas Bézier painter', () => {
         rightStart: 203,
       },
     ];
-    const connectors = collectFixedHeightConnectors({
+    const connectors = collectVisibleConnectors({
       blockBotInCanvas: 3000,
       blockTopInCanvas: -900,
       canvasHeight: 400,
@@ -343,27 +438,53 @@ describe('connector collection and Canvas Bézier painter', () => {
     expect(curvedCtx.fill).toHaveBeenCalled();
   });
 
-  test('collectWrappedConnectors maps measured variable row heights accurately', () => {
-    const connectors = collectWrappedConnectors({
-      blockHeight: 160,
+  test('collectVisibleConnectors maps measured variable row heights accurately', () => {
+    const connectors = collectVisibleConnectors({
+      blockBotInCanvas: 160,
+      blockTopInCanvas: 0,
+      canvasHeight: 160,
       foldConnectors: [],
       groups: [
         { hunkIndex: 0, kind: 'added', leftEnd: 1, leftStart: 1, rightEnd: 3, rightStart: 1 },
       ],
-      leftBounds: [[0, 40]],
-      leftCount: 1,
+      leftOriginY: 0,
       palette,
-      rightBounds: [
-        [0, 20],
-        [20, 80],
-        [80, 140],
-      ],
-      rightCount: 3,
+      rightOriginY: 0,
+      rowHeight: 20,
+      wrapped: { additions: [0, 20, 80, 140], deletions: [0, 40] },
     });
     expect(connectors).toHaveLength(1);
     expect(connectors[0]!.ly0).toBe(40.5);
     expect(connectors[0]!.ry0).toBe(20);
     expect(connectors[0]!.ry1).toBe(140);
+  });
+
+  test('keeps wrapped ribbons crossing the canvas even when both ends are outside it', () => {
+    const connectors = collectVisibleConnectors({
+      blockBotInCanvas: 420,
+      blockTopInCanvas: -400,
+      canvasHeight: 120,
+      foldConnectors: [
+        [0, 0],
+        [2, 2],
+        [5, 5],
+      ],
+      groups: [
+        { hunkIndex: 0, kind: 'modified', leftEnd: 4, leftStart: 3, rightEnd: 4, rightStart: 3 },
+      ],
+      leftOriginY: -400,
+      palette,
+      rightOriginY: -400,
+      rowHeight: 20,
+      wrapped: {
+        additions: [0, 20, 600, 620, 640, 800, 820],
+        deletions: [0, 20, 200, 220, 240, 800, 820],
+      },
+    });
+    expect(connectors).toMatchObject([
+      { colors: palette.fold, ly0: -200, ly1: -180, ry0: 200, ry1: 220 },
+      { colors: palette.modified, ly0: -180, ly1: -160, ry0: 220, ry1: 240 },
+    ]);
   });
 
   test('resolveConnectorPalette calibrates dark and light modified inline contrast', () => {
@@ -565,6 +686,10 @@ describe('document caching, lazy inline diffs, and layout estimation', () => {
           { contents: `${newLines.join('\n')}\n`, name: 'multi.ts' },
         );
       })(),
+      // Alternating insertions and deletions make the master taller than either side.
+      parsePatchFiles(
+        'diff --git a/m.ts b/m.ts\n--- a/m.ts\n+++ b/m.ts\n@@ -1,4 +1,4 @@\n-old1\n-old2\n shared\n+new1\n+new2\n tail\n',
+      )[0]!.files[0]!,
       // Pure added file
       parseDiffFromFile(
         { contents: '', name: 'added.css' },
@@ -605,9 +730,14 @@ describe('document caching, lazy inline diffs, and layout estimation', () => {
         expect(est.deletions).toBe(doc.deletions);
         expect(est.totalHunks).toBe(doc.totalHunks);
         expect(est.lineNumberDigits).toBe(doc.lineNumberDigits);
-        expect(est.leftRowCount).toBe(block?.leftRows.length ?? 0);
-        expect(est.rightRowCount).toBe(block?.rightRows.length ?? 0);
-        expect(est.curve.totalHeight(20, 400)).toBe(block?.curve.totalHeight(20, 400) ?? 0);
+        expect(est.metrics.leftLines).toBe(block?.leftRows.length ?? 0);
+        expect(est.metrics.rightLines).toBe(block?.rightRows.length ?? 0);
+        expect(est.metrics.masterLines).toBe(block?.curve.masterLines ?? 0);
+        for (const viewport of [60, 400]) {
+          expect(est.metrics.totalHeight(20, viewport)).toBe(
+            block?.curve.totalHeight(20, viewport) ?? 0,
+          );
+        }
       }
     }
   });

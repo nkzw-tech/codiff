@@ -40,7 +40,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  type RefObject,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
 import type {
@@ -57,8 +56,7 @@ import {
   type CodeHighlighterOptions,
 } from '../../lib/code-view-options.ts';
 import {
-  collectFixedHeightConnectors,
-  collectWrappedConnectors,
+  collectVisibleConnectors,
   connectorsMatch,
   paintConnectedBridgeCanvas,
   resolveConnectorPalette,
@@ -71,9 +69,14 @@ import {
   buildSplitSideHeaderInfo,
   computeSplitColumnsLayout,
   estimateConnectedDiffLayout,
+  estimateWrappedBlockLayout,
+  findConnectedLineLocation,
   getContextDeletionLineMap,
   growHunkExpansionRegion,
   partitionPoint,
+  updateWrappedOffsets,
+  wrappedBlockHeight,
+  wrappedRowAt,
   type BlockFoldRow,
   type BlockLineRow,
   type BlockSideRow,
@@ -84,6 +87,7 @@ import {
   type SplitColumnsLayout,
   type SplitSide,
   type SplitSideHeaderInfo,
+  type WrappedBlockLayout,
 } from '../../lib/connected-split-diff.ts';
 import {
   getCachedHighlightedDiffLines,
@@ -93,6 +97,7 @@ import {
   type LineSearchHighlight,
   type SyntaxTokenRun,
 } from '../../lib/connected-split-highlight.ts';
+import type { ActiveCommentLineHighlight } from '../../lib/review-comments.ts';
 import type { CodiffPreferences, ReviewSource } from '../../types.ts';
 
 const DEFAULT_FALLBACK_VIEWPORT_WIDTH = 960;
@@ -109,8 +114,15 @@ const CARD_UNMOUNT_MARGIN_PX = 3200;
 const HIGHLIGHT_DEFER_MS = 24;
 const MAX_SEARCH_MATCHES = 10_000;
 
+type ViewportMetrics = {
+  charWidth: number;
+  fontSize: number;
+  height: number;
+  width: number;
+};
+
 type ScrollViewportSnapshot = {
-  scrollerBottom: number;
+  measure: boolean;
   scrollerTop: number;
   scrollTop: number;
   viewportHeight: number;
@@ -118,7 +130,7 @@ type ScrollViewportSnapshot = {
 
 type ScrollSubscriber = {
   read: (snapshot: ScrollViewportSnapshot) => void;
-  write: () => void;
+  write: (snapshot: ScrollViewportSnapshot) => void;
 };
 
 type ConnectedSearchMatch = {
@@ -138,10 +150,13 @@ type NormalizedSelectionRange = {
   start: number;
 };
 
+type WrappedLayouts = ReadonlyMap<ConnectedBlock, WrappedBlockLayout>;
+
 type CardLayoutSnapshot = {
   document: ConnectedDiffDocument<ReviewAnnotationMetadata>;
   segmentOffsets: ReadonlyArray<number>;
   sideHeaderHeight: number;
+  wrapped?: WrappedLayouts;
 };
 
 type MeasuredCardHeight = {
@@ -149,10 +164,11 @@ type MeasuredCardHeight = {
   key: string;
 };
 
+type CardScrollTarget = Exclude<CodeViewScrollTarget, { type: 'position' }>;
+
 type CardGeometry = {
   heights: ReadonlyArray<number>;
   indexById: ReadonlyMap<string, number>;
-  topById: ReadonlyMap<string, number>;
   tops: ReadonlyArray<number>;
   totalHeight: number;
 };
@@ -163,6 +179,7 @@ type ExpandedHunksEntry = {
 };
 
 type ConnectedSplitDiffViewProps = {
+  activeCommentHighlight?: ActiveCommentLineHighlight | null;
   className?: string;
   containerRef?: (node: HTMLDivElement | null) => void;
   diffLineHeight?: number;
@@ -358,7 +375,7 @@ function estimateCardHeight(
   return (
     headerHeight +
     SIDE_HEADER_HEIGHT +
-    layout.curve.totalHeight(rowHeight, effectiveVp) +
+    layout.metrics.totalHeight(rowHeight, effectiveVp) +
     annotationsCount * 120
   );
 }
@@ -368,7 +385,6 @@ function getMeasureKey(
   headerHeight: number,
   rowHeight: number,
   wordWrap: boolean,
-  cardWidth: number,
   expandUnchanged: boolean,
   collapsedContextThreshold: number,
   canHydrateContext: boolean,
@@ -379,7 +395,9 @@ function getMeasureKey(
     item.type === 'diff'
       ? `${item.fileDiff.isPartial ? 1 : 0}:${item.fileDiff.hunks.length}:${item.fileDiff.deletionLines.length}:${item.fileDiff.additionLines.length}:${getExpandedHunksDigest(expandedHunks)}`
       : '';
-  return `${item.version ?? ''}:${item.collapsed ? 1 : 0}:${wordWrap ? Math.round(cardWidth) : 0}:${rowHeight}:${headerHeight}:${expandUnchanged ? 1 : 0}:${collapsedContextThreshold}:${canHydrateContext ? 1 : 0}:${annotationsCount}:${diffDigest}`;
+  // Retain the last measured height across width and font changes. If the
+  // card's size stays the same, ResizeObserver won't report it again.
+  return `${item.version ?? ''}:${item.collapsed ? 1 : 0}:${wordWrap ? 1 : 0}:${rowHeight}:${headerHeight}:${expandUnchanged ? 1 : 0}:${collapsedContextThreshold}:${canHydrateContext ? 1 : 0}:${annotationsCount}:${diffDigest}`;
 }
 
 function findVisibleCardRange(
@@ -409,9 +427,46 @@ function findVisibleCardRange(
   return [startIndex, endIndex];
 }
 
+// Keep focused editors, selections and pending jump targets mounted in document order.
+// A contiguous run of skipped cards needs just one spacer, including its internal gaps.
+function getFeedEntries(
+  geometry: CardGeometry,
+  start: number,
+  end: number,
+  pinned: ReadonlyArray<string | null | undefined>,
+) {
+  const indices = new Set<number>();
+  for (let index = start; index < end; index++) {
+    indices.add(index);
+  }
+  for (const id of pinned) {
+    const index = id == null ? undefined : geometry.indexById.get(id);
+    if (index != null) {
+      indices.add(index);
+    }
+  }
+
+  const entries: Array<number | { height: number; start: number }> = [];
+  let cursor = 0;
+  const addSpacer = (until: number) => {
+    if (cursor < until) {
+      const bottom = geometry.tops[until - 1]! + geometry.heights[until - 1]!;
+      entries.push({ height: bottom - geometry.tops[cursor]!, start: cursor });
+    }
+  };
+  for (const index of [...indices].sort((a, b) => a - b)) {
+    addSpacer(index);
+    entries.push(index);
+    cursor = index + 1;
+  }
+  addSpacer(geometry.tops.length);
+  return entries;
+}
+
 const SplitCodeRow = memo(function SplitCodeRow({
   changeInlineBg,
   enableGutterUtility,
+  isCommentLine,
   isSelected,
   isSelectionEnd,
   line,
@@ -423,6 +478,7 @@ const SplitCodeRow = memo(function SplitCodeRow({
 }: {
   changeInlineBg?: string;
   enableGutterUtility: boolean;
+  isCommentLine: boolean;
   isSelected: boolean;
   isSelectionEnd: boolean;
   line: BlockLineRow;
@@ -454,6 +510,7 @@ const SplitCodeRow = memo(function SplitCodeRow({
       className={`connected-diff-gutter${line.changeKind ? ' is-changed' : ''}${
         isSelected ? ' is-selected' : ''
       }`}
+      data-codiff-comment-line={isCommentLine ? '' : undefined}
       data-column-number={line.lineNumber}
       data-line-type={lineType}
       data-selected-line={isSelected ? '' : undefined}
@@ -467,7 +524,7 @@ const SplitCodeRow = memo(function SplitCodeRow({
           type="button"
         />
       ) : null}
-      <span className="connected-diff-line-number">{line.lineNumber}</span>
+      {line.lineNumber}
     </div>
   );
 
@@ -476,6 +533,7 @@ const SplitCodeRow = memo(function SplitCodeRow({
       className={`connected-diff-code-cell${wordWrap ? ' is-wrapped' : ''}${
         isSelected ? ' is-selected' : ''
       }`}
+      data-codiff-comment-line={isCommentLine ? '' : undefined}
       data-line={line.lineNumber}
       data-line-type={lineType}
       data-selected-line={isSelected ? '' : undefined}
@@ -553,6 +611,28 @@ const SplitCodeRow = memo(function SplitCodeRow({
       )}
     </div>
   );
+});
+
+// Window boundaries are quantized to these chunks. Scrolling only needs
+// to build React elements for newly exposed chunks on either side.
+const SplitRowChunk = memo(function SplitRowChunk({
+  end,
+  renderRow,
+  rows,
+  side,
+  start,
+}: {
+  end: number;
+  renderRow: (side: SplitSide, row: BlockSideRow, localIx: number) => ReactNode;
+  rows: ReadonlyArray<BlockSideRow>;
+  side: SplitSide;
+  start: number;
+}) {
+  const children: Array<ReactNode> = [];
+  for (let i = start; i < end; i++) {
+    children.push(renderRow(side, rows[i]!, i));
+  }
+  return children;
 });
 
 const SplitFoldRow = memo(function SplitFoldRow({
@@ -698,7 +778,10 @@ type RowWindow = {
   rightStart: number;
 };
 
+const emptyRowWindow: RowWindow = { leftEnd: 0, leftStart: 0, rightEnd: 0, rightStart: 0 };
+
 type LastPaintedCanvasState = {
+  block: ConnectedBlock;
   canvasTop: number;
   connectors: ReadonlyArray<PaintedConnector>;
   dpr: number;
@@ -706,10 +789,13 @@ type LastPaintedCanvasState = {
   leftBaseY: number;
   palette: ConnectorPalette;
   rightBaseY: number;
+  rowHeight: number;
   width: number;
+  wrapped?: WrappedBlockLayout;
 };
 
 const ConnectedBlockView = memo(function ConnectedBlockView({
+  activeCommentHighlight,
   block,
   cols,
   enableGutterUtility,
@@ -724,16 +810,16 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
   onGutterUtilityClick,
   onHorizontalWheel,
   onLineClick,
+  onWrappedLayout,
   palette,
   rowHeight,
-  scrollContainerRef,
-  scrollerRectRef,
   searchHighlightsBySideLine,
   selectedRange,
   subscribeScroll,
   viewportHeight,
-  wordWrap,
+  wrapped,
 }: {
+  activeCommentHighlight: ActiveCommentLineHighlight | null;
   block: ConnectedBlock;
   cols: SplitColumnsLayout;
   enableGutterUtility: boolean;
@@ -753,16 +839,16 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
     event: ReactMouseEvent<HTMLDivElement>,
     lineElement: HTMLElement,
   ) => void;
+  onWrappedLayout: (block: ConnectedBlock, layout: WrappedBlockLayout) => void;
   palette: ConnectorPalette;
   rowHeight: number;
-  scrollContainerRef: RefObject<HTMLDivElement | null>;
-  scrollerRectRef: RefObject<{ bottom: number; height: number; top: number } | null>;
   searchHighlightsBySideLine: LineMatchMap | undefined;
   selectedRange: NormalizedSelectionRange | null;
   subscribeScroll: (listener: ScrollSubscriber) => () => void;
   viewportHeight: number;
-  wordWrap: boolean;
+  wrapped?: WrappedBlockLayout;
 }) {
+  const wordWrap = wrapped != null;
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasCtxRef = useRef<{
@@ -775,19 +861,17 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
   const lastCanvasTopRef = useRef<number>(-1);
   const lastLeftBaseYRef = useRef<number>(0);
   const lastRightBaseYRef = useRef<number>(0);
-  const pendingScrollReadRef = useRef<{
-    hasLayout: boolean;
-    hostTop: number;
-    scrollerTop: number;
-    viewportHeight: number;
-  } | null>(null);
+  const blockTopRef = useRef<number | null>(null);
+  const lastViewportRef = useRef<ScrollViewportSnapshot | null>(null);
 
   const hasConnectors = block.groups.length > 0 || block.foldConnectors.length > 0;
   const effectiveViewportHeight = Math.max(
     rowHeight * 4,
     (viewportHeight > 0 ? viewportHeight : DEFAULT_FALLBACK_VIEWPORT_HEIGHT) - headerOffset,
   );
-  const totalHeight = block.curve.totalHeight(rowHeight, effectiveViewportHeight);
+  const totalHeight = wrapped
+    ? wrappedBlockHeight(wrapped)
+    : block.curve.totalHeight(rowHeight, effectiveViewportHeight);
   const usesDualScroll =
     !wordWrap && block.curve.usesDualScroll(rowHeight, effectiveViewportHeight);
 
@@ -806,108 +890,49 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
   const maxCanvasTop = Math.max(0, totalHeight - canvasBoxHeight);
   const canvasIsMovable = maxCanvasTop > 0;
 
-  // Initial row window computed without touching refs (React Compiler clean).
-  const initialWindow = useMemo<RowWindow>(() => {
-    const leftLen = block.leftRows.length;
-    const rightLen = block.rightRows.length;
-    if (wordWrap || totalHeight <= effectiveViewportHeight * 1.5) {
-      return {
-        leftEnd: leftLen,
-        leftStart: 0,
-        rightEnd: rightLen,
-        rightStart: 0,
-      };
+  // Mount the shell first. The feed measures all new blocks together before paint,
+  // so even jumps deep into a file only build the rows that will actually be shown.
+  const [rowWindow, setRowWindow] = useState(emptyRowWindow);
+  const requestedWindow = useRef(emptyRowWindow);
+  const updateRowWindow = useCallback((next: RowWindow) => {
+    const current = requestedWindow.current;
+    if (
+      current.leftStart !== next.leftStart ||
+      current.leftEnd !== next.leftEnd ||
+      current.rightStart !== next.rightStart ||
+      current.rightEnd !== next.rightEnd
+    ) {
+      requestedWindow.current = next;
+      setRowWindow(next);
     }
-    const visBottom = Math.min(
-      totalHeight,
-      effectiveViewportHeight + rowHeight * ROW_WINDOW_OVERSCAN,
-    );
-    return {
-      leftEnd: quantizeWindowEnd(Math.ceil(visBottom / rowHeight), leftLen),
-      leftStart: 0,
-      rightEnd: quantizeWindowEnd(Math.ceil(visBottom / rowHeight), rightLen),
-      rightStart: 0,
-    };
-  }, [
-    block.leftRows.length,
-    block.rightRows.length,
-    effectiveViewportHeight,
-    rowHeight,
-    totalHeight,
-    wordWrap,
-  ]);
+  }, []);
 
-  const windowKey = `${block.id}:${block.leftRows.length}:${block.rightRows.length}:${Math.round(totalHeight)}:${Math.round(effectiveViewportHeight)}:${wordWrap ? 1 : 0}`;
-  const [scrolledWindow, setScrolledWindow] = useState<{
-    key: string;
-    window: RowWindow;
-  } | null>(null);
-  const rowWindow = scrolledWindow?.key === windowKey ? scrolledWindow.window : initialWindow;
+  const readForScroll = useCallback((snapshot: ScrollViewportSnapshot) => {
+    // A block's position in the document is stable between layout changes.
+    if (snapshot.measure || blockTopRef.current == null) {
+      const rect = hostRef.current?.getBoundingClientRect();
+      blockTopRef.current =
+        rect && rect.height > 0 ? rect.top - snapshot.scrollerTop + snapshot.scrollTop : null;
+    }
+  }, []);
 
-  // Phase 1 (read-only): measure host position with zero DOM writes to avoid forced reflows.
-  const readForScroll = useCallback(
-    (snapshot: ScrollViewportSnapshot) => {
-      if (wordWrap) {
-        return;
-      }
-      const host = hostRef.current;
-      if (!host) {
-        pendingScrollReadRef.current = null;
-        return;
-      }
-      const hostRect = host.getBoundingClientRect();
-      pendingScrollReadRef.current = {
-        hasLayout: snapshot.viewportHeight > 0 && hostRect.height > 0,
-        hostTop: hostRect.top,
-        scrollerTop: snapshot.scrollerTop,
-        viewportHeight: snapshot.viewportHeight,
-      };
-    },
-    [wordWrap],
-  );
-
-  // Phase 2 (write-only): transforms dual-scroll layers + repaints overscanned 48px bridge canvas
-  // ONLY when quantized buffer edges or dual-scroll base offsets actually move.
   const writeForScroll = useCallback(
-    (forceRepaint = false) => {
-      if (wordWrap) {
-        return;
-      }
-      const measured = pendingScrollReadRef.current;
-      if (!measured) {
-        return;
-      }
-
-      const { hasLayout, hostTop, scrollerTop, viewportHeight: measuredVpH } = measured;
-      const blockTopInViewport = hasLayout ? hostTop - scrollerTop : 0;
-      const blockBottomInViewport = blockTopInViewport + totalHeight;
+    (snapshot: ScrollViewportSnapshot) => {
+      lastViewportRef.current = snapshot;
+      const top = blockTopRef.current;
+      const blockTopInViewport = top == null ? 0 : top - snapshot.scrollTop;
       const isOffscreen =
-        hasLayout &&
-        (blockBottomInViewport < -BLOCK_CULL_MARGIN_PX ||
-          blockTopInViewport > measuredVpH + BLOCK_CULL_MARGIN_PX);
+        top != null &&
+        (blockTopInViewport + totalHeight < -BLOCK_CULL_MARGIN_PX ||
+          blockTopInViewport > snapshot.viewportHeight + BLOCK_CULL_MARGIN_PX);
 
       if (isOffscreen) {
-        setScrolledWindow((previous) => {
-          const current = previous?.key === windowKey ? previous.window : null;
-          if (
-            current &&
-            current.leftStart === 0 &&
-            current.leftEnd === 0 &&
-            current.rightStart === 0 &&
-            current.rightEnd === 0
-          ) {
-            return previous;
-          }
-          return {
-            key: windowKey,
-            window: { leftEnd: 0, leftStart: 0, rightEnd: 0, rightStart: 0 },
-          };
-        });
+        updateRowWindow(emptyRowWindow);
         return;
       }
 
       const maxS = Math.max(0, totalHeight - effectiveViewportHeight);
-      const offsetInBlock = hasLayout ? headerOffset - blockTopInViewport : 0;
+      const offsetInBlock = top != null ? headerOffset - blockTopInViewport : 0;
       const sPx = usesDualScroll ? Math.max(0, Math.min(maxS, offsetInBlock)) : 0;
       const [leftBaseY, rightBaseY] = usesDualScroll
         ? block.curve.sideBaseYs(sPx, rowHeight, effectiveViewportHeight)
@@ -915,15 +940,12 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
 
       // Move dual-scroll columns imperatively (zero React re-render!).
       const leftLayer = leftColRef.current;
-      if (leftLayer && (forceRepaint || Math.abs(lastLeftBaseYRef.current - leftBaseY) >= 0.25)) {
+      if (leftLayer && Math.abs(lastLeftBaseYRef.current - leftBaseY) >= 0.25) {
         lastLeftBaseYRef.current = leftBaseY;
         leftLayer.style.transform = leftBaseY === 0 ? '' : `translate3d(0, ${leftBaseY}px, 0)`;
       }
       const rightLayer = rightColRef.current;
-      if (
-        rightLayer &&
-        (forceRepaint || Math.abs(lastRightBaseYRef.current - rightBaseY) >= 0.25)
-      ) {
+      if (rightLayer && Math.abs(lastRightBaseYRef.current - rightBaseY) >= 0.25) {
         lastRightBaseYRef.current = rightBaseY;
         rightLayer.style.transform = rightBaseY === 0 ? '' : `translate3d(0, ${rightBaseY}px, 0)`;
       }
@@ -944,7 +966,6 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
           const desiredBot = Math.min(totalHeight, visBot + safetyPad);
           const prevTop = lastCanvasTopRef.current;
           if (
-            !forceRepaint &&
             prevTop >= 0 &&
             prevTop <= maxCanvasTop &&
             prevTop <= desiredTop &&
@@ -957,7 +978,8 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
           }
         }
 
-        if (forceRepaint || lastCanvasTopRef.current !== canvasTop) {
+        const newCanvas = canvasCtxRef.current?.canvas !== canvas;
+        if (newCanvas || lastCanvasTopRef.current !== canvasTop) {
           lastCanvasTopRef.current = canvasTop;
           canvas.style.transform = canvasTop === 0 ? '' : `translate3d(0, ${canvasTop}px, 0)`;
         }
@@ -973,11 +995,13 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
           canvas.height = pixelHeight;
         }
 
-        const prev = lastPaintedRef.current;
+        const prev = newCanvas ? null : lastPaintedRef.current;
         const needsCheck =
-          forceRepaint ||
           sizeChanged ||
           !prev ||
+          prev.block !== block ||
+          prev.wrapped !== wrapped ||
+          prev.rowHeight !== rowHeight ||
           prev.canvasTop !== canvasTop ||
           prev.dpr !== dpr ||
           prev.width !== width ||
@@ -987,7 +1011,7 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
           Math.abs(prev.rightBaseY - rightBaseY) >= 0.05;
 
         if (needsCheck) {
-          const connectors = collectFixedHeightConnectors({
+          const connectors = collectVisibleConnectors({
             blockBotInCanvas: totalHeight - canvasTop,
             blockTopInCanvas: -canvasTop,
             canvasHeight: height,
@@ -997,10 +1021,10 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
             palette,
             rightOriginY: rightBaseY - canvasTop,
             rowHeight,
+            wrapped,
           });
 
           if (
-            forceRepaint ||
             sizeChanged ||
             !prev ||
             prev.dpr !== dpr ||
@@ -1021,6 +1045,7 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
               ctx.setTransform?.(dpr, 0, 0, dpr, 0, 0);
               paintConnectedBridgeCanvas(ctx, width, height, connectors);
               lastPaintedRef.current = {
+                block,
                 canvasTop,
                 connectors,
                 dpr,
@@ -1028,15 +1053,20 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
                 leftBaseY,
                 palette,
                 rightBaseY,
+                rowHeight,
                 width,
+                wrapped,
               };
             }
           } else {
             lastPaintedRef.current = {
               ...prev,
+              block,
               canvasTop,
               leftBaseY,
               rightBaseY,
+              rowHeight,
+              wrapped,
             };
           }
         }
@@ -1057,189 +1087,84 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
         const pad = rowHeight * ROW_WINDOW_OVERSCAN;
         const visTop = Math.max(0, offsetInBlock - pad);
         const visBottom = Math.min(totalHeight, offsetInBlock + effectiveViewportHeight + pad);
-        nextWindow = {
-          leftEnd: quantizeWindowEnd(Math.ceil((visBottom - leftBaseY) / rowHeight), leftLen),
-          leftStart: quantizeWindowStart(Math.floor((visTop - leftBaseY) / rowHeight), leftLen),
-          rightEnd: quantizeWindowEnd(Math.ceil((visBottom - rightBaseY) / rowHeight), rightLen),
-          rightStart: quantizeWindowStart(Math.floor((visTop - rightBaseY) / rowHeight), rightLen),
-        };
+        nextWindow = wrapped
+          ? {
+              leftEnd: quantizeWindowEnd(wrappedRowAt(wrapped.deletions, visBottom) + 1, leftLen),
+              leftStart: quantizeWindowStart(wrappedRowAt(wrapped.deletions, visTop), leftLen),
+              rightEnd: quantizeWindowEnd(wrappedRowAt(wrapped.additions, visBottom) + 1, rightLen),
+              rightStart: quantizeWindowStart(wrappedRowAt(wrapped.additions, visTop), rightLen),
+            }
+          : {
+              leftEnd: quantizeWindowEnd(Math.ceil((visBottom - leftBaseY) / rowHeight), leftLen),
+              leftStart: quantizeWindowStart(Math.floor((visTop - leftBaseY) / rowHeight), leftLen),
+              rightEnd: quantizeWindowEnd(
+                Math.ceil((visBottom - rightBaseY) / rowHeight),
+                rightLen,
+              ),
+              rightStart: quantizeWindowStart(
+                Math.floor((visTop - rightBaseY) / rowHeight),
+                rightLen,
+              ),
+            };
       }
 
-      setScrolledWindow((previous) => {
-        const current = previous?.key === windowKey ? previous.window : initialWindow;
-        if (
-          previous?.key === windowKey &&
-          current.leftStart === nextWindow.leftStart &&
-          current.leftEnd === nextWindow.leftEnd &&
-          current.rightStart === nextWindow.rightStart &&
-          current.rightEnd === nextWindow.rightEnd
-        ) {
-          return previous;
-        }
-        if (
-          previous == null &&
-          initialWindow.leftStart === nextWindow.leftStart &&
-          initialWindow.leftEnd === nextWindow.leftEnd &&
-          initialWindow.rightStart === nextWindow.rightStart &&
-          initialWindow.rightEnd === nextWindow.rightEnd
-        ) {
-          return previous;
-        }
-        return { key: windowKey, window: nextWindow };
-      });
+      updateRowWindow(nextWindow);
     },
     [
-      block.curve,
-      block.foldConnectors,
-      block.groups,
-      block.leftRows.length,
-      block.rightRows.length,
+      block,
       canvasBoxHeight,
       cols.bridgeWidth,
       effectiveViewportHeight,
       hasConnectors,
       headerOffset,
-      initialWindow,
       maxCanvasTop,
       palette,
       rowHeight,
       totalHeight,
+      updateRowWindow,
       usesDualScroll,
-      windowKey,
-      wordWrap,
+      wrapped,
     ],
   );
 
-  // Initial synchronous canvas paint on mount/geometry/theme change (zero flicker).
   useLayoutEffect(() => {
-    if (wordWrap) {
-      return;
+    // A local wrap measurement can change the window without re-rendering the feed.
+    if (wrapped && lastViewportRef.current) {
+      writeForScroll(lastViewportRef.current);
     }
-    const scroller = scrollContainerRef.current;
-    const cachedRect = scrollerRectRef.current;
-    const scrollerRect =
-      cachedRect && cachedRect.height > 0 ? cachedRect : scroller?.getBoundingClientRect();
-    const snapshot: ScrollViewportSnapshot = {
-      scrollerBottom: scrollerRect?.bottom ?? effectiveViewportHeight,
-      scrollerTop: scrollerRect?.top ?? 0,
-      scrollTop: scroller?.scrollTop ?? 0,
-      viewportHeight: scrollerRect?.height ?? 0,
-    };
-    readForScroll(snapshot);
-    writeForScroll(true);
-  }, [
-    effectiveViewportHeight,
-    readForScroll,
-    scrollContainerRef,
-    scrollerRectRef,
-    wordWrap,
-    writeForScroll,
-  ]);
+    return subscribeScroll({ read: readForScroll, write: writeForScroll });
+  }, [readForScroll, subscribeScroll, wrapped, writeForScroll]);
 
-  useEffect(() => {
-    if (wordWrap) {
-      return;
-    }
-    return subscribeScroll({
-      read: readForScroll,
-      write: () => writeForScroll(false),
-    });
-  }, [readForScroll, subscribeScroll, wordWrap, writeForScroll]);
-
-  // Measure actual wrapped row bounds and repaint pixel-exact wrapped Bézier connectors.
-  const paintWrappedCanvas = useCallback(() => {
-    if (!wordWrap || !hasConnectors) {
-      return;
-    }
-    const host = hostRef.current;
-    const canvas = canvasRef.current;
-    const leftCol = leftColRef.current;
-    const rightCol = rightColRef.current;
-    if (!host || !canvas || !leftCol || !rightCol) {
-      return;
-    }
-    const width = Math.max(1, Math.round(cols.bridgeWidth));
-    const height = Math.max(
-      1,
-      Math.ceil(Math.max(leftCol.offsetHeight, rightCol.offsetHeight, host.clientHeight)),
-    );
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const pixelWidth = Math.round(width * dpr);
-    const pixelHeight = Math.round(height * dpr);
-    if (canvas.width !== pixelWidth) {
-      canvas.width = pixelWidth;
-    }
-    if (canvas.height !== pixelHeight) {
-      canvas.height = pixelHeight;
-    }
-    canvas.style.height = `${height}px`;
-    let ctx = canvasCtxRef.current?.canvas === canvas ? canvasCtxRef.current.ctx : null;
-    if (!ctx) {
-      const acquired = canvas.getContext('2d');
-      if (acquired) {
-        canvasCtxRef.current = { canvas, ctx: acquired };
-        ctx = acquired;
-      }
-    }
-    if (!ctx || typeof ctx.clearRect !== 'function' || typeof ctx.beginPath !== 'function') {
-      return;
-    }
-    ctx.setTransform?.(dpr, 0, 0, dpr, 0, 0);
-
-    const measureColumn = (column: HTMLElement): Array<readonly [number, number] | undefined> => {
-      const bounds: Array<readonly [number, number] | undefined> = [];
-      for (const child of Array.from(column.children)) {
-        const el = child as HTMLElement;
-        if (typeof el.offsetTop === 'number' && typeof el.offsetHeight === 'number') {
-          bounds.push([el.offsetTop, el.offsetTop + el.offsetHeight]);
-        }
-      }
-      return bounds;
-    };
-
-    const leftBounds = measureColumn(leftCol);
-    const rightBounds = measureColumn(rightCol);
-    const connectors = collectWrappedConnectors({
-      blockHeight: height,
-      foldConnectors: block.foldConnectors,
-      groups: block.groups,
-      leftBounds,
-      leftCount: block.leftRows.length,
-      palette,
-      rightBounds,
-      rightCount: block.rightRows.length,
-    });
-    paintConnectedBridgeCanvas(ctx, width, height, connectors);
-  }, [
-    block.foldConnectors,
-    block.groups,
-    block.leftRows.length,
-    block.rightRows.length,
-    cols.bridgeWidth,
-    hasConnectors,
-    palette,
-    wordWrap,
-  ]);
-
+  // Wrapped columns keep normal text flow inside the window. Read the visible
+  // rows together, then correct the estimates used for both scrolling and paint.
   useLayoutEffect(() => {
-    if (!wordWrap || !hasConnectors) {
+    const left = leftColRef.current;
+    const right = rightColRef.current;
+    if (!wrapped || !left || !right || rowWindow === emptyRowWindow) {
       return;
     }
-    paintWrappedCanvas();
-    const host = hostRef.current;
-    if (!host || typeof ResizeObserver === 'undefined') {
+    const heights = (column: HTMLElement) =>
+      Array.from(column.children, (child) => (child as HTMLElement).offsetHeight);
+    const measure = () => {
+      const deletions = updateWrappedOffsets(wrapped.deletions, rowWindow.leftStart, heights(left));
+      const additions = updateWrappedOffsets(
+        wrapped.additions,
+        rowWindow.rightStart,
+        heights(right),
+      );
+      if (deletions !== wrapped.deletions || additions !== wrapped.additions) {
+        onWrappedLayout(block, { additions, deletions });
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
       return;
     }
-    const observer = new ResizeObserver(paintWrappedCanvas);
-    observer.observe(host);
-    if (leftColRef.current) {
-      observer.observe(leftColRef.current);
-    }
-    if (rightColRef.current) {
-      observer.observe(rightColRef.current);
-    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(left);
+    observer.observe(right);
     return () => observer.disconnect();
-  }, [hasConnectors, paintWrappedCanvas, wordWrap]);
+  }, [block, highlighted, onWrappedLayout, rowWindow, searchHighlightsBySideLine, wrapped]);
 
   const handleWheel = useCallback(
     (event: ReactWheelEvent<HTMLDivElement>) => {
@@ -1343,173 +1268,139 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
     [enableLineSelection, onDragSelection],
   );
 
-  const renderSideRow = (
-    side: SplitSide,
-    row: BlockSideRow,
-    localIx: number,
-    top: number | undefined,
-  ) => {
-    if (row.type === 'fold') {
+  const renderSideRow = useCallback(
+    (side: SplitSide, row: BlockSideRow, localIx: number) => {
+      const top = wordWrap ? undefined : localIx * rowHeight;
+      if (row.type === 'fold') {
+        return (
+          <SplitFoldRow
+            expansionLineCount={expansionLineCount}
+            isLoading={loadingFoldHunkIndex === row.hunkIndex}
+            key={localIx}
+            row={row}
+            side={side}
+            top={top}
+          />
+        );
+      }
+
+      const tokenList =
+        side === 'deletions'
+          ? (highlighted?.deletionLines[row.lineIndex] ?? emptySyntaxTokens)
+          : (highlighted?.additionLines[row.lineIndex] ?? emptySyntaxTokens);
+      const searchHighlights =
+        searchHighlightsBySideLine?.get(`${side}:${row.lineNumber}`) ?? emptySearchHighlights;
+      const changeInlineBg =
+        row.changeKind === 'modified'
+          ? palette.modified.inlineBg
+          : row.changeKind === 'added'
+            ? palette.added.inlineBg
+            : row.changeKind === 'deleted'
+              ? palette.deleted.inlineBg
+              : undefined;
+      const isCommentLine =
+        activeCommentHighlight?.side === side &&
+        row.lineNumber >=
+          Math.min(activeCommentHighlight.startLine, activeCommentHighlight.endLine) &&
+        row.lineNumber <=
+          Math.max(activeCommentHighlight.startLine, activeCommentHighlight.endLine);
+      const isSelected =
+        selectedRange != null &&
+        selectedRange.side === side &&
+        row.lineNumber >= selectedRange.start &&
+        row.lineNumber <= selectedRange.end;
+      const isSelectionEnd =
+        selectedRange != null &&
+        selectedRange.side === side &&
+        row.lineNumber === selectedRange.end;
+
       return (
-        <SplitFoldRow
-          expansionLineCount={expansionLineCount}
-          isLoading={loadingFoldHunkIndex === row.hunkIndex}
-          key={`f-${localIx}`}
-          row={row}
+        <SplitCodeRow
+          changeInlineBg={changeInlineBg}
+          enableGutterUtility={enableGutterUtility}
+          isCommentLine={isCommentLine}
+          isSelected={isSelected}
+          isSelectionEnd={isSelectionEnd}
+          key={localIx}
+          line={row}
+          searchHighlights={searchHighlights}
           side={side}
+          syntaxTokens={tokenList}
           top={top}
+          wordWrap={wordWrap}
         />
       );
+    },
+    [
+      activeCommentHighlight,
+      enableGutterUtility,
+      expansionLineCount,
+      highlighted,
+      loadingFoldHunkIndex,
+      palette,
+      rowHeight,
+      searchHighlightsBySideLine,
+      selectedRange,
+      wordWrap,
+    ],
+  );
+
+  const renderColumn = (side: SplitSide, start: number, end: number) => {
+    const left = side === 'deletions';
+    const rows = left ? block.leftRows : block.rightRows;
+    const limit = Math.min(end, rows.length);
+    const children: Array<ReactNode> = [];
+    for (let i = start; i < limit; i += ROW_WINDOW_CHUNK) {
+      children.push(
+        <SplitRowChunk
+          end={Math.min(i + ROW_WINDOW_CHUNK, limit)}
+          key={i}
+          renderRow={renderSideRow}
+          rows={rows}
+          side={side}
+          start={i}
+        />,
+      );
+    }
+    if (wordWrap || rowWindow === emptyRowWindow) {
+      return children;
     }
 
-    const tokenList =
-      side === 'deletions'
-        ? (highlighted?.deletionLines[row.lineIndex] ?? emptySyntaxTokens)
-        : (highlighted?.additionLines[row.lineIndex] ?? emptySyntaxTokens);
-    const searchHighlights =
-      searchHighlightsBySideLine?.get(`${side}:${row.lineNumber}`) ?? emptySearchHighlights;
-    const changeInlineBg =
-      row.changeKind === 'modified'
-        ? palette.modified.inlineBg
-        : row.changeKind === 'added'
-          ? palette.added.inlineBg
-          : row.changeKind === 'deleted'
-            ? palette.deleted.inlineBg
-            : undefined;
-    const isSelected =
-      selectedRange != null &&
-      selectedRange.side === side &&
-      row.lineNumber >= selectedRange.start &&
-      row.lineNumber <= selectedRange.end;
-    const isSelectionEnd =
-      selectedRange != null && selectedRange.side === side && row.lineNumber === selectedRange.end;
-
-    return (
-      <SplitCodeRow
-        changeInlineBg={changeInlineBg}
-        enableGutterUtility={enableGutterUtility}
-        isSelected={isSelected}
-        isSelectionEnd={isSelectionEnd}
-        key={`l-${localIx}`}
-        line={row}
-        searchHighlights={searchHighlights}
-        side={side}
-        syntaxTokens={tokenList}
-        top={top}
-        wordWrap={wordWrap}
-      />
-    );
-  };
-
-  if (wordWrap) {
-    return (
-      <div
-        className="connected-diff-block is-wrapped"
-        data-block-id={block.id}
-        onClick={handleBlockClick}
-        onPointerDown={handleBlockPointerDown}
-        onPointerMove={handleBlockPointerDrag}
-        onPointerOver={handleBlockPointerDrag}
-        ref={hostRef}
-      >
-        {hasConnectors ? (
-          <canvas
+    // The two columns can be thousands of rows apart. Each has its own
+    // monotonically increasing start index for the zero-length change rules.
+    const column = left ? 'leftStart' : 'rightStart';
+    const pinKind = left ? 'added' : 'deleted';
+    const first = partitionPoint(block.groups, (group) => group[column] < start);
+    for (let i = first; i < block.groups.length; i++) {
+      const group = block.groups[i]!;
+      if (group[column] > limit) {
+        break;
+      }
+      if (group.kind === pinKind) {
+        const top = Math.min(group[column] * rowHeight, Math.max(0, totalHeight - 1));
+        children.push(
+          <div
             aria-hidden
-            className="connected-diff-canvas"
-            ref={canvasRef}
-            style={{ left: cols.leftPaneWidth, width: cols.bridgeWidth }}
-          />
-        ) : null}
-        <div className="connected-diff-wrap-columns">
-          <div
-            className="connected-diff-column"
-            data-code=""
-            data-deletions=""
-            ref={leftColRef}
-            style={{ width: cols.leftPaneWidth }}
-          >
-            {block.leftRows.map((row, localIx) =>
-              renderSideRow('deletions', row, localIx, undefined),
-            )}
-          </div>
-          <div aria-hidden className="connected-diff-bridge" style={{ width: cols.bridgeWidth }} />
-          <div
-            className="connected-diff-column"
-            data-additions=""
-            data-code=""
-            ref={rightColRef}
-            style={{ width: cols.rightPaneWidth }}
-          >
-            {block.rightRows.map((row, localIx) =>
-              renderSideRow('additions', row, localIx, undefined),
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
+            className={`connected-diff-pin-rule is-${pinKind}`}
+            key={`pin-${i}`}
+            style={{ top }}
+          />,
+        );
+      }
+    }
+    return children;
+  };
 
   const rightX = cols.leftPaneWidth + cols.bridgeWidth;
   const clampedLeftStart = Math.min(rowWindow.leftStart, block.leftRows.length);
-  const clampedLeftEnd = Math.min(rowWindow.leftEnd, block.leftRows.length);
-  const leftVisible: Array<ReactNode> = [];
-  for (let localIx = clampedLeftStart; localIx < clampedLeftEnd; localIx += 1) {
-    leftVisible.push(
-      renderSideRow('deletions', block.leftRows[localIx]!, localIx, localIx * rowHeight),
-    );
-  }
-
   const clampedRightStart = Math.min(rowWindow.rightStart, block.rightRows.length);
-  const clampedRightEnd = Math.min(rowWindow.rightEnd, block.rightRows.length);
-  const rightVisible: Array<ReactNode> = [];
-  for (let localIx = clampedRightStart; localIx < clampedRightEnd; localIx += 1) {
-    rightVisible.push(
-      renderSideRow('additions', block.rightRows[localIx]!, localIx, localIx * rowHeight),
-    );
-  }
-
-  const leftPinRules: Array<ReactNode> = [];
-  const rightPinRules: Array<ReactNode> = [];
-  for (let idx = 0; idx < block.groups.length; idx += 1) {
-    const group = block.groups[idx]!;
-    if (
-      group.kind === 'added' &&
-      group.leftStart >= clampedLeftStart &&
-      group.leftStart <= clampedLeftEnd
-    ) {
-      const y = Math.min(Math.max(0, group.leftStart * rowHeight), Math.max(0, totalHeight - 1));
-      leftPinRules.push(
-        <div
-          aria-hidden
-          className="connected-diff-pin-rule is-added"
-          key={`pin-l-${idx}`}
-          style={{ top: y }}
-        />,
-      );
-    } else if (
-      group.kind === 'deleted' &&
-      group.rightStart >= clampedRightStart &&
-      group.rightStart <= clampedRightEnd
-    ) {
-      const y = Math.min(Math.max(0, group.rightStart * rowHeight), Math.max(0, totalHeight - 1));
-      rightPinRules.push(
-        <div
-          aria-hidden
-          className="connected-diff-pin-rule is-deleted"
-          key={`pin-r-${idx}`}
-          style={{ top: y }}
-        />,
-      );
-    }
-  }
-
   const sideLayerClass = usesDualScroll
     ? 'connected-diff-side-layer is-dual-scroll'
     : 'connected-diff-side-layer';
 
   return (
     <div
-      className="connected-diff-block"
+      className={`connected-diff-block${wordWrap ? ' is-wrapped' : ''}`}
       data-block-id={block.id}
       onClick={handleBlockClick}
       onPointerDown={handleBlockPointerDown}
@@ -1536,20 +1427,22 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
         data-code=""
         data-deletions=""
         ref={leftColRef}
-        style={{ left: 0, width: cols.leftPaneWidth }}
+        style={{ left: 0, top: wrapped?.deletions[clampedLeftStart], width: cols.leftPaneWidth }}
       >
-        {leftVisible}
-        {leftPinRules}
+        {renderColumn('deletions', clampedLeftStart, rowWindow.leftEnd)}
       </div>
       <div
         className={sideLayerClass}
         data-additions=""
         data-code=""
         ref={rightColRef}
-        style={{ left: rightX, width: cols.rightPaneWidth }}
+        style={{
+          left: rightX,
+          top: wrapped?.additions[clampedRightStart],
+          width: cols.rightPaneWidth,
+        }}
       >
-        {rightVisible}
-        {rightPinRules}
+        {renderColumn('additions', clampedRightStart, rowWindow.rightEnd)}
       </div>
     </div>
   );
@@ -1558,7 +1451,7 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
 // Isolated from `renderCustomHeader` and `isSelected` so scrolling across file
 // boundaries never reconciles diff bodies, blocks, or rows.
 const ConnectedDiffBody = memo(function ConnectedDiffBody({
-  cardWidth,
+  activeCommentHighlight,
   collapsedContextThreshold,
   enableGutterUtility,
   enableLineSelection,
@@ -1566,7 +1459,6 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
   expandUnchanged,
   expansionLineCount,
   fileDiff,
-  fontSize,
   headerHeight,
   highlighterOptions,
   isDark,
@@ -1583,16 +1475,14 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
   palette,
   renderAnnotation,
   rowHeight,
-  scrollContainerRef,
-  scrollerRectRef,
   searchHighlightsBySideLine,
   selectedRange,
   source,
   subscribeScroll,
-  viewportHeight,
+  viewport,
   wordWrap,
 }: {
-  cardWidth: number;
+  activeCommentHighlight: ActiveCommentLineHighlight | null;
   collapsedContextThreshold: number;
   enableGutterUtility: boolean;
   enableLineSelection: boolean;
@@ -1600,7 +1490,6 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
   expandUnchanged: boolean;
   expansionLineCount: number;
   fileDiff: FileDiffMetadata;
-  fontSize: number;
   headerHeight: number;
   highlighterOptions: CodeHighlighterOptions;
   isDark: boolean;
@@ -1641,13 +1530,11 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
   palette: ConnectorPalette;
   renderAnnotation?: ConnectedSplitDiffViewProps['renderAnnotation'];
   rowHeight: number;
-  scrollContainerRef: RefObject<HTMLDivElement | null>;
-  scrollerRectRef: RefObject<{ bottom: number; height: number; top: number } | null>;
   searchHighlightsBySideLine: LineMatchMap | undefined;
   selectedRange: SelectedLineRange | null;
   source: ReviewSource;
   subscribeScroll: (listener: ScrollSubscriber) => () => void;
-  viewportHeight: number;
+  viewport: ViewportMetrics;
   wordWrap: boolean;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -1731,43 +1618,56 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
     };
   }, [cachedHighlight, fileDiff, highlightKey, highlighterOptions, isDark]);
 
+  const { charWidth, fontSize, height: viewportHeight, width: cardWidth } = viewport;
   const effectiveWidth = Math.max(320, cardWidth || DEFAULT_FALLBACK_VIEWPORT_WIDTH);
   const cols = useMemo(
     () => computeSplitColumnsLayout(effectiveWidth, fontSize, document.lineNumberDigits),
     [document.lineNumberDigits, effectiveWidth, fontSize],
   );
 
-  // Estimate widest code line in this file so horizontal scrolling stops cleanly at the end.
-  const maxCodeWidth = useMemo(() => {
-    if (wordWrap) {
-      return 0;
+  const wrapEstimates = useMemo(() => {
+    if (!wordWrap || !cardWidth) {
+      return;
     }
-    let maxChars = 0;
+    const estimates = new Map<ConnectedBlock, WrappedBlockLayout>();
     for (const segment of document.segments) {
-      if (segment.type !== 'block') {
-        continue;
-      }
-      for (const row of segment.block.leftRows) {
-        if (row.type === 'line' && row.text.length > maxChars) {
-          maxChars = row.text.length;
-        }
-      }
-      for (const row of segment.block.rightRows) {
-        if (row.type === 'line' && row.text.length > maxChars) {
-          maxChars = row.text.length;
-        }
+      if (segment.type === 'block') {
+        estimates.set(
+          segment.block,
+          estimateWrappedBlockLayout(segment.block, cols, charWidth, rowHeight),
+        );
       }
     }
-    return Math.ceil(maxChars * fontSize * 0.62 + SPLIT_CODE_PAD_LEFT_PX + 28);
-  }, [document, fontSize, wordWrap]);
+    return estimates;
+  }, [cardWidth, charWidth, cols, document, rowHeight, wordWrap]);
+  const [measuredWrap, setMeasuredWrap] = useState<{
+    estimates: WrappedLayouts;
+    layouts: WrappedLayouts;
+  } | null>(null);
+  const wrapped =
+    measuredWrap && measuredWrap.estimates === wrapEstimates ? measuredWrap.layouts : wrapEstimates;
+  const handleWrappedLayout = useCallback(
+    (block: ConnectedBlock, layout: WrappedBlockLayout) => {
+      if (!wrapEstimates) {
+        return;
+      }
+      setMeasuredWrap((previous) => {
+        const layouts = new Map(
+          previous?.estimates === wrapEstimates ? previous.layouts : wrapEstimates,
+        );
+        layouts.set(block, layout);
+        return { estimates: wrapEstimates, layouts };
+      });
+    },
+    [wrapEstimates],
+  );
 
-  const maxHOffset = useMemo(() => {
-    if (wordWrap) {
-      return 0;
-    }
-    const codeColWidth = Math.min(cols.leftCodeWidth, cols.rightCodeWidth);
-    return Math.max(0, maxCodeWidth - codeColWidth);
-  }, [cols.leftCodeWidth, cols.rightCodeWidth, maxCodeWidth, wordWrap]);
+  const maxCodeWidth = Math.ceil(
+    document.maxLineLength * fontSize * 0.62 + SPLIT_CODE_PAD_LEFT_PX + 28,
+  );
+  const maxHOffset = wordWrap
+    ? 0
+    : Math.max(0, maxCodeWidth - Math.min(cols.leftCodeWidth, cols.rightCodeWidth));
 
   const applyHorizontalOffset = useCallback(
     (nextOffset: number, syncBar: boolean) => {
@@ -1861,7 +1761,10 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
     for (const segment of document.segments) {
       offsets.push(cursor);
       if (segment.type === 'block') {
-        cursor += segment.block.curve.totalHeight(rowHeight, effectiveViewport);
+        const wrap = wrapped?.get(segment.block);
+        cursor += wrap
+          ? wrappedBlockHeight(wrap)
+          : segment.block.curve.totalHeight(rowHeight, effectiveViewport);
       } else {
         cursor += 120;
       }
@@ -1870,11 +1773,21 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
       document,
       segmentOffsets: offsets,
       sideHeaderHeight: showSideHeader ? SIDE_HEADER_HEIGHT : 0,
+      wrapped,
     });
     return () => {
       onLayoutChange(item.id, null);
     };
-  }, [document, headerHeight, item.id, onLayoutChange, rowHeight, showSideHeader, viewportHeight]);
+  }, [
+    document,
+    headerHeight,
+    item.id,
+    onLayoutChange,
+    rowHeight,
+    showSideHeader,
+    viewportHeight,
+    wrapped,
+  ]);
 
   const selectionRangeNormalized = useMemo<NormalizedSelectionRange | null>(() => {
     if (!selectedRange) {
@@ -1958,6 +1871,7 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
           }
           return (
             <ConnectedBlockView
+              activeCommentHighlight={activeCommentHighlight}
               block={segment.block}
               cols={cols}
               enableGutterUtility={enableGutterUtility}
@@ -1973,15 +1887,14 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
               onGutterUtilityClick={handleRowGutterClick}
               onHorizontalWheel={handleHorizontalWheel}
               onLineClick={handleRowLineClick}
+              onWrappedLayout={handleWrappedLayout}
               palette={palette}
               rowHeight={rowHeight}
-              scrollContainerRef={scrollContainerRef}
-              scrollerRectRef={scrollerRectRef}
               searchHighlightsBySideLine={searchHighlightsBySideLine}
               selectedRange={selectionRangeNormalized}
               subscribeScroll={subscribeScroll}
               viewportHeight={viewportHeight}
-              wordWrap={wordWrap}
+              wrapped={wrapped?.get(segment.block)}
             />
           );
         })
@@ -2009,14 +1922,13 @@ const ConnectedDiffBody = memo(function ConnectedDiffBody({
 });
 
 const ConnectedDiffCard = memo(function ConnectedDiffCard({
-  cardWidth,
+  activeCommentHighlight,
   collapsedContextThreshold,
   enableGutterUtility,
   enableLineSelection,
   expandedHunks,
   expandUnchanged,
   expansionLineCount,
-  fontSize,
   headerHeight,
   highlighterOptions,
   isDark,
@@ -2037,23 +1949,20 @@ const ConnectedDiffCard = memo(function ConnectedDiffCard({
   renderAnnotation,
   renderCustomHeader,
   rowHeight,
-  scrollContainerRef,
-  scrollerRectRef,
   searchHighlightsBySideLine,
   selectedRange,
   source,
   subscribeScroll,
-  viewportHeight,
+  viewport,
   wordWrap,
 }: {
-  cardWidth: number;
+  activeCommentHighlight: ActiveCommentLineHighlight | null;
   collapsedContextThreshold: number;
   enableGutterUtility: boolean;
   enableLineSelection: boolean;
   expandedHunks: ReadonlyMap<number, HunkExpansionRegion>;
   expandUnchanged: boolean;
   expansionLineCount: number;
-  fontSize: number;
   headerHeight: number;
   highlighterOptions: CodeHighlighterOptions;
   isDark: boolean;
@@ -2101,13 +2010,11 @@ const ConnectedDiffCard = memo(function ConnectedDiffCard({
   renderAnnotation?: ConnectedSplitDiffViewProps['renderAnnotation'];
   renderCustomHeader?: ConnectedSplitDiffViewProps['renderCustomHeader'];
   rowHeight: number;
-  scrollContainerRef: RefObject<HTMLDivElement | null>;
-  scrollerRectRef: RefObject<{ bottom: number; height: number; top: number } | null>;
   searchHighlightsBySideLine: LineMatchMap | undefined;
   selectedRange: SelectedLineRange | null;
   source: ReviewSource;
   subscribeScroll: (listener: ScrollSubscriber) => () => void;
-  viewportHeight: number;
+  viewport: ViewportMetrics;
   wordWrap: boolean;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -2162,7 +2069,7 @@ const ConnectedDiffCard = memo(function ConnectedDiffCard({
 
       {!item.collapsed && item.type === 'diff' ? (
         <ConnectedDiffBody
-          cardWidth={cardWidth}
+          activeCommentHighlight={activeCommentHighlight}
           collapsedContextThreshold={collapsedContextThreshold}
           enableGutterUtility={enableGutterUtility}
           enableLineSelection={enableLineSelection}
@@ -2170,7 +2077,6 @@ const ConnectedDiffCard = memo(function ConnectedDiffCard({
           expandUnchanged={expandUnchanged}
           expansionLineCount={expansionLineCount}
           fileDiff={item.fileDiff}
-          fontSize={fontSize}
           headerHeight={headerHeight}
           highlighterOptions={highlighterOptions}
           isDark={isDark}
@@ -2187,13 +2093,11 @@ const ConnectedDiffCard = memo(function ConnectedDiffCard({
           palette={palette}
           renderAnnotation={renderAnnotation}
           rowHeight={rowHeight}
-          scrollContainerRef={scrollContainerRef}
-          scrollerRectRef={scrollerRectRef}
           searchHighlightsBySideLine={searchHighlightsBySideLine}
           selectedRange={selectedRange}
           source={source}
           subscribeScroll={subscribeScroll}
-          viewportHeight={viewportHeight}
+          viewport={viewport}
           wordWrap={wordWrap}
         />
       ) : null}
@@ -2470,6 +2374,7 @@ export const ConnectedSplitDiffView = forwardRef<
   ConnectedSplitDiffViewProps
 >(function ConnectedSplitDiffView(
   {
+    activeCommentHighlight,
     className,
     containerRef,
     diffLineHeight = DIFF_LINE_HEIGHT,
@@ -2494,7 +2399,8 @@ export const ConnectedSplitDiffView = forwardRef<
 ) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const codeViewHeaderRef = useRef<HTMLDivElement>(null);
-  const scrollerRectRef = useRef<{ bottom: number; height: number; top: number } | null>(null);
+  const fontSampleRef = useRef<HTMLSpanElement>(null);
+  const measuredGeometryRef = useRef<CardGeometry | null>(null);
   const itemsRef = useRef(items);
   const optionsRef = useRef(options);
   const onPostRenderRef = useRef(options.onPostRender);
@@ -2510,10 +2416,11 @@ export const ConnectedSplitDiffView = forwardRef<
   const scrollFrameRef = useRef<number | null>(null);
   const cardResizeObserverRef = useRef<ResizeObserver | null>(null);
 
-  const [viewportMetrics, setViewportMetrics] = useState({
+  const [viewportMetrics, setViewportMetrics] = useState<ViewportMetrics>({
+    charWidth: 0,
     fontSize: 13,
     height: DEFAULT_FALLBACK_VIEWPORT_HEIGHT,
-    width: DEFAULT_FALLBACK_VIEWPORT_WIDTH,
+    width: 0,
   });
   const [codeViewHeaderHeight, setCodeViewHeaderHeight] = useState(0);
   const [measuredHeights, setMeasuredHeights] = useState<ReadonlyMap<string, MeasuredCardHeight>>(
@@ -2583,7 +2490,6 @@ export const ConnectedSplitDiffView = forwardRef<
 
   const measureContextRef = useRef({
     canHydrateContext,
-    cardWidth: viewportMetrics.width,
     collapsedContextThreshold,
     expandUnchanged,
     headerHeight,
@@ -2593,7 +2499,6 @@ export const ConnectedSplitDiffView = forwardRef<
   useLayoutEffect(() => {
     measureContextRef.current = {
       canHydrateContext,
-      cardWidth: viewportMetrics.width,
       collapsedContextThreshold,
       expandUnchanged,
       headerHeight,
@@ -2606,7 +2511,6 @@ export const ConnectedSplitDiffView = forwardRef<
     diffLineHeight,
     expandUnchanged,
     headerHeight,
-    viewportMetrics.width,
     wordWrap,
   ]);
 
@@ -2619,6 +2523,7 @@ export const ConnectedSplitDiffView = forwardRef<
   );
 
   const subscribeScroll = useCallback((listener: ScrollSubscriber) => {
+    measuredGeometryRef.current = null;
     scrollListenersRef.current.add(listener);
     return () => {
       scrollListenersRef.current.delete(listener);
@@ -2657,41 +2562,48 @@ export const ConnectedSplitDiffView = forwardRef<
     ],
   );
 
+  const indexById = useMemo(() => {
+    const indices = new Map<string, number>();
+    for (let i = 0; i < items.length; i++) {
+      indices.set(items[i]!.id, i);
+    }
+    return indices;
+  }, [items]);
+
   const cardGeometry = useMemo<CardGeometry>(() => {
     const tops: Array<number> = new Array(items.length);
     const heights: Array<number> = new Array(items.length);
-    const topById = new Map<string, number>();
-    const indexById = new Map<string, number>();
     let y = codeViewHeaderHeight + paddingTop;
     for (let i = 0; i < items.length; i += 1) {
       const item = items[i]!;
-      const expandedEntry = item.type === 'diff' ? expandedHunksByItem.get(item.id) : undefined;
-      const expandedHunks =
-        item.type === 'diff' && expandedEntry?.fileDiff === item.fileDiff
-          ? expandedEntry.regions
-          : emptyExpansionRegions;
-      const measureKey = getMeasureKey(
-        item,
-        headerHeight,
-        diffLineHeight,
-        wordWrap,
-        viewportMetrics.width,
-        expandUnchanged,
-        collapsedContextThreshold,
-        canHydrateContext,
-        expandedHunks,
-      );
       const measured = measuredHeights.get(item.id);
-      const height =
-        measured && measured.key === measureKey ? measured.height : estimatedHeights[i]!;
+      let height = estimatedHeights[i]!;
+      if (measured) {
+        const expandedEntry = item.type === 'diff' ? expandedHunksByItem.get(item.id) : undefined;
+        const expandedHunks =
+          item.type === 'diff' && expandedEntry?.fileDiff === item.fileDiff
+            ? expandedEntry.regions
+            : emptyExpansionRegions;
+        const measureKey = getMeasureKey(
+          item,
+          headerHeight,
+          diffLineHeight,
+          wordWrap,
+          expandUnchanged,
+          collapsedContextThreshold,
+          canHydrateContext,
+          expandedHunks,
+        );
+        if (measured.key === measureKey) {
+          height = measured.height;
+        }
+      }
       tops[i] = y;
       heights[i] = height;
-      topById.set(item.id, y);
-      indexById.set(item.id, i);
       y += height + itemGap;
     }
     const totalHeight = Math.max(0, y - itemGap + paddingBottom);
-    return { heights, indexById, topById, tops, totalHeight };
+    return { heights, indexById, tops, totalHeight };
   }, [
     canHydrateContext,
     codeViewHeaderHeight,
@@ -2701,12 +2613,12 @@ export const ConnectedSplitDiffView = forwardRef<
     expandUnchanged,
     expandedHunksByItem,
     headerHeight,
+    indexById,
     itemGap,
     items,
     measuredHeights,
     paddingBottom,
     paddingTop,
-    viewportMetrics.width,
     wordWrap,
   ]);
 
@@ -2741,7 +2653,7 @@ export const ConnectedSplitDiffView = forwardRef<
     };
   }, [effectiveMountedEnd, effectiveMountedStart]);
 
-  // Single shared ResizeObserver tracking only the 1–4 mounted cards + optional header.
+  // Share one resize observer across mounted cards and the optional header.
   useLayoutEffect(() => {
     if (typeof ResizeObserver === 'undefined') {
       return;
@@ -2795,7 +2707,6 @@ export const ConnectedSplitDiffView = forwardRef<
             ctx.headerHeight,
             ctx.rowHeight,
             ctx.wordWrap,
-            ctx.cardWidth,
             ctx.expandUnchanged,
             ctx.collapsedContextThreshold,
             ctx.canHydrateContext,
@@ -2859,18 +2770,16 @@ export const ConnectedSplitDiffView = forwardRef<
     if (!scroller) {
       return;
     }
+    const fontSample = fontSampleRef.current;
     const measure = () => {
       const rect = scroller.getBoundingClientRect();
-      scrollerRectRef.current = {
-        bottom: rect.bottom,
-        height: rect.height,
-        top: rect.top,
-      };
       const computed = window.getComputedStyle(scroller);
       const paddingLeft = Number.parseFloat(computed.paddingLeft) || 0;
       const paddingRight = Number.parseFloat(computed.paddingRight) || 0;
       const innerWidth = Math.max(0, rect.width - paddingLeft - paddingRight);
       const fontSize = Number.parseFloat(computed.getPropertyValue('--font-diff-size')) || 13;
+      // Measure ten monospace columns together to keep subpixel precision.
+      const charWidth = (fontSample?.getBoundingClientRect().width ?? 0) / 10 || fontSize * 0.62;
       setViewportMetrics((previous) => {
         const nextWidth = innerWidth > 0 ? innerWidth : DEFAULT_FALLBACK_VIEWPORT_WIDTH;
         const nextHeight =
@@ -2878,13 +2787,22 @@ export const ConnectedSplitDiffView = forwardRef<
         if (
           Math.abs(previous.width - nextWidth) < 0.5 &&
           Math.abs(previous.height - nextHeight) < 0.5 &&
+          previous.charWidth === charWidth &&
           Math.abs(previous.fontSize - fontSize) < 0.1
         ) {
           return previous;
         }
-        return { fontSize, height: nextHeight, width: nextWidth };
+        return { charWidth, fontSize, height: nextHeight, width: nextWidth };
       });
-      setPalette(resolveConnectorPalette(scroller, isDark));
+      const nextPalette = resolveConnectorPalette(scroller, isDark);
+      setPalette((previous) =>
+        previous.added.fill === nextPalette.added.fill &&
+        previous.deleted.fill === nextPalette.deleted.fill &&
+        previous.modified.fill === nextPalette.modified.fill &&
+        previous.fold.fill === nextPalette.fold.fill
+          ? previous
+          : nextPalette,
+      );
     };
     measure();
     if (typeof ResizeObserver === 'undefined') {
@@ -2892,15 +2810,24 @@ export const ConnectedSplitDiffView = forwardRef<
     }
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
+    if (fontSample) {
+      observer.observe(fontSample);
+    }
     return () => observer.disconnect();
-  }, [highlighterOptions, isDark]);
+  }, [highlighterOptions, isDark, wordWrap]);
 
-  // O(1) pure-JS offset lookup — ZERO forced reflows during scroll!
-  const getTopForItem = useCallback((id: string): number | undefined => {
-    return cardGeometryRef.current.topById.get(id);
+  const getItem = useCallback((id: string) => {
+    const index = cardGeometryRef.current.indexById.get(id);
+    return index == null ? undefined : itemsRef.current[index];
   }, []);
 
-  // Iterates ONLY the 1–4 mounted cards (O(visible) with ZERO DOM layout reads).
+  const getTopForItem = useCallback((id: string): number | undefined => {
+    const geometry = cardGeometryRef.current;
+    const index = geometry.indexById.get(id);
+    return index == null ? undefined : geometry.tops[index];
+  }, []);
+
+  // Only mounted cards can contribute a visible anchor.
   const getRenderedItems = useCallback(() => {
     const scroller = scrollContainerRef.current;
     const scrollTop = scroller?.scrollTop ?? 0;
@@ -2966,22 +2893,45 @@ export const ConnectedSplitDiffView = forwardRef<
                 continue;
               }
               const segTop = layout.segmentOffsets[segIx] ?? headerHeight;
-              const rowIx = Math.max(0, Math.floor((localViewportTop - segTop) / diffLineHeight));
-              const rightRow = segment.block.rightRows[rowIx];
-              if (rightRow?.type === 'line') {
-                return {
-                  lineNumber: rightRow.lineNumber,
-                  side: 'additions',
-                  top: segTop + rowIx * diffLineHeight,
-                };
-              }
-              const leftRow = segment.block.leftRows[rowIx];
-              if (leftRow?.type === 'line') {
-                return {
-                  lineNumber: leftRow.lineNumber,
-                  side: 'deletions',
-                  top: segTop + rowIx * diffLineHeight,
-                };
+              const y = localViewportTop - segTop;
+              const wrapped = layout.wrapped?.get(segment.block);
+              const scroll = y + layout.sideHeaderHeight;
+              const effectiveVp = Math.max(
+                diffLineHeight * 4,
+                vpHeight - headerHeight - layout.sideHeaderHeight,
+              );
+              const { curve } = segment.block;
+              const dual = !wrapped && curve.usesDualScroll(diffLineHeight, effectiveVp);
+              const [leftBase, rightBase] = dual
+                ? curve.sideBaseYs(scroll, diffLineHeight, effectiveVp)
+                : [0, 0];
+              for (const side of ['additions', 'deletions'] as const) {
+                const base = side === 'additions' ? rightBase : leftBase;
+                const offsets = wrapped?.[side];
+                const rowIx = offsets
+                  ? wrappedRowAt(offsets, y)
+                  : Math.max(0, Math.floor((y - base) / diffLineHeight));
+                const rows =
+                  side === 'additions' ? segment.block.rightRows : segment.block.leftRows;
+                const row = rows[rowIx];
+                if (row?.type === 'line') {
+                  const top = offsets?.[rowIx] ?? base + rowIx * diffLineHeight;
+                  if (dual) {
+                    // A stationary column can show the same line over a long
+                    // scroll interval. Prefer a line that restores this position.
+                    const restored = curve.scrollOffsetForLine(
+                      side,
+                      rowIx,
+                      diffLineHeight,
+                      effectiveVp,
+                      top - scroll,
+                    );
+                    if (Math.abs(restored - scroll) > 1) {
+                      continue;
+                    }
+                  }
+                  return { lineNumber: row.lineNumber, side, top: segTop + top };
+                }
               }
             }
             return undefined;
@@ -3056,34 +3006,45 @@ export const ConnectedSplitDiffView = forwardRef<
     setViewportScrollAnchor(scrollTop);
   }, []);
 
+  const syncBlocks = useCallback(
+    (scroller: HTMLDivElement, measure: boolean) => {
+      const rect = scroller.getBoundingClientRect();
+      const snapshot: ScrollViewportSnapshot = {
+        measure,
+        scrollerTop: rect.top,
+        scrollTop: scroller.scrollTop,
+        viewportHeight: rect.height,
+      };
+      for (const listener of scrollListenersRef.current) {
+        listener.read(snapshot);
+      }
+      if (!measure) {
+        onScroll?.(snapshot.scrollTop, viewerAdapter);
+      }
+      for (const listener of scrollListenersRef.current) {
+        listener.write(snapshot);
+      }
+      syncMountedWindow(snapshot.scrollTop, snapshot.viewportHeight);
+    },
+    [onScroll, syncMountedWindow, viewerAdapter],
+  );
+
+  // Layout effects run child-first. Once all blocks have subscribed, read their
+  // positions in one pass before touching canvas sizes, transforms or row windows.
+  useLayoutEffect(() => {
+    const scroller = scrollContainerRef.current;
+    if (scroller && viewportMetrics.width > 0 && measuredGeometryRef.current !== cardGeometry) {
+      measuredGeometryRef.current = cardGeometry;
+      syncBlocks(scroller, true);
+    }
+  });
+
   const notifyScrollSubscribers = useCallback(() => {
     const scroller = scrollContainerRef.current;
-    if (!scroller) {
-      return;
+    if (scroller) {
+      syncBlocks(scroller, false);
     }
-    // Phase 1 (PURE READS): measure scroller + mounted blocks + notify ReviewCodeView (sticky headers/path).
-    const rect = scroller.getBoundingClientRect();
-    scrollerRectRef.current = {
-      bottom: rect.bottom,
-      height: rect.height,
-      top: rect.top,
-    };
-    const snapshot: ScrollViewportSnapshot = {
-      scrollerBottom: rect.bottom,
-      scrollerTop: rect.top,
-      scrollTop: scroller.scrollTop,
-      viewportHeight: rect.height,
-    };
-    for (const listener of scrollListenersRef.current) {
-      listener.read(snapshot);
-    }
-    onScroll?.(snapshot.scrollTop, viewerAdapter);
-    // Phase 2 (PURE WRITES): apply transforms + overscanned canvas updates + card windowing.
-    for (const listener of scrollListenersRef.current) {
-      listener.write();
-    }
-    syncMountedWindow(snapshot.scrollTop, snapshot.viewportHeight);
-  }, [onScroll, syncMountedWindow, viewerAdapter]);
+  }, [syncBlocks]);
 
   const handleContainerScroll = useCallback(() => {
     if (scrollFrameRef.current != null) {
@@ -3130,26 +3091,15 @@ export const ConnectedSplitDiffView = forwardRef<
     [notifyScrollSubscribers],
   );
 
-  const scrollToTarget = useCallback(
-    (target: CodeViewScrollTarget) => {
+  const getTargetTop = useCallback(
+    (target: CardScrollTarget) => {
       const scroller = scrollContainerRef.current;
       const vpHeight = scroller?.clientHeight || viewportMetrics.height;
-      if (target.type === 'position') {
-        scrollToPosition(target.position, target.behavior);
-        return;
-      }
-
       const card = cardElementsRef.current.get(target.id);
-      const itemTop =
-        card && card.offsetHeight > 0
-          ? card.offsetTop
-          : cardGeometryRef.current.topById.get(target.id);
+      const itemTop = card && card.offsetHeight > 0 ? card.offsetTop : getTopForItem(target.id);
       if (itemTop == null) {
         return;
       }
-
-      setPinnedItemId(target.id);
-
       if (target.type === 'item') {
         const offset = target.offset ?? 0;
         let nextTop = itemTop - offset;
@@ -3158,8 +3108,7 @@ export const ConnectedSplitDiffView = forwardRef<
         } else if (target.align === 'end') {
           nextTop = itemTop - vpHeight + offset;
         }
-        scrollToPosition(nextTop, target.behavior);
-        return;
+        return nextTop;
       }
 
       const lineNumber = target.type === 'line' ? target.lineNumber : target.range.start;
@@ -3169,89 +3118,108 @@ export const ConnectedSplitDiffView = forwardRef<
           : (target.range.side ?? target.range.endSide ?? 'additions');
       const offset = target.offset ?? 0;
 
-      let layout = cardLayoutsRef.current.get(target.id);
-      // On-demand layout computation when jumping directly to a line in a virtualized off-screen card.
-      if (!layout) {
-        const targetItem = itemsRef.current.find((candidate) => candidate.id === target.id);
-        if (targetItem?.type === 'diff' && !targetItem.collapsed) {
-          const expandedEntry = expandedHunksByItemRef.current.get(targetItem.id);
-          const expandedHunks =
-            expandedEntry?.fileDiff === targetItem.fileDiff
-              ? expandedEntry.regions
-              : emptyExpansionRegions;
-          const doc = buildConnectedDiffDocument({
-            annotations: Array.isArray(targetItem.annotations)
-              ? (targetItem.annotations as ReadonlyArray<
-                  DiffLineAnnotation<ReviewAnnotationMetadata>
-                >)
-              : emptyAnnotations,
-            canHydrateContext: optionsRef.current.loadDiffFiles != null,
-            collapsedContextThreshold:
-              optionsRef.current.collapsedContextThreshold ?? diffCollapsedContextThreshold,
-            expandedHunks,
-            expandUnchanged: optionsRef.current.expandUnchanged ?? false,
-            fileDiff: targetItem.fileDiff,
-          });
-          const sideHeaderH = doc.hasNoRows ? 0 : SIDE_HEADER_HEIGHT;
-          const effectiveVp = Math.max(diffLineHeight * 4, vpHeight - headerHeight - sideHeaderH);
-          const offsets: Array<number> = [];
-          let cursor = headerHeight + sideHeaderH;
-          for (const segment of doc.segments) {
-            offsets.push(cursor);
-            cursor +=
-              segment.type === 'block'
-                ? segment.block.curve.totalHeight(diffLineHeight, effectiveVp)
-                : 120;
-          }
-          layout = { document: doc, segmentOffsets: offsets, sideHeaderHeight: sideHeaderH };
-        }
+      const desiredTop =
+        target.align === 'center'
+          ? vpHeight * 0.5
+          : target.align === 'end'
+            ? vpHeight - diffLineHeight - offset
+            : headerHeight + offset;
+      const layout = cardLayoutsRef.current.get(target.id);
+      const location = layout && findConnectedLineLocation(layout.document, side, lineNumber);
+      const segment = location && layout?.document.segments[location.segmentIndex];
+      if (!layout || !location || segment?.type !== 'block') {
+        return itemTop + headerHeight - desiredTop;
       }
 
-      let lineTop = itemTop + headerHeight;
-
-      if (layout) {
-        const location =
-          side === 'deletions'
-            ? layout.document.locations.deletions.get(lineNumber)
-            : layout.document.locations.additions.get(lineNumber);
-        if (location) {
-          const segment = layout.document.segments[location.segmentIndex];
-          const segOffset = layout.segmentOffsets[location.segmentIndex] ?? headerHeight;
-          if (segment?.type === 'block') {
-            const blockEl = card?.querySelector<HTMLElement>(
-              `[data-block-id="${segment.block.id}"]`,
-            );
-            const blockTopInScroller =
-              blockEl && scroller && scroller.getBoundingClientRect().height > 0
-                ? blockEl.getBoundingClientRect().top -
-                  scroller.getBoundingClientRect().top +
-                  scroller.scrollTop
-                : itemTop + segOffset;
-            const effectiveVp = Math.max(
-              diffLineHeight * 4,
-              vpHeight - headerHeight - layout.sideHeaderHeight,
-            );
-            const localScrollOffset = segment.block.curve.scrollOffsetForLine(
-              side,
-              location.localRowIx,
-              diffLineHeight,
-              effectiveVp,
-            );
-            lineTop = blockTopInScroller + localScrollOffset;
-          }
-        }
+      const blockRect = card
+        ?.querySelector<HTMLElement>(`[data-block-id="${segment.block.id}"]`)
+        ?.getBoundingClientRect();
+      const blockTop =
+        blockRect && scroller && blockRect.height > 0
+          ? blockRect.top - scroller.getBoundingClientRect().top + scroller.scrollTop
+          : itemTop + (layout.segmentOffsets[location.segmentIndex] ?? headerHeight);
+      const wrapped = layout.wrapped?.get(segment.block);
+      if (wrapped) {
+        return blockTop + wrapped[side][location.localRowIx]! - desiredTop;
       }
 
-      let nextTop = lineTop - headerHeight - offset;
-      if (target.align === 'center') {
-        nextTop = lineTop - vpHeight * 0.5;
-      } else if (target.align === 'end') {
-        nextTop = lineTop - vpHeight + diffLineHeight + offset;
-      }
-      scrollToPosition(nextTop, target.behavior);
+      const headerOffset = headerHeight + layout.sideHeaderHeight;
+      return (
+        blockTop -
+        headerOffset +
+        segment.block.curve.scrollOffsetForLine(
+          side,
+          location.localRowIx,
+          diffLineHeight,
+          Math.max(diffLineHeight * 4, vpHeight - headerOffset),
+          desiredTop - headerOffset,
+        )
+      );
     },
-    [diffLineHeight, headerHeight, scrollToPosition, viewportMetrics.height],
+    [diffLineHeight, getTopForItem, headerHeight, viewportMetrics.height],
   );
+
+  const pendingTargetRef = useRef<CardScrollTarget | null>(null);
+  const wrappedTargetRef = useRef<{ target: CardScrollTarget; top: number } | null>(null);
+  const scrollToTarget = useCallback(
+    (target: CodeViewScrollTarget) => {
+      pendingTargetRef.current = null;
+      wrappedTargetRef.current = null;
+      if (target.type === 'position') {
+        setPinnedItemId(null);
+        scrollToPosition(target.position, target.behavior);
+        return;
+      }
+
+      if (!cardGeometryRef.current.indexById.has(target.id)) {
+        return;
+      }
+      setPinnedItemId(target.id);
+      // Resolve distant lines against the mounted block, including annotations
+      // and measured wrapping, instead of building another document for the jump.
+      if (!cardElementsRef.current.has(target.id)) {
+        pendingTargetRef.current = target;
+        return;
+      }
+
+      const top = getTargetTop(target);
+      if (top != null) {
+        if (wordWrap) {
+          wrappedTargetRef.current = { target, top };
+        }
+        scrollToPosition(top, target.behavior);
+      }
+    },
+    [getTargetTop, scrollToPosition, wordWrap],
+  );
+
+  useLayoutEffect(() => {
+    const target = pendingTargetRef.current;
+    if (target && pinnedItemId === target.id) {
+      scrollToTarget(target);
+    }
+  }, [pinnedItemId, scrollToTarget]);
+
+  // New rows and preceding cards can change height during a wrapped jump.
+  // Only refine a completed jump. Leave interrupted scrolling alone.
+  const handleScrollEnd = useCallback(() => {
+    const pending = wrappedTargetRef.current;
+    const scroller = scrollContainerRef.current;
+    if (!pending || !scroller) {
+      return;
+    }
+    wrappedTargetRef.current = null;
+    const limit = scroller.scrollHeight - scroller.clientHeight;
+    const clamp = (top: number) => Math.max(0, Math.min(top, limit));
+    if (Math.abs(scroller.scrollTop - clamp(pending.top)) > 1) {
+      return;
+    }
+    const top = getTargetTop(pending.target);
+    if (top != null && Math.abs(clamp(top) - scroller.scrollTop) > 1) {
+      wrappedTargetRef.current = { target: pending.target, top };
+      scrollToPosition(top);
+    }
+  }, [getTargetTop, scrollToPosition]);
 
   const captureScrollAnchor = useCallback((): ScrollAnchor | undefined => {
     const scroller = scrollContainerRef.current;
@@ -3307,7 +3275,7 @@ export const ConnectedSplitDiffView = forwardRef<
       if (!match) {
         return;
       }
-      const item = itemsRef.current.find((candidate) => candidate.id === match.itemId);
+      const item = getItem(match.itemId);
       if (item?.collapsed) {
         optionsRef.current.onItemCollapsedChange?.(item, { ...item, collapsed: false });
       }
@@ -3323,7 +3291,7 @@ export const ConnectedSplitDiffView = forwardRef<
         });
       });
     },
-    [scrollToTarget],
+    [getItem, scrollToTarget],
   );
 
   const runSearch = useCallback(
@@ -3533,7 +3501,7 @@ export const ConnectedSplitDiffView = forwardRef<
         return;
       }
       draggingSelectionRef.current = null;
-      const item = itemsRef.current.find((candidate) => candidate.id === drag.itemId);
+      const item = getItem(drag.itemId);
       if (!item) {
         return;
       }
@@ -3551,7 +3519,7 @@ export const ConnectedSplitDiffView = forwardRef<
       window.removeEventListener('pointerup', finishDrag);
       window.removeEventListener('pointercancel', finishDrag);
     };
-  }, []);
+  }, [getItem]);
 
   const updateSelectedLines = useCallback(
     (next: CodeViewLineSelection | null) => {
@@ -3564,7 +3532,7 @@ export const ConnectedSplitDiffView = forwardRef<
 
   const handleBeginSelection = useCallback(
     (itemId: string, side: SplitSide, lineNumber: number, shiftKey: boolean) => {
-      const item = itemsRef.current.find((candidate) => candidate.id === itemId);
+      const item = getItem(itemId);
       if (!item) {
         return;
       }
@@ -3588,7 +3556,7 @@ export const ConnectedSplitDiffView = forwardRef<
       updateSelectedLines({ id: itemId, range });
       optionsRef.current.onLineSelectionStart?.(range, { item } as never);
     },
-    [updateSelectedLines],
+    [getItem, updateSelectedLines],
   );
 
   const handleDragSelection = useCallback(
@@ -3598,7 +3566,7 @@ export const ConnectedSplitDiffView = forwardRef<
         return;
       }
       drag.currentEnd = lineNumber;
-      const item = itemsRef.current.find((candidate) => candidate.id === itemId);
+      const item = getItem(itemId);
       if (!item) {
         return;
       }
@@ -3611,7 +3579,7 @@ export const ConnectedSplitDiffView = forwardRef<
       updateSelectedLines({ id: itemId, range });
       optionsRef.current.onLineSelectionChange?.(range, { item } as never);
     },
-    [updateSelectedLines],
+    [getItem, updateSelectedLines],
   );
 
   const handleGutterUtilityClick = useCallback(
@@ -3736,7 +3704,7 @@ export const ConnectedSplitDiffView = forwardRef<
         clearSelectedLines: () => updateSelectedLines(null),
         closeSearch,
         getInstance: () => viewerAdapter,
-        getItem: (id: string) => itemsRef.current.find((candidate) => candidate.id === id),
+        getItem,
         isSearchOpen: () => searchOpenRef.current,
         navigateSearch: (direction: 'next' | 'previous') => navigateSearch(direction),
         openSearch,
@@ -3758,7 +3726,7 @@ export const ConnectedSplitDiffView = forwardRef<
               behavior,
               id: anchor.id,
               lineNumber: anchor.lineNumber,
-              offset: anchor.viewportOffset,
+              offset: anchor.viewportOffset - headerHeight,
               side: anchor.side,
               type: 'line',
             });
@@ -3770,6 +3738,8 @@ export const ConnectedSplitDiffView = forwardRef<
     [
       captureScrollAnchor,
       closeSearch,
+      getItem,
+      headerHeight,
       navigateSearch,
       openSearch,
       scrollToTarget,
@@ -3818,14 +3788,35 @@ export const ConnectedSplitDiffView = forwardRef<
   );
   const hydrateFileDiff = loadDiffFiles ? handleHydrateFileDiff : undefined;
 
+  const feedEntries = useMemo(
+    () =>
+      getFeedEntries(cardGeometry, effectiveMountedStart, effectiveMountedEnd, [
+        selectedLines?.id,
+        focusedCardId,
+        pinnedItemId,
+      ]),
+    [
+      cardGeometry,
+      effectiveMountedEnd,
+      effectiveMountedStart,
+      focusedCardId,
+      pinnedItemId,
+      selectedLines?.id,
+    ],
+  );
+
   return (
     <div
       className={`${className ?? 'code-view'} connected-split-diff-view`}
       data-connected-split-diff=""
       onScroll={handleContainerScroll}
+      onScrollEnd={handleScrollEnd}
       ref={setContainerNode}
       style={{ ...rootCssVars, ...style }}
     >
+      {wordWrap ? (
+        <span aria-hidden className="connected-diff-font-sample" ref={fontSampleRef} />
+      ) : null}
       {searchOpen && renderSearchPanel ? (
         <div className="connected-diff-search-host" data-search-panel="">
           {renderSearchPanel(searchSession, setSearchInputElement)}
@@ -3848,27 +3839,19 @@ export const ConnectedSplitDiffView = forwardRef<
           paddingTop,
         }}
       >
-        {items.map((item, idx) => {
-          const isMounted =
-            (idx >= effectiveMountedStart && idx < effectiveMountedEnd) ||
-            selectedLines?.id === item.id ||
-            focusedCardId === item.id ||
-            pinnedItemId === item.id;
-
-          if (!isMounted) {
-            const isWalkthroughHeader = item.id.endsWith(':walkthrough-header');
+        {feedEntries.map((entry) => {
+          if (typeof entry !== 'number') {
             return (
               <div
-                className={`connected-diff-card is-virtualized${
-                  isWalkthroughHeader ? ' codiff-walkthrough-header-item' : ''
-                }`}
-                data-item-id={item.id}
-                key={item.id}
-                style={{ height: cardGeometry.heights[idx] }}
+                aria-hidden
+                className="connected-diff-spacer"
+                key={`spacer-${entry.start}`}
+                style={{ height: entry.height }}
               />
             );
           }
 
+          const item = items[entry]!;
           const meta = itemMetadata.get(item.id);
           const isItemSelected = Boolean(
             (meta != null && (meta.isSelected ?? meta.file.path === selectedPath)) ||
@@ -3882,20 +3865,21 @@ export const ConnectedSplitDiffView = forwardRef<
 
           return (
             <ConnectedDiffCard
-              cardWidth={viewportMetrics.width}
+              activeCommentHighlight={
+                activeCommentHighlight?.itemId === item.id ? activeCommentHighlight : null
+              }
               collapsedContextThreshold={collapsedContextThreshold}
               enableGutterUtility={enableGutterUtility}
               enableLineSelection={enableLineSelection}
               expandedHunks={expandedHunks}
               expandUnchanged={expandUnchanged}
               expansionLineCount={expansionLineCount}
-              fontSize={viewportMetrics.fontSize}
               headerHeight={headerHeight}
               highlighterOptions={highlighterOptions}
               isDark={isDark}
               isSelected={isItemSelected}
               item={item}
-              key={item.id}
+              key={`card-${item.id}`}
               loadDiffFiles={loadDiffFiles}
               meta={meta}
               onBeginSelection={handleBeginSelection}
@@ -3911,13 +3895,11 @@ export const ConnectedSplitDiffView = forwardRef<
               renderAnnotation={renderAnnotation}
               renderCustomHeader={renderCustomHeader}
               rowHeight={diffLineHeight}
-              scrollContainerRef={scrollContainerRef}
-              scrollerRectRef={scrollerRectRef}
               searchHighlightsBySideLine={searchHighlightsByItem.get(item.id)}
               selectedRange={selectedLines?.id === item.id ? selectedLines.range : null}
               source={source}
               subscribeScroll={subscribeScroll}
-              viewportHeight={viewportMetrics.height}
+              viewport={viewportMetrics}
               wordWrap={wordWrap}
             />
           );
