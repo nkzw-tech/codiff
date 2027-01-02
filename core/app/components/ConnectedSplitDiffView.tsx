@@ -40,6 +40,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
 import type {
@@ -794,6 +795,18 @@ type LastPaintedCanvasState = {
   wrapped?: WrappedBlockLayout;
 };
 
+function translateLayer(
+  layer: HTMLElement | null,
+  y: number,
+  lastY: RefObject<number>,
+  force = false,
+) {
+  if (layer && (force || Math.abs(lastY.current - y) >= 0.25)) {
+    lastY.current = y;
+    layer.style.transform = y === 0 ? '' : `translate3d(0, ${y}px, 0)`;
+  }
+}
+
 const ConnectedBlockView = memo(function ConnectedBlockView({
   activeCommentHighlight,
   block,
@@ -859,8 +872,9 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
   const rightColRef = useRef<HTMLDivElement>(null);
   const lastPaintedRef = useRef<LastPaintedCanvasState | null>(null);
   const lastCanvasTopRef = useRef<number>(-1);
-  const lastLeftBaseYRef = useRef<number>(0);
-  const lastRightBaseYRef = useRef<number>(0);
+  const lastCanvasYRef = useRef(0);
+  const lastLeftYRef = useRef(0);
+  const lastRightYRef = useRef(0);
   const blockTopRef = useRef<number | null>(null);
   const lastViewportRef = useRef<ScrollViewportSnapshot | null>(null);
 
@@ -876,8 +890,7 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
     !wordWrap && block.curve.usesDualScroll(rowHeight, effectiveViewportHeight);
 
   // Overscanned fixed-size bridge canvas buffer (up to ~2.5x viewport, capped at 2560px).
-  // Blocks that fit inside the buffer paint ONCE and never shift or repaint during scroll.
-  // Taller blocks reposition/repaint only when the viewport approaches the buffer's overscan edge.
+  // Reuse the buffer until the viewport approaches an edge or the connectors change.
   const canvasBoxHeight = useMemo(() => {
     const minNeeded = Math.ceil(effectiveViewportHeight + rowHeight * CANVAS_OVERSCAN_ROWS * 2);
     const target = Math.max(
@@ -888,7 +901,7 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
   }, [effectiveViewportHeight, rowHeight, totalHeight]);
 
   const maxCanvasTop = Math.max(0, totalHeight - canvasBoxHeight);
-  const canvasIsMovable = maxCanvasTop > 0;
+  const canvasIsMovable = usesDualScroll || maxCanvasTop > 0;
 
   // Mount the shell first. The feed measures all new blocks together before paint,
   // so even jumps deep into a file only build the rows that will actually be shown.
@@ -938,20 +951,13 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
         ? block.curve.sideBaseYs(sPx, rowHeight, effectiveViewportHeight)
         : [0, 0];
 
-      // Move dual-scroll columns imperatively (zero React re-render!).
-      const leftLayer = leftColRef.current;
-      if (leftLayer && Math.abs(lastLeftBaseYRef.current - leftBaseY) >= 0.25) {
-        lastLeftBaseYRef.current = leftBaseY;
-        leftLayer.style.transform = leftBaseY === 0 ? '' : `translate3d(0, ${leftBaseY}px, 0)`;
-      }
-      const rightLayer = rightColRef.current;
-      if (rightLayer && Math.abs(lastRightBaseYRef.current - rightBaseY) >= 0.25) {
-        lastRightBaseYRef.current = rightBaseY;
-        rightLayer.style.transform = rightBaseY === 0 ? '' : `translate3d(0, ${rightBaseY}px, 0)`;
-      }
+      // Sticky positioning already moves the viewport by sPx inside the block.
+      // Apply only the remaining motion so a paused pane stays still even when
+      // the compositor scrolls before this frame's JavaScript runs.
+      translateLayer(leftColRef.current, leftBaseY - sPx, lastLeftYRef);
+      translateLayer(rightColRef.current, rightBaseY - sPx, lastRightYRef);
 
-      // Position overscanned 48px bridge canvas with hysteresis so scrolling within the buffer
-      // does ZERO canvas repositioning, ZERO connector collection, and ZERO 2D repaints.
+      // Keep the overscanned bridge buffer in block coordinates for paint reuse.
       const canvas = hasConnectors ? canvasRef.current : null;
       if (canvas) {
         let canvasTop: number;
@@ -979,10 +985,8 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
         }
 
         const newCanvas = canvasCtxRef.current?.canvas !== canvas;
-        if (newCanvas || lastCanvasTopRef.current !== canvasTop) {
-          lastCanvasTopRef.current = canvasTop;
-          canvas.style.transform = canvasTop === 0 ? '' : `translate3d(0, ${canvasTop}px, 0)`;
-        }
+        lastCanvasTopRef.current = canvasTop;
+        translateLayer(canvas, canvasTop - sPx, lastCanvasYRef, newCanvas);
 
         const width = Math.max(1, Math.round(cols.bridgeWidth));
         const height = canvasBoxHeight;
@@ -1394,10 +1398,6 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
   const rightX = cols.leftPaneWidth + cols.bridgeWidth;
   const clampedLeftStart = Math.min(rowWindow.leftStart, block.leftRows.length);
   const clampedRightStart = Math.min(rowWindow.rightStart, block.rightRows.length);
-  const sideLayerClass = usesDualScroll
-    ? 'connected-diff-side-layer is-dual-scroll'
-    : 'connected-diff-side-layer';
-
   return (
     <div
       className={`connected-diff-block${wordWrap ? ' is-wrapped' : ''}`}
@@ -1410,39 +1410,52 @@ const ConnectedBlockView = memo(function ConnectedBlockView({
       ref={hostRef}
       style={{ height: totalHeight }}
     >
-      {hasConnectors ? (
-        <canvas
-          aria-hidden
-          className={`connected-diff-canvas${canvasIsMovable ? ' is-movable' : ''}`}
-          ref={canvasRef}
+      <div
+        className={`connected-diff-viewport${usesDualScroll ? ' is-dual-scroll' : ''}`}
+        style={
+          usesDualScroll
+            ? {
+                height: effectiveViewportHeight,
+                overflowClipMargin: headerOffset,
+                top: headerOffset,
+              }
+            : undefined
+        }
+      >
+        {hasConnectors ? (
+          <canvas
+            aria-hidden
+            className={`connected-diff-canvas${canvasIsMovable ? ' is-movable' : ''}`}
+            ref={canvasRef}
+            style={{
+              height: canvasBoxHeight,
+              left: cols.leftPaneWidth,
+              width: cols.bridgeWidth,
+            }}
+          />
+        ) : null}
+        <div
+          className="connected-diff-side-layer"
+          data-code=""
+          data-deletions=""
+          ref={leftColRef}
+          style={{ left: 0, top: wrapped?.deletions[clampedLeftStart], width: cols.leftPaneWidth }}
+        >
+          {renderColumn('deletions', clampedLeftStart, rowWindow.leftEnd)}
+        </div>
+        <div
+          className="connected-diff-side-layer"
+          data-additions=""
+          data-code=""
+          ref={rightColRef}
           style={{
-            height: canvasBoxHeight,
-            left: cols.leftPaneWidth,
-            width: cols.bridgeWidth,
+            left: rightX,
+            top: wrapped?.additions[clampedRightStart],
+            width: cols.rightPaneWidth,
           }}
-        />
-      ) : null}
-      <div
-        className={sideLayerClass}
-        data-code=""
-        data-deletions=""
-        ref={leftColRef}
-        style={{ left: 0, top: wrapped?.deletions[clampedLeftStart], width: cols.leftPaneWidth }}
-      >
-        {renderColumn('deletions', clampedLeftStart, rowWindow.leftEnd)}
-      </div>
-      <div
-        className={sideLayerClass}
-        data-additions=""
-        data-code=""
-        ref={rightColRef}
-        style={{
-          left: rightX,
-          top: wrapped?.additions[clampedRightStart],
-          width: cols.rightPaneWidth,
-        }}
-      >
-        {renderColumn('additions', clampedRightStart, rowWindow.rightEnd)}
+        >
+          {renderColumn('additions', clampedRightStart, rowWindow.rightEnd)}
+        </div>
       </div>
     </div>
   );

@@ -397,6 +397,62 @@ test('windows wrapped rows and canvas, measures visible heights and restores dee
   expect(ref.current!.captureScrollAnchor()).toMatchObject({ id: 'wrap', type: 'line' });
 });
 
+test.each(['additions', 'deletions'])(
+  'keeps the opposite pane still while scrolling through a long run of %s',
+  async (side) => {
+    const added = side === 'additions';
+    const fileDiff = parsePatchFiles(
+      [
+        'diff --git a/pause.ts b/pause.ts',
+        '--- a/pause.ts',
+        '+++ b/pause.ts',
+        added ? '@@ -1,90 +1,240 @@' : '@@ -1,240 +1,90 @@',
+        ...Array.from({ length: 24 }, () => ' before'),
+        ...Array.from({ length: 150 }, () => (added ? '+new' : '-old')),
+        ...Array.from({ length: 66 }, () => ' after'),
+      ].join('\n'),
+    )[0]!.files[0]!;
+    const ref = createRef<ComponentRef<typeof ConnectedSplitDiffView>>();
+    await using view = await renderReact(
+      <ConnectedSplitDiffView
+        itemMetadata={new Map()}
+        items={[{ fileDiff, id: 'pause', type: 'diff' }]}
+        options={{}}
+        ref={ref}
+        source={workingTreeSource}
+        wordWrap={false}
+      />,
+    );
+    const scroller = view.container.querySelector<HTMLElement>('.code-view')!;
+    const block = scroller.querySelector<HTMLElement>('.connected-diff-block')!;
+    vi.spyOn(block, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, 65 - scroller.scrollTop, 1024, 4800),
+    );
+    const viewport = block.querySelector<HTMLElement>('.connected-diff-viewport.is-dual-scroll')!;
+    expect(viewport.style.top).toBe('54px');
+    expect(viewport.style.height).toBe('714px');
+    expect(viewport.style.overflowClipMargin).toBe(viewport.style.top);
+    const moving = viewport.querySelector<HTMLElement>(`[data-${side}]`)!;
+    const paused = viewport.querySelector<HTMLElement>(
+      added ? '[data-deletions]' : '[data-additions]',
+    )!;
+    const canvas = viewport.querySelector('canvas')!;
+
+    // Within one canvas buffer the moving side follows scroll in both directions.
+    // The boundary after row 24 stays at the viewport midpoint (480 - 714 / 2).
+    for (const offset of [320, 700, 480]) {
+      await act(async () => ref.current!.scrollTo({ position: offset + 11, type: 'position' }));
+      expect(paused.style.transform).toContain('-123px');
+      expect(moving.style.transform).toContain(`-${offset}px`);
+      expect(canvas.style.transform).toBe(moving.style.transform);
+    }
+    await act(async () => ref.current!.scrollTo({ position: 0, type: 'position' }));
+    for (const layer of [moving, paused, canvas]) {
+      expect(layer.style.transform).toBe('');
+    }
+  },
+);
+
 test('restores a reading position while one pane pauses over a change in the other', async () => {
   const fileDiff = parsePatchFiles(
     [

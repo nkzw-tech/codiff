@@ -192,9 +192,26 @@
 
 .connected-diff-block {
   contain: strict;
-  overflow: hidden;
+  /* Clip to this block without making it the scroll container for the sticky viewport. */
+  overflow: clip;
   position: relative;
   width: 100%;
+}
+
+.connected-diff-viewport {
+  display: contents;
+}
+
+.connected-diff-viewport.is-dual-scroll {
+  display: block;
+  position: sticky;
+}
+
+/* Give the compositor a paint boundary that includes rows sliding under the header. */
+@supports (overflow-clip-margin: 1px) {
+  .connected-diff-viewport.is-dual-scroll {
+    overflow: clip;
+  }
 }
 
 .connected-diff-canvas {
@@ -206,7 +223,8 @@
   z-index: 0;
 }
 
-.connected-diff-canvas.is-movable {
+.connected-diff-canvas.is-movable,
+.connected-diff-viewport.is-dual-scroll .connected-diff-side-layer {
   will-change: transform;
 }
 
@@ -216,10 +234,6 @@
   position: absolute;
   top: 0;
   z-index: 1;
-}
-
-.connected-diff-side-layer.is-dual-scroll {
-  will-change: transform;
 }
 
 .connected-diff-block.is-wrapped .connected-diff-side-layer {
