@@ -15,6 +15,7 @@ const { getConfigDir } = require('./config-dir.cjs');
 /**
  * @typedef {import('../core/config/types.ts').CodiffConfig} CodiffConfig
  * @typedef {import('../core/config/types.ts').CodiffDiffStyle} CodiffDiffStyle
+ * @typedef {import('../core/config/types.ts').CodiffDiffView} CodiffDiffView
  * @typedef {import('../core/config/types.ts').CodiffTheme} CodiffTheme
  * @typedef {import('../core/types.ts').CodiffPreferences} CodiffPreferences
  */
@@ -161,6 +162,10 @@ const normalizeTheme = (theme) =>
 /** @param {unknown} diffStyle @returns {CodiffDiffStyle} */
 const normalizeDiffStyle = (diffStyle) =>
   diffStyle === 'split' || diffStyle === 'unified' ? diffStyle : 'split';
+
+/** @param {unknown} diffView @returns {CodiffDiffView} */
+const normalizeDiffView = (diffView) =>
+  diffView === 'new' || diffView === 'classic' ? diffView : 'new';
 
 /** @param {unknown} backend @returns {'codex' | 'claude' | 'opencode' | 'pi' | 'agy'} */
 const normalizeAgentBackend = (backend) =>
@@ -328,6 +333,7 @@ const mergeConfig = (raw) => {
           : defaults.settings.copyCommentsOnClose,
       defaultView: rawSettings.defaultView === 'inbox' ? 'inbox' : defaults.settings.defaultView,
       diffStyle: normalizeDiffStyle(rawSettings.diffStyle),
+      diffView: normalizeDiffView(rawSettings.diffView),
       ...(rawSettings.interface === 'tui' || rawSettings.interface === 'terminal'
         ? { interface: 'tui' }
         : rawSettings.interface === 'app'
@@ -609,6 +615,7 @@ module.exports = {
   migrateFromPreferences,
   normalizeCodeFontFamily,
   normalizeCodeFontSize,
+  normalizeDiffView,
   parseJsonc,
   readConfig,
   watchConfig,

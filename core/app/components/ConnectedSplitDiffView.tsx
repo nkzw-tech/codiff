@@ -1,0 +1,3925 @@
+import { ArrowDownIcon as ArrowDown } from '@phosphor-icons/react/ArrowDown';
+import { ArrowUpIcon as ArrowUp } from '@phosphor-icons/react/ArrowUp';
+import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/CaretDown';
+import { CaretUpDownIcon as CaretUpDown } from '@phosphor-icons/react/CaretUpDown';
+import { LockIcon as Lock } from '@phosphor-icons/react/Lock';
+import {
+  compileSearchQuery,
+  hydratePartialDiff,
+  matchSearchLine,
+  type CodeViewDiffItem,
+  type CodeViewItem,
+  type CodeViewLineSelection,
+  type CodeViewOpenSearchOptions,
+  type CodeViewOptions,
+  type CodeViewScrollBehavior,
+  type CodeViewScrollTarget,
+  type DiffLineAnnotation,
+  type FileDiffMetadata,
+  type LineAnnotation,
+  type ScrollAnchor,
+  type SearchPanelInputs,
+  type SearchPanelState,
+  type SearchSession,
+  type SelectedLineRange,
+} from '@pierre/diffs';
+import type { CodeViewHandle } from '@pierre/diffs/react';
+import {
+  Fragment,
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+  type WheelEvent as ReactWheelEvent,
+} from 'react';
+import type {
+  CodeViewInstance,
+  CodeViewItemMetadata,
+  ReviewAnnotationMetadata,
+} from '../../lib/app-types.ts';
+import {
+  DEFAULT_PADDING,
+  DIFF_LINE_HEIGHT,
+  diffCollapsedContextThreshold,
+  diffContextExpansionLineCount,
+  workerHighlighterOptions,
+  type CodeHighlighterOptions,
+} from '../../lib/code-view-options.ts';
+import {
+  collectVisibleConnectors,
+  connectorsMatch,
+  paintConnectedBridgeCanvas,
+  resolveConnectorPalette,
+  type ConnectorPalette,
+  type PaintedConnector,
+} from '../../lib/connected-split-canvas.ts';
+import {
+  SPLIT_CODE_PAD_LEFT_PX,
+  buildConnectedDiffDocument,
+  buildSplitSideHeaderInfo,
+  computeSplitColumnsLayout,
+  estimateConnectedDiffLayout,
+  estimateWrappedBlockLayout,
+  findConnectedLineLocation,
+  getContextDeletionLineMap,
+  growHunkExpansionRegion,
+  partitionPoint,
+  updateWrappedOffsets,
+  wrappedBlockHeight,
+  wrappedRowAt,
+  type BlockFoldRow,
+  type BlockLineRow,
+  type BlockSideRow,
+  type ConnectedBlock,
+  type ConnectedDiffDocument,
+  type FoldExpansionDirection,
+  type HunkExpansionRegion,
+  type SplitColumnsLayout,
+  type SplitSide,
+  type SplitSideHeaderInfo,
+  type WrappedBlockLayout,
+} from '../../lib/connected-split-diff.ts';
+import {
+  getCachedHighlightedDiffLines,
+  highlightConnectedDiffLines,
+  mergeCodeHighlightLayers,
+  type HighlightedDiffLines,
+  type LineSearchHighlight,
+  type SyntaxTokenRun,
+} from '../../lib/connected-split-highlight.ts';
+import type { ActiveCommentLineHighlight } from '../../lib/review-comments.ts';
+import type { CodiffPreferences, ReviewSource } from '../../types.ts';
+
+const DEFAULT_FALLBACK_VIEWPORT_WIDTH = 960;
+const DEFAULT_FALLBACK_VIEWPORT_HEIGHT = 720;
+const SIDE_HEADER_HEIGHT = 28;
+const ROW_WINDOW_OVERSCAN = 20;
+const ROW_WINDOW_CHUNK = 12;
+const CANVAS_OVERSCAN_ROWS = 4;
+const CANVAS_BUFFER_MAX_HEIGHT = 2560;
+const BLOCK_CULL_MARGIN_PX = 480;
+const CARD_MOUNT_BUFFER_PX = 2000;
+const CARD_REQUIRED_MARGIN_PX = 900;
+const CARD_UNMOUNT_MARGIN_PX = 3200;
+const HIGHLIGHT_DEFER_MS = 24;
+const MAX_SEARCH_MATCHES = 10_000;
+
+type ViewportMetrics = {
+  charWidth: number;
+  fontSize: number;
+  height: number;
+  width: number;
+};
+
+type ScrollViewportSnapshot = {
+  measure: boolean;
+  scrollerTop: number;
+  scrollTop: number;
+  viewportHeight: number;
+};
+
+type ScrollSubscriber = {
+  read: (snapshot: ScrollViewportSnapshot) => void;
+  write: (snapshot: ScrollViewportSnapshot) => void;
+};
+
+type ConnectedSearchMatch = {
+  contextDeletionLineNumber?: number;
+  end: number;
+  itemId: string;
+  lineNumber: number;
+  side: SplitSide;
+  start: number;
+};
+
+type LineMatchMap = Map<string, Array<LineSearchHighlight>>;
+
+type NormalizedSelectionRange = {
+  end: number;
+  side: SplitSide;
+  start: number;
+};
+
+type WrappedLayouts = ReadonlyMap<ConnectedBlock, WrappedBlockLayout>;
+
+type CardLayoutSnapshot = {
+  document: ConnectedDiffDocument<ReviewAnnotationMetadata>;
+  segmentOffsets: ReadonlyArray<number>;
+  sideHeaderHeight: number;
+  wrapped?: WrappedLayouts;
+};
+
+type MeasuredCardHeight = {
+  height: number;
+  key: string;
+};
+
+type CardScrollTarget = Exclude<CodeViewScrollTarget, { type: 'position' }>;
+
+type CardGeometry = {
+  heights: ReadonlyArray<number>;
+  indexById: ReadonlyMap<string, number>;
+  tops: ReadonlyArray<number>;
+  totalHeight: number;
+};
+
+type ExpandedHunksEntry = {
+  fileDiff: FileDiffMetadata;
+  regions: ReadonlyMap<number, HunkExpansionRegion>;
+};
+
+type ConnectedSplitDiffViewProps = {
+  activeCommentHighlight?: ActiveCommentLineHighlight | null;
+  className?: string;
+  containerRef?: (node: HTMLDivElement | null) => void;
+  diffLineHeight?: number;
+  highlighterOptions?: CodeHighlighterOptions;
+  itemMetadata: ReadonlyMap<string, CodeViewItemMetadata>;
+  items: ReadonlyArray<CodeViewItem<ReviewAnnotationMetadata>>;
+  onScroll?: (scrollTop: number, viewer: CodeViewInstance) => void;
+  onSelectedLinesChange?: (selection: CodeViewLineSelection | null) => void;
+  options: CodeViewOptions<ReviewAnnotationMetadata, undefined>;
+  renderAnnotation?: (
+    annotation:
+      | DiffLineAnnotation<ReviewAnnotationMetadata>
+      | LineAnnotation<ReviewAnnotationMetadata>,
+    fileOrDiff: unknown,
+    item: CodeViewItem<ReviewAnnotationMetadata>,
+  ) => ReactNode;
+  renderCodeViewHeader?: () => ReactNode;
+  renderCustomHeader?: (item: CodeViewItem<ReviewAnnotationMetadata>) => ReactNode;
+  renderSearchPanel?: (
+    search: SearchSession,
+    inputRef: (node: HTMLInputElement | null) => void,
+  ) => ReactNode;
+  selectedHeaderItemIds?: ReadonlySet<string>;
+  selectedPath?: string | null;
+  source: ReviewSource;
+  style?: CSSProperties;
+  theme?: CodiffPreferences['theme'];
+  wordWrap: boolean;
+};
+
+function resolveSystemDarkTheme(): boolean {
+  if (typeof document !== 'undefined') {
+    const docTheme = document.documentElement.dataset.theme;
+    if (docTheme === 'dark') {
+      return true;
+    }
+    if (docTheme === 'light') {
+      return false;
+    }
+  }
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  return false;
+}
+
+function useResolvedDarkTheme(theme: CodiffPreferences['theme'] | undefined): boolean {
+  const [systemDark, setSystemDark] = useState(resolveSystemDarkTheme);
+  useEffect(() => {
+    if (theme !== 'system' && theme != null) {
+      return;
+    }
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => setSystemDark(resolveSystemDarkTheme());
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [theme]);
+  if (theme === 'dark') {
+    return true;
+  }
+  if (theme === 'light') {
+    return false;
+  }
+  return systemDark;
+}
+
+const FONT_STYLE_ITALIC = 1;
+const FONT_STYLE_BOLD = 2;
+const FONT_STYLE_UNDERLINE = 4;
+
+const tokenStyleCache = new Map<string, CSSProperties>();
+
+function getTokenInlineStyle(
+  color?: string,
+  fontStyle?: number,
+  backgroundColor?: string,
+): CSSProperties | undefined {
+  if (!color && !fontStyle && !backgroundColor) {
+    return undefined;
+  }
+  const key = `${color ?? ''}|${fontStyle ?? 0}|${backgroundColor ?? ''}`;
+  let cached = tokenStyleCache.get(key);
+  if (!cached) {
+    cached = {};
+    if (color) {
+      cached.color = color;
+    }
+    if (backgroundColor) {
+      cached.backgroundColor = backgroundColor;
+    }
+    if (fontStyle) {
+      if (fontStyle & FONT_STYLE_ITALIC) {
+        cached.fontStyle = 'italic';
+      }
+      if (fontStyle & FONT_STYLE_BOLD) {
+        cached.fontWeight = 600;
+      }
+      if (fontStyle & FONT_STYLE_UNDERLINE) {
+        cached.textDecoration = 'underline';
+      }
+    }
+    if (tokenStyleCache.size < 1024) {
+      tokenStyleCache.set(key, cached);
+    }
+  }
+  return cached;
+}
+
+function getClosestElement<T extends Element = HTMLElement>(
+  target: EventTarget | null,
+  selector: string,
+): T | null {
+  const node = target as {
+    closest?: (sel: string) => T | null;
+    parentElement?: HTMLElement | null;
+  } | null;
+  if (!node) {
+    return null;
+  }
+  if (typeof node.closest === 'function') {
+    return node.closest(selector);
+  }
+  return node.parentElement?.closest<T>(selector) ?? null;
+}
+
+const stripLineEndingFast = (line: string): string =>
+  line.endsWith('\r\n') ? line.slice(0, -2) : line.endsWith('\n') ? line.slice(0, -1) : line;
+
+const getHunkSideStartBoundary = (start: number, count: number) => start - (count === 0 ? 0 : 1);
+
+const getHunkSideEndBoundary = (start: number, count: number) =>
+  getHunkSideStartBoundary(start, count) + count;
+
+const quantizeWindowStart = (rowIndex: number, total: number) =>
+  Math.min(total, Math.max(0, Math.floor(rowIndex / ROW_WINDOW_CHUNK) * ROW_WINDOW_CHUNK));
+
+const quantizeWindowEnd = (rowIndex: number, total: number) =>
+  Math.min(total, Math.max(0, Math.ceil(rowIndex / ROW_WINDOW_CHUNK) * ROW_WINDOW_CHUNK));
+
+const emptySyntaxTokens: ReadonlyArray<SyntaxTokenRun> = [];
+const emptySearchHighlights: ReadonlyArray<LineSearchHighlight> = [];
+const emptyExpansionRegions: ReadonlyMap<number, HunkExpansionRegion> = new Map();
+const emptyAnnotations: ReadonlyArray<DiffLineAnnotation<ReviewAnnotationMetadata>> = [];
+
+function getExpandedHunksDigest(expandedHunks: ReadonlyMap<number, HunkExpansionRegion>): string {
+  if (expandedHunks.size === 0) {
+    return '';
+  }
+  const parts: Array<string> = [];
+  for (const [hunkIndex, region] of expandedHunks) {
+    parts.push(`${hunkIndex}:${region.fromStart},${region.fromEnd}`);
+  }
+  parts.sort();
+  return parts.join(';');
+}
+
+function estimateCardHeight(
+  item: CodeViewItem<ReviewAnnotationMetadata>,
+  headerHeight: number,
+  rowHeight: number,
+  viewportHeight: number,
+  collapsedContextThreshold: number,
+  expandUnchanged: boolean,
+  canHydrateContext: boolean,
+  expandedHunks: ReadonlyMap<number, HunkExpansionRegion>,
+): number {
+  if (item.collapsed) {
+    return headerHeight;
+  }
+  if (item.type === 'file') {
+    return item.id.endsWith(':walkthrough-header') ? 80 : headerHeight + 160;
+  }
+  const annotationsCount = Array.isArray(item.annotations) ? item.annotations.length : 0;
+  const layout = estimateConnectedDiffLayout({
+    canHydrateContext,
+    collapsedContextThreshold,
+    expandedHunks,
+    expandUnchanged,
+    fileDiff: item.fileDiff,
+  });
+  if (layout.hasNoRows) {
+    return headerHeight + 48 + annotationsCount * 120;
+  }
+  const effectiveVp = Math.max(
+    rowHeight * 4,
+    (viewportHeight > 0 ? viewportHeight : DEFAULT_FALLBACK_VIEWPORT_HEIGHT) -
+      headerHeight -
+      SIDE_HEADER_HEIGHT,
+  );
+  return (
+    headerHeight +
+    SIDE_HEADER_HEIGHT +
+    layout.metrics.totalHeight(rowHeight, effectiveVp) +
+    annotationsCount * 120
+  );
+}
+
+function getMeasureKey(
+  item: CodeViewItem<ReviewAnnotationMetadata>,
+  headerHeight: number,
+  rowHeight: number,
+  wordWrap: boolean,
+  expandUnchanged: boolean,
+  collapsedContextThreshold: number,
+  canHydrateContext: boolean,
+  expandedHunks: ReadonlyMap<number, HunkExpansionRegion>,
+): string {
+  const annotationsCount = Array.isArray(item.annotations) ? item.annotations.length : 0;
+  const diffDigest =
+    item.type === 'diff'
+      ? `${item.fileDiff.isPartial ? 1 : 0}:${item.fileDiff.hunks.length}:${item.fileDiff.deletionLines.length}:${item.fileDiff.additionLines.length}:${getExpandedHunksDigest(expandedHunks)}`
+      : '';
+  // Retain the last measured height across width and font changes. If the
+  // card's size stays the same, ResizeObserver won't report it again.
+  return `${item.version ?? ''}:${item.collapsed ? 1 : 0}:${wordWrap ? 1 : 0}:${rowHeight}:${headerHeight}:${expandUnchanged ? 1 : 0}:${collapsedContextThreshold}:${canHydrateContext ? 1 : 0}:${annotationsCount}:${diffDigest}`;
+}
+
+function findVisibleCardRange(
+  tops: ReadonlyArray<number>,
+  heights: ReadonlyArray<number>,
+  minY: number,
+  maxY: number,
+): readonly [startIndex: number, endIndex: number] {
+  const len = tops.length;
+  if (len === 0) {
+    return [0, 0];
+  }
+  // Find first card whose bottom >= minY.
+  let lo = 0;
+  let hi = len;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (tops[mid]! + heights[mid]! < minY) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  const startIndex = lo;
+  // Find first card whose top > maxY.
+  const endIndex = partitionPoint(tops, (top) => top <= maxY, startIndex, len);
+  return [startIndex, endIndex];
+}
+
+// Keep focused editors, selections and pending jump targets mounted in document order.
+// A contiguous run of skipped cards needs just one spacer, including its internal gaps.
+function getFeedEntries(
+  geometry: CardGeometry,
+  start: number,
+  end: number,
+  pinned: ReadonlyArray<string | null | undefined>,
+) {
+  const indices = new Set<number>();
+  for (let index = start; index < end; index++) {
+    indices.add(index);
+  }
+  for (const id of pinned) {
+    const index = id == null ? undefined : geometry.indexById.get(id);
+    if (index != null) {
+      indices.add(index);
+    }
+  }
+
+  const entries: Array<number | { height: number; start: number }> = [];
+  let cursor = 0;
+  const addSpacer = (until: number) => {
+    if (cursor < until) {
+      const bottom = geometry.tops[until - 1]! + geometry.heights[until - 1]!;
+      entries.push({ height: bottom - geometry.tops[cursor]!, start: cursor });
+    }
+  };
+  for (const index of [...indices].sort((a, b) => a - b)) {
+    addSpacer(index);
+    entries.push(index);
+    cursor = index + 1;
+  }
+  addSpacer(geometry.tops.length);
+  return entries;
+}
+
+const SplitCodeRow = memo(function SplitCodeRow({
+  changeInlineBg,
+  enableGutterUtility,
+  isCommentLine,
+  isSelected,
+  isSelectionEnd,
+  line,
+  searchHighlights,
+  side,
+  syntaxTokens,
+  top,
+  wordWrap,
+}: {
+  changeInlineBg?: string;
+  enableGutterUtility: boolean;
+  isCommentLine: boolean;
+  isSelected: boolean;
+  isSelectionEnd: boolean;
+  line: BlockLineRow;
+  searchHighlights: ReadonlyArray<LineSearchHighlight>;
+  side: SplitSide;
+  syntaxTokens: ReadonlyArray<SyntaxTokenRun>;
+  top: number | undefined;
+  wordWrap: boolean;
+}) {
+  const spans = useMemo(
+    () =>
+      mergeCodeHighlightLayers(line.text, syntaxTokens, line.inlineChangedRanges, searchHighlights),
+    [line.inlineChangedRanges, line.text, searchHighlights, syntaxTokens],
+  );
+
+  const lineType =
+    line.changeKind === 'added'
+      ? 'change-addition'
+      : line.changeKind === 'deleted'
+        ? 'change-deletion'
+        : line.changeKind === 'modified'
+          ? side === 'deletions'
+            ? 'change-deletion'
+            : 'change-addition'
+          : 'context';
+
+  const gutterCell = (
+    <div
+      className={`connected-diff-gutter${line.changeKind ? ' is-changed' : ''}${
+        isSelected ? ' is-selected' : ''
+      }`}
+      data-codiff-comment-line={isCommentLine ? '' : undefined}
+      data-column-number={line.lineNumber}
+      data-line-type={lineType}
+      data-selected-line={isSelected ? '' : undefined}
+    >
+      {enableGutterUtility ? (
+        <button
+          aria-label={`Add comment on ${side === 'deletions' ? 'old' : 'new'} line ${line.lineNumber}`}
+          className={`connected-diff-add-btn${isSelectionEnd ? ' is-pinned' : ''}`}
+          data-utility-button=""
+          title={`Comment on line ${line.lineNumber}`}
+          type="button"
+        />
+      ) : null}
+      {line.lineNumber}
+    </div>
+  );
+
+  const codeCell = (
+    <div
+      className={`connected-diff-code-cell${wordWrap ? ' is-wrapped' : ''}${
+        isSelected ? ' is-selected' : ''
+      }`}
+      data-codiff-comment-line={isCommentLine ? '' : undefined}
+      data-line={line.lineNumber}
+      data-line-type={lineType}
+      data-selected-line={isSelected ? '' : undefined}
+    >
+      <span className="connected-diff-code-text">
+        {spans.length === 0
+          ? '\u200B'
+          : spans.map((span, index) => {
+              if (span.searchMatch !== 'none') {
+                return (
+                  <mark
+                    className={`connected-diff-search-mark${
+                      span.searchMatch === 'current' ? ' is-current' : ''
+                    }`}
+                    data-search-match={span.searchMatch}
+                    key={index}
+                    style={getTokenInlineStyle(span.color, span.fontStyle)}
+                  >
+                    {span.text}
+                  </mark>
+                );
+              }
+              if (span.inlineChanged) {
+                return (
+                  <span
+                    className="connected-diff-inline-change"
+                    data-diff-span=""
+                    key={index}
+                    style={getTokenInlineStyle(span.color, span.fontStyle, changeInlineBg)}
+                  >
+                    {span.text}
+                  </span>
+                );
+              }
+              const style = getTokenInlineStyle(span.color, span.fontStyle);
+              if (style) {
+                return (
+                  <span key={index} style={style}>
+                    {span.text}
+                  </span>
+                );
+              }
+              return <Fragment key={index}>{span.text}</Fragment>;
+            })}
+        {line.noNewlineAtEnd ? (
+          <span className="connected-diff-no-eof" title="No newline at end of file">
+            {' '}
+            No newline
+          </span>
+        ) : null}
+      </span>
+    </div>
+  );
+
+  return (
+    <div
+      className={`connected-diff-row connected-diff-row-${side}${
+        isSelected ? ' is-selected' : ''
+      }${line.changeKind ? ` is-${line.changeKind}` : ''}${
+        line.groupStart ? ' is-group-start' : ''
+      }${line.groupEnd ? ' is-group-end' : ''}`}
+      data-change-kind={line.changeKind ?? undefined}
+      style={top !== undefined ? { top } : undefined}
+    >
+      {side === 'deletions' ? (
+        <>
+          {codeCell}
+          {gutterCell}
+        </>
+      ) : (
+        <>
+          {gutterCell}
+          {codeCell}
+        </>
+      )}
+    </div>
+  );
+});
+
+// Window boundaries are quantized to these chunks. Scrolling only needs
+// to build React elements for newly exposed chunks on either side.
+const SplitRowChunk = memo(function SplitRowChunk({
+  end,
+  renderRow,
+  rows,
+  side,
+  start,
+}: {
+  end: number;
+  renderRow: (side: SplitSide, row: BlockSideRow, localIx: number) => ReactNode;
+  rows: ReadonlyArray<BlockSideRow>;
+  side: SplitSide;
+  start: number;
+}) {
+  const children: Array<ReactNode> = [];
+  for (let i = start; i < end; i++) {
+    children.push(renderRow(side, rows[i]!, i));
+  }
+  return children;
+});
+
+const SplitFoldRow = memo(function SplitFoldRow({
+  expansionLineCount,
+  isLoading,
+  row,
+  side,
+  top,
+}: {
+  expansionLineCount: number;
+  isLoading: boolean;
+  row: BlockFoldRow;
+  side: SplitSide;
+  top: number | undefined;
+}) {
+  const count = row.collapsedLines;
+  const partial = count === 'unknown' || count > expansionLineCount;
+  const label =
+    count === 'unknown'
+      ? 'Show unchanged lines'
+      : `${count} unchanged ${count === 1 ? 'line' : 'lines'}`;
+
+  return (
+    <div
+      className={`connected-diff-fold-row ${side === 'deletions' ? 'is-left' : 'is-right'}${
+        isLoading ? ' is-loading' : ''
+      }`}
+      data-separator="line-info-basic"
+      style={top !== undefined ? { top } : undefined}
+    >
+      {row.isExpandable ? (
+        <>
+          {partial && row.hasSourceAbove ? (
+            <button
+              aria-label={`Expand ${expansionLineCount} lines down`}
+              className="connected-diff-fold-chip"
+              data-expand-button=""
+              data-expand-direction="up"
+              data-expand-down=""
+              data-hunk-index={row.hunkIndex}
+              disabled={isLoading}
+              title={`Expand ${expansionLineCount} lines down`}
+              type="button"
+            >
+              <ArrowDown aria-hidden size={11} weight="bold" />
+            </button>
+          ) : null}
+          {partial && row.hasSourceBelow ? (
+            <button
+              aria-label={`Expand ${expansionLineCount} lines up`}
+              className="connected-diff-fold-chip"
+              data-expand-button=""
+              data-expand-direction="down"
+              data-expand-up=""
+              data-hunk-index={row.hunkIndex}
+              disabled={isLoading}
+              title={`Expand ${expansionLineCount} lines up`}
+              type="button"
+            >
+              <ArrowUp aria-hidden size={11} weight="bold" />
+            </button>
+          ) : null}
+          <button
+            aria-label={label}
+            className="connected-diff-fold-chip connected-diff-fold-chip-label"
+            data-expand-all="1"
+            data-expand-both=""
+            data-expand-button=""
+            data-expand-direction="both"
+            data-hunk-index={row.hunkIndex}
+            disabled={isLoading}
+            title={count === 'unknown' ? 'Load and show unchanged lines' : `Expand ${label}`}
+            type="button"
+          >
+            {partial ? (
+              <CaretUpDown aria-hidden size={11} weight="bold" />
+            ) : (
+              <CaretDown aria-hidden size={11} weight="bold" />
+            )}
+            <span>{isLoading ? 'Loading…' : label}</span>
+          </button>
+        </>
+      ) : (
+        <span className="connected-diff-fold-static">{label}</span>
+      )}
+    </div>
+  );
+});
+
+const SplitSideHeaderBar = memo(function SplitSideHeaderBar({
+  cols,
+  info,
+}: {
+  cols: SplitColumnsLayout;
+  info: SplitSideHeaderInfo;
+}) {
+  const leftOffsetWidth = cols.leftPaneWidth + cols.bridgeWidth + cols.gutterWidth;
+  return (
+    <div className="connected-split-side-header" style={{ height: SIDE_HEADER_HEIGHT }}>
+      <div
+        className="connected-split-side-header-left"
+        style={{
+          paddingLeft: SPLIT_CODE_PAD_LEFT_PX,
+          width: leftOffsetWidth,
+        }}
+      >
+        {info.leftLocked ? <Lock aria-hidden className="connected-split-lock" size={11} /> : null}
+        <span className="connected-split-side-label">{info.leftLabel}</span>
+        {info.leftSha ? <span className="connected-split-side-sha">· {info.leftSha}</span> : null}
+      </div>
+      <div
+        className="connected-split-side-header-right"
+        style={{ paddingLeft: SPLIT_CODE_PAD_LEFT_PX }}
+      >
+        <div className="connected-split-side-right-title">
+          <span className="connected-split-side-label is-right">{info.rightLabel}</span>
+          {info.rightSha ? (
+            <span className="connected-split-side-sha">· {info.rightSha}</span>
+          ) : null}
+        </div>
+        <div className="connected-split-side-stats">
+          {info.totalHunks > 0 ? (
+            <span className="connected-split-hunk-count">
+              {info.totalHunks} {info.totalHunks === 1 ? 'hunk' : 'hunks'}
+            </span>
+          ) : null}
+          {info.additions > 0 ? (
+            <span className="connected-split-stat-add">+{info.additions}</span>
+          ) : null}
+          {info.deletions > 0 ? (
+            <span className="connected-split-stat-del">−{info.deletions}</span>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+type RowWindow = {
+  leftEnd: number;
+  leftStart: number;
+  rightEnd: number;
+  rightStart: number;
+};
+
+const emptyRowWindow: RowWindow = { leftEnd: 0, leftStart: 0, rightEnd: 0, rightStart: 0 };
+
+type LastPaintedCanvasState = {
+  block: ConnectedBlock;
+  canvasTop: number;
+  connectors: ReadonlyArray<PaintedConnector>;
+  dpr: number;
+  height: number;
+  leftBaseY: number;
+  palette: ConnectorPalette;
+  rightBaseY: number;
+  rowHeight: number;
+  width: number;
+  wrapped?: WrappedBlockLayout;
+};
+
+function translateLayer(
+  layer: HTMLElement | null,
+  y: number,
+  lastY: RefObject<number>,
+  force = false,
+) {
+  if (layer && (force || Math.abs(lastY.current - y) >= 0.25)) {
+    lastY.current = y;
+    layer.style.transform = y === 0 ? '' : `translate3d(0, ${y}px, 0)`;
+  }
+}
+
+const ConnectedBlockView = memo(function ConnectedBlockView({
+  activeCommentHighlight,
+  block,
+  cols,
+  enableGutterUtility,
+  enableLineSelection,
+  expansionLineCount,
+  headerOffset,
+  highlighted,
+  loadingFoldHunkIndex,
+  onBeginSelection,
+  onDragSelection,
+  onExpandFold,
+  onGutterUtilityClick,
+  onHorizontalWheel,
+  onLineClick,
+  onWrappedLayout,
+  palette,
+  rowHeight,
+  searchHighlightsBySideLine,
+  selectedRange,
+  subscribeScroll,
+  viewportHeight,
+  wrapped,
+}: {
+  activeCommentHighlight: ActiveCommentLineHighlight | null;
+  block: ConnectedBlock;
+  cols: SplitColumnsLayout;
+  enableGutterUtility: boolean;
+  enableLineSelection: boolean;
+  expansionLineCount: number;
+  headerOffset: number;
+  highlighted: HighlightedDiffLines | null;
+  loadingFoldHunkIndex: number | null;
+  onBeginSelection: (side: SplitSide, lineNumber: number, shiftKey: boolean) => void;
+  onDragSelection: (side: SplitSide, lineNumber: number) => void;
+  onExpandFold: (hunkIndex: number, direction: FoldExpansionDirection, expandAll?: boolean) => void;
+  onGutterUtilityClick: (side: SplitSide, lineNumber: number) => void;
+  onHorizontalWheel: (deltaX: number) => void;
+  onLineClick: (
+    side: SplitSide,
+    lineNumber: number,
+    event: ReactMouseEvent<HTMLDivElement>,
+    lineElement: HTMLElement,
+  ) => void;
+  onWrappedLayout: (block: ConnectedBlock, layout: WrappedBlockLayout) => void;
+  palette: ConnectorPalette;
+  rowHeight: number;
+  searchHighlightsBySideLine: LineMatchMap | undefined;
+  selectedRange: NormalizedSelectionRange | null;
+  subscribeScroll: (listener: ScrollSubscriber) => () => void;
+  viewportHeight: number;
+  wrapped?: WrappedBlockLayout;
+}) {
+  const wordWrap = wrapped != null;
+  const hostRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasCtxRef = useRef<{
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+  } | null>(null);
+  const leftColRef = useRef<HTMLDivElement>(null);
+  const rightColRef = useRef<HTMLDivElement>(null);
+  const lastPaintedRef = useRef<LastPaintedCanvasState | null>(null);
+  const lastCanvasTopRef = useRef<number>(-1);
+  const lastCanvasYRef = useRef(0);
+  const lastLeftYRef = useRef(0);
+  const lastRightYRef = useRef(0);
+  const blockTopRef = useRef<number | null>(null);
+  const lastViewportRef = useRef<ScrollViewportSnapshot | null>(null);
+
+  const hasConnectors = block.groups.length > 0 || block.foldConnectors.length > 0;
+  const effectiveViewportHeight = Math.max(
+    rowHeight * 4,
+    (viewportHeight > 0 ? viewportHeight : DEFAULT_FALLBACK_VIEWPORT_HEIGHT) - headerOffset,
+  );
+  const totalHeight = wrapped
+    ? wrappedBlockHeight(wrapped)
+    : block.curve.totalHeight(rowHeight, effectiveViewportHeight);
+  const usesDualScroll =
+    !wordWrap && block.curve.usesDualScroll(rowHeight, effectiveViewportHeight);
+
+  // Overscanned fixed-size bridge canvas buffer (up to ~2.5x viewport, capped at 2560px).
+  // Reuse the buffer until the viewport approaches an edge or the connectors change.
+  const canvasBoxHeight = useMemo(() => {
+    const minNeeded = Math.ceil(effectiveViewportHeight + rowHeight * CANVAS_OVERSCAN_ROWS * 2);
+    const target = Math.max(
+      minNeeded,
+      Math.min(CANVAS_BUFFER_MAX_HEIGHT, Math.ceil(effectiveViewportHeight * 2.5)),
+    );
+    return Math.max(1, Math.min(Math.ceil(totalHeight), target));
+  }, [effectiveViewportHeight, rowHeight, totalHeight]);
+
+  const maxCanvasTop = Math.max(0, totalHeight - canvasBoxHeight);
+  const canvasIsMovable = usesDualScroll || maxCanvasTop > 0;
+
+  // Mount the shell first. The feed measures all new blocks together before paint,
+  // so even jumps deep into a file only build the rows that will actually be shown.
+  const [rowWindow, setRowWindow] = useState(emptyRowWindow);
+  const requestedWindow = useRef(emptyRowWindow);
+  const updateRowWindow = useCallback((next: RowWindow) => {
+    const current = requestedWindow.current;
+    if (
+      current.leftStart !== next.leftStart ||
+      current.leftEnd !== next.leftEnd ||
+      current.rightStart !== next.rightStart ||
+      current.rightEnd !== next.rightEnd
+    ) {
+      requestedWindow.current = next;
+      setRowWindow(next);
+    }
+  }, []);
+
+  const readForScroll = useCallback((snapshot: ScrollViewportSnapshot) => {
+    // A block's position in the document is stable between layout changes.
+    if (snapshot.measure || blockTopRef.current == null) {
+      const rect = hostRef.current?.getBoundingClientRect();
+      blockTopRef.current =
+        rect && rect.height > 0 ? rect.top - snapshot.scrollerTop + snapshot.scrollTop : null;
+    }
+  }, []);
+
+  const writeForScroll = useCallback(
+    (snapshot: ScrollViewportSnapshot) => {
+      lastViewportRef.current = snapshot;
+      const top = blockTopRef.current;
+      const blockTopInViewport = top == null ? 0 : top - snapshot.scrollTop;
+      const isOffscreen =
+        top != null &&
+        (blockTopInViewport + totalHeight < -BLOCK_CULL_MARGIN_PX ||
+          blockTopInViewport > snapshot.viewportHeight + BLOCK_CULL_MARGIN_PX);
+
+      if (isOffscreen) {
+        updateRowWindow(emptyRowWindow);
+        return;
+      }
+
+      const maxS = Math.max(0, totalHeight - effectiveViewportHeight);
+      const offsetInBlock = top != null ? headerOffset - blockTopInViewport : 0;
+      const sPx = usesDualScroll ? Math.max(0, Math.min(maxS, offsetInBlock)) : 0;
+      const [leftBaseY, rightBaseY] = usesDualScroll
+        ? block.curve.sideBaseYs(sPx, rowHeight, effectiveViewportHeight)
+        : [0, 0];
+
+      // Sticky positioning already moves the viewport by sPx inside the block.
+      // Apply only the remaining motion so a paused pane stays still even when
+      // the compositor scrolls before this frame's JavaScript runs.
+      translateLayer(leftColRef.current, leftBaseY - sPx, lastLeftYRef);
+      translateLayer(rightColRef.current, rightBaseY - sPx, lastRightYRef);
+
+      // Keep the overscanned bridge buffer in block coordinates for paint reuse.
+      const canvas = hasConnectors ? canvasRef.current : null;
+      if (canvas) {
+        let canvasTop: number;
+        if (maxCanvasTop <= 0) {
+          canvasTop = 0;
+        } else {
+          const slack = Math.max(0, canvasBoxHeight - effectiveViewportHeight);
+          const safetyPad = Math.min(Math.floor(slack * 0.2), rowHeight * CANVAS_OVERSCAN_ROWS);
+          const visTop = Math.max(0, offsetInBlock);
+          const visBot = Math.min(totalHeight, offsetInBlock + effectiveViewportHeight);
+          const desiredTop = Math.max(0, visTop - safetyPad);
+          const desiredBot = Math.min(totalHeight, visBot + safetyPad);
+          const prevTop = lastCanvasTopRef.current;
+          if (
+            prevTop >= 0 &&
+            prevTop <= maxCanvasTop &&
+            prevTop <= desiredTop &&
+            prevTop + canvasBoxHeight >= desiredBot
+          ) {
+            canvasTop = prevTop;
+          } else {
+            const halfSlack = Math.floor(slack * 0.5);
+            canvasTop = Math.max(0, Math.min(maxCanvasTop, Math.floor(offsetInBlock - halfSlack)));
+          }
+        }
+
+        const newCanvas = canvasCtxRef.current?.canvas !== canvas;
+        lastCanvasTopRef.current = canvasTop;
+        translateLayer(canvas, canvasTop - sPx, lastCanvasYRef, newCanvas);
+
+        const width = Math.max(1, Math.round(cols.bridgeWidth));
+        const height = canvasBoxHeight;
+        const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+        const pixelWidth = Math.round(width * dpr);
+        const pixelHeight = Math.round(height * dpr);
+        const sizeChanged = canvas.width !== pixelWidth || canvas.height !== pixelHeight;
+        if (sizeChanged) {
+          canvas.width = pixelWidth;
+          canvas.height = pixelHeight;
+        }
+
+        const prev = newCanvas ? null : lastPaintedRef.current;
+        const needsCheck =
+          sizeChanged ||
+          !prev ||
+          prev.block !== block ||
+          prev.wrapped !== wrapped ||
+          prev.rowHeight !== rowHeight ||
+          prev.canvasTop !== canvasTop ||
+          prev.dpr !== dpr ||
+          prev.width !== width ||
+          prev.height !== height ||
+          prev.palette !== palette ||
+          Math.abs(prev.leftBaseY - leftBaseY) >= 0.05 ||
+          Math.abs(prev.rightBaseY - rightBaseY) >= 0.05;
+
+        if (needsCheck) {
+          const connectors = collectVisibleConnectors({
+            blockBotInCanvas: totalHeight - canvasTop,
+            blockTopInCanvas: -canvasTop,
+            canvasHeight: height,
+            foldConnectors: block.foldConnectors,
+            groups: block.groups,
+            leftOriginY: leftBaseY - canvasTop,
+            palette,
+            rightOriginY: rightBaseY - canvasTop,
+            rowHeight,
+            wrapped,
+          });
+
+          if (
+            sizeChanged ||
+            !prev ||
+            prev.dpr !== dpr ||
+            prev.width !== width ||
+            prev.height !== height ||
+            prev.palette !== palette ||
+            !connectorsMatch(prev.connectors, connectors)
+          ) {
+            let ctx = canvasCtxRef.current?.canvas === canvas ? canvasCtxRef.current.ctx : null;
+            if (!ctx) {
+              const acquired = canvas.getContext('2d');
+              if (acquired) {
+                canvasCtxRef.current = { canvas, ctx: acquired };
+                ctx = acquired;
+              }
+            }
+            if (ctx && typeof ctx.clearRect === 'function' && typeof ctx.beginPath === 'function') {
+              ctx.setTransform?.(dpr, 0, 0, dpr, 0, 0);
+              paintConnectedBridgeCanvas(ctx, width, height, connectors);
+              lastPaintedRef.current = {
+                block,
+                canvasTop,
+                connectors,
+                dpr,
+                height,
+                leftBaseY,
+                palette,
+                rightBaseY,
+                rowHeight,
+                width,
+                wrapped,
+              };
+            }
+          } else {
+            lastPaintedRef.current = {
+              ...prev,
+              block,
+              canvasTop,
+              leftBaseY,
+              rightBaseY,
+              rowHeight,
+              wrapped,
+            };
+          }
+        }
+      }
+
+      // Quantized row windowing: React ONLY re-renders when crossing a 12-row boundary!
+      const leftLen = block.leftRows.length;
+      const rightLen = block.rightRows.length;
+      let nextWindow: RowWindow;
+      if (!usesDualScroll && totalHeight <= effectiveViewportHeight * 1.5) {
+        nextWindow = {
+          leftEnd: leftLen,
+          leftStart: 0,
+          rightEnd: rightLen,
+          rightStart: 0,
+        };
+      } else {
+        const pad = rowHeight * ROW_WINDOW_OVERSCAN;
+        const visTop = Math.max(0, offsetInBlock - pad);
+        const visBottom = Math.min(totalHeight, offsetInBlock + effectiveViewportHeight + pad);
+        nextWindow = wrapped
+          ? {
+              leftEnd: quantizeWindowEnd(wrappedRowAt(wrapped.deletions, visBottom) + 1, leftLen),
+              leftStart: quantizeWindowStart(wrappedRowAt(wrapped.deletions, visTop), leftLen),
+              rightEnd: quantizeWindowEnd(wrappedRowAt(wrapped.additions, visBottom) + 1, rightLen),
+              rightStart: quantizeWindowStart(wrappedRowAt(wrapped.additions, visTop), rightLen),
+            }
+          : {
+              leftEnd: quantizeWindowEnd(Math.ceil((visBottom - leftBaseY) / rowHeight), leftLen),
+              leftStart: quantizeWindowStart(Math.floor((visTop - leftBaseY) / rowHeight), leftLen),
+              rightEnd: quantizeWindowEnd(
+                Math.ceil((visBottom - rightBaseY) / rowHeight),
+                rightLen,
+              ),
+              rightStart: quantizeWindowStart(
+                Math.floor((visTop - rightBaseY) / rowHeight),
+                rightLen,
+              ),
+            };
+      }
+
+      updateRowWindow(nextWindow);
+    },
+    [
+      block,
+      canvasBoxHeight,
+      cols.bridgeWidth,
+      effectiveViewportHeight,
+      hasConnectors,
+      headerOffset,
+      maxCanvasTop,
+      palette,
+      rowHeight,
+      totalHeight,
+      updateRowWindow,
+      usesDualScroll,
+      wrapped,
+    ],
+  );
+
+  useLayoutEffect(() => {
+    // A local wrap measurement can change the window without re-rendering the feed.
+    if (wrapped && lastViewportRef.current) {
+      writeForScroll(lastViewportRef.current);
+    }
+    return subscribeScroll({ read: readForScroll, write: writeForScroll });
+  }, [readForScroll, subscribeScroll, wrapped, writeForScroll]);
+
+  // Wrapped columns keep normal text flow inside the window. Read the visible
+  // rows together, then correct the estimates used for both scrolling and paint.
+  useLayoutEffect(() => {
+    const left = leftColRef.current;
+    const right = rightColRef.current;
+    if (!wrapped || !left || !right || rowWindow === emptyRowWindow) {
+      return;
+    }
+    const heights = (column: HTMLElement) =>
+      Array.from(column.children, (child) => (child as HTMLElement).offsetHeight);
+    const measure = () => {
+      const deletions = updateWrappedOffsets(wrapped.deletions, rowWindow.leftStart, heights(left));
+      const additions = updateWrappedOffsets(
+        wrapped.additions,
+        rowWindow.rightStart,
+        heights(right),
+      );
+      if (deletions !== wrapped.deletions || additions !== wrapped.additions) {
+        onWrappedLayout(block, { additions, deletions });
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(left);
+    observer.observe(right);
+    return () => observer.disconnect();
+  }, [block, highlighted, onWrappedLayout, rowWindow, searchHighlightsBySideLine, wrapped]);
+
+  const handleWheel = useCallback(
+    (event: ReactWheelEvent<HTMLDivElement>) => {
+      if (wordWrap || Math.abs(event.deltaX) <= Math.abs(event.deltaY) || event.deltaX === 0) {
+        return;
+      }
+      onHorizontalWheel(event.deltaX);
+    },
+    [onHorizontalWheel, wordWrap],
+  );
+
+  // Delegated click handler covering gutter '+' utility buttons, fold expand chips, and code lines.
+  const handleBlockClick = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      const utilityBtn = getClosestElement<HTMLElement>(event.target, '[data-utility-button]');
+      if (utilityBtn) {
+        event.stopPropagation();
+        const gutter = utilityBtn.closest<HTMLElement>('[data-column-number]');
+        const sideEl = utilityBtn.closest<HTMLElement>('[data-code]');
+        const lineNumber = Number(gutter?.dataset.columnNumber);
+        if (Number.isInteger(lineNumber) && sideEl) {
+          const side: SplitSide = sideEl.hasAttribute('data-deletions') ? 'deletions' : 'additions';
+          onGutterUtilityClick(side, lineNumber);
+        }
+        return;
+      }
+
+      const expandBtn = getClosestElement<HTMLButtonElement>(event.target, '[data-expand-button]');
+      if (expandBtn) {
+        if (expandBtn.disabled) {
+          return;
+        }
+        event.stopPropagation();
+        const hunkIndex = Number(expandBtn.dataset.hunkIndex);
+        const direction = expandBtn.dataset.expandDirection as FoldExpansionDirection | undefined;
+        const expandAll = expandBtn.dataset.expandAll === '1';
+        if (Number.isInteger(hunkIndex) && direction) {
+          onExpandFold(hunkIndex, direction, expandAll);
+        }
+        return;
+      }
+
+      const codeCell = getClosestElement<HTMLElement>(event.target, '[data-line]');
+      if (codeCell) {
+        const sideEl = codeCell.closest<HTMLElement>('[data-code]');
+        const lineNumber = Number(codeCell.dataset.line);
+        if (Number.isInteger(lineNumber) && sideEl) {
+          const side: SplitSide = sideEl.hasAttribute('data-deletions') ? 'deletions' : 'additions';
+          onLineClick(side, lineNumber, event, codeCell);
+        }
+      }
+    },
+    [onExpandFold, onGutterUtilityClick, onLineClick],
+  );
+
+  // Delegated gutter drag selection start.
+  const handleBlockPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (getClosestElement(event.target, '[data-utility-button]')) {
+        event.stopPropagation();
+        return;
+      }
+      if (!enableLineSelection || event.button !== 0) {
+        return;
+      }
+      const gutter = getClosestElement<HTMLElement>(event.target, '[data-column-number]');
+      if (!gutter) {
+        return;
+      }
+      const sideEl = gutter.closest<HTMLElement>('[data-code]');
+      const lineNumber = Number(gutter.dataset.columnNumber);
+      if (!Number.isInteger(lineNumber) || !sideEl) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const side: SplitSide = sideEl.hasAttribute('data-deletions') ? 'deletions' : 'additions';
+      onBeginSelection(side, lineNumber, event.shiftKey);
+    },
+    [enableLineSelection, onBeginSelection],
+  );
+
+  // Delegated gutter drag selection continuation (handles both pointermove and pointerover).
+  const handleBlockPointerDrag = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!enableLineSelection || (event.buttons & 1) === 0) {
+        return;
+      }
+      const gutter = getClosestElement<HTMLElement>(event.target, '[data-column-number]');
+      if (!gutter) {
+        return;
+      }
+      const sideEl = gutter.closest<HTMLElement>('[data-code]');
+      const lineNumber = Number(gutter.dataset.columnNumber);
+      if (!Number.isInteger(lineNumber) || !sideEl) {
+        return;
+      }
+      const side: SplitSide = sideEl.hasAttribute('data-deletions') ? 'deletions' : 'additions';
+      onDragSelection(side, lineNumber);
+    },
+    [enableLineSelection, onDragSelection],
+  );
+
+  const renderSideRow = useCallback(
+    (side: SplitSide, row: BlockSideRow, localIx: number) => {
+      const top = wordWrap ? undefined : localIx * rowHeight;
+      if (row.type === 'fold') {
+        return (
+          <SplitFoldRow
+            expansionLineCount={expansionLineCount}
+            isLoading={loadingFoldHunkIndex === row.hunkIndex}
+            key={localIx}
+            row={row}
+            side={side}
+            top={top}
+          />
+        );
+      }
+
+      const tokenList =
+        side === 'deletions'
+          ? (highlighted?.deletionLines[row.lineIndex] ?? emptySyntaxTokens)
+          : (highlighted?.additionLines[row.lineIndex] ?? emptySyntaxTokens);
+      const searchHighlights =
+        searchHighlightsBySideLine?.get(`${side}:${row.lineNumber}`) ?? emptySearchHighlights;
+      const changeInlineBg =
+        row.changeKind === 'modified'
+          ? palette.modified.inlineBg
+          : row.changeKind === 'added'
+            ? palette.added.inlineBg
+            : row.changeKind === 'deleted'
+              ? palette.deleted.inlineBg
+              : undefined;
+      const isCommentLine =
+        activeCommentHighlight?.side === side &&
+        row.lineNumber >=
+          Math.min(activeCommentHighlight.startLine, activeCommentHighlight.endLine) &&
+        row.lineNumber <=
+          Math.max(activeCommentHighlight.startLine, activeCommentHighlight.endLine);
+      const isSelected =
+        selectedRange != null &&
+        selectedRange.side === side &&
+        row.lineNumber >= selectedRange.start &&
+        row.lineNumber <= selectedRange.end;
+      const isSelectionEnd =
+        selectedRange != null &&
+        selectedRange.side === side &&
+        row.lineNumber === selectedRange.end;
+
+      return (
+        <SplitCodeRow
+          changeInlineBg={changeInlineBg}
+          enableGutterUtility={enableGutterUtility}
+          isCommentLine={isCommentLine}
+          isSelected={isSelected}
+          isSelectionEnd={isSelectionEnd}
+          key={localIx}
+          line={row}
+          searchHighlights={searchHighlights}
+          side={side}
+          syntaxTokens={tokenList}
+          top={top}
+          wordWrap={wordWrap}
+        />
+      );
+    },
+    [
+      activeCommentHighlight,
+      enableGutterUtility,
+      expansionLineCount,
+      highlighted,
+      loadingFoldHunkIndex,
+      palette,
+      rowHeight,
+      searchHighlightsBySideLine,
+      selectedRange,
+      wordWrap,
+    ],
+  );
+
+  const renderColumn = (side: SplitSide, start: number, end: number) => {
+    const left = side === 'deletions';
+    const rows = left ? block.leftRows : block.rightRows;
+    const limit = Math.min(end, rows.length);
+    const children: Array<ReactNode> = [];
+    for (let i = start; i < limit; i += ROW_WINDOW_CHUNK) {
+      children.push(
+        <SplitRowChunk
+          end={Math.min(i + ROW_WINDOW_CHUNK, limit)}
+          key={i}
+          renderRow={renderSideRow}
+          rows={rows}
+          side={side}
+          start={i}
+        />,
+      );
+    }
+    if (wordWrap || rowWindow === emptyRowWindow) {
+      return children;
+    }
+
+    // The two columns can be thousands of rows apart. Each has its own
+    // monotonically increasing start index for the zero-length change rules.
+    const column = left ? 'leftStart' : 'rightStart';
+    const pinKind = left ? 'added' : 'deleted';
+    const first = partitionPoint(block.groups, (group) => group[column] < start);
+    for (let i = first; i < block.groups.length; i++) {
+      const group = block.groups[i]!;
+      if (group[column] > limit) {
+        break;
+      }
+      if (group.kind === pinKind) {
+        const top = Math.min(group[column] * rowHeight, Math.max(0, totalHeight - 1));
+        children.push(
+          <div
+            aria-hidden
+            className={`connected-diff-pin-rule is-${pinKind}`}
+            key={`pin-${i}`}
+            style={{ top }}
+          />,
+        );
+      }
+    }
+    return children;
+  };
+
+  const rightX = cols.leftPaneWidth + cols.bridgeWidth;
+  const clampedLeftStart = Math.min(rowWindow.leftStart, block.leftRows.length);
+  const clampedRightStart = Math.min(rowWindow.rightStart, block.rightRows.length);
+  return (
+    <div
+      className={`connected-diff-block${wordWrap ? ' is-wrapped' : ''}`}
+      data-block-id={block.id}
+      onClick={handleBlockClick}
+      onPointerDown={handleBlockPointerDown}
+      onPointerMove={handleBlockPointerDrag}
+      onPointerOver={handleBlockPointerDrag}
+      onWheel={handleWheel}
+      ref={hostRef}
+      style={{ height: totalHeight }}
+    >
+      <div
+        className={`connected-diff-viewport${usesDualScroll ? ' is-dual-scroll' : ''}`}
+        style={
+          usesDualScroll
+            ? {
+                height: effectiveViewportHeight,
+                overflowClipMargin: headerOffset,
+                top: headerOffset,
+              }
+            : undefined
+        }
+      >
+        {hasConnectors ? (
+          <canvas
+            aria-hidden
+            className={`connected-diff-canvas${canvasIsMovable ? ' is-movable' : ''}`}
+            ref={canvasRef}
+            style={{
+              height: canvasBoxHeight,
+              left: cols.leftPaneWidth,
+              width: cols.bridgeWidth,
+            }}
+          />
+        ) : null}
+        <div
+          className="connected-diff-side-layer"
+          data-code=""
+          data-deletions=""
+          ref={leftColRef}
+          style={{ left: 0, top: wrapped?.deletions[clampedLeftStart], width: cols.leftPaneWidth }}
+        >
+          {renderColumn('deletions', clampedLeftStart, rowWindow.leftEnd)}
+        </div>
+        <div
+          className="connected-diff-side-layer"
+          data-additions=""
+          data-code=""
+          ref={rightColRef}
+          style={{
+            left: rightX,
+            top: wrapped?.additions[clampedRightStart],
+            width: cols.rightPaneWidth,
+          }}
+        >
+          {renderColumn('additions', clampedRightStart, rowWindow.rightEnd)}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+// Isolated from `renderCustomHeader` and `isSelected` so scrolling across file
+// boundaries never reconciles diff bodies, blocks, or rows.
+const ConnectedDiffBody = memo(function ConnectedDiffBody({
+  activeCommentHighlight,
+  collapsedContextThreshold,
+  enableGutterUtility,
+  enableLineSelection,
+  expandedHunks,
+  expandUnchanged,
+  expansionLineCount,
+  fileDiff,
+  headerHeight,
+  highlighterOptions,
+  isDark,
+  item,
+  loadDiffFiles,
+  meta,
+  onBeginSelection,
+  onDragSelection,
+  onExpandHunksChange,
+  onGutterUtilityClick,
+  onHydrateFileDiff,
+  onLayoutChange,
+  onLineClick,
+  palette,
+  renderAnnotation,
+  rowHeight,
+  searchHighlightsBySideLine,
+  selectedRange,
+  source,
+  subscribeScroll,
+  viewport,
+  wordWrap,
+}: {
+  activeCommentHighlight: ActiveCommentLineHighlight | null;
+  collapsedContextThreshold: number;
+  enableGutterUtility: boolean;
+  enableLineSelection: boolean;
+  expandedHunks: ReadonlyMap<number, HunkExpansionRegion>;
+  expandUnchanged: boolean;
+  expansionLineCount: number;
+  fileDiff: FileDiffMetadata;
+  headerHeight: number;
+  highlighterOptions: CodeHighlighterOptions;
+  isDark: boolean;
+  item: CodeViewDiffItem<ReviewAnnotationMetadata>;
+  loadDiffFiles?: (fileDiff: FileDiffMetadata) => Promise<{
+    newFile: { contents: string; name: string };
+    oldFile: { contents: string; name: string } | null;
+  }>;
+  meta: CodeViewItemMetadata | undefined;
+  onBeginSelection: (
+    itemId: string,
+    side: SplitSide,
+    lineNumber: number,
+    shiftKey: boolean,
+  ) => void;
+  onDragSelection: (itemId: string, side: SplitSide, lineNumber: number) => void;
+  onExpandHunksChange: (
+    itemId: string,
+    fileDiff: FileDiffMetadata,
+    hunkIndex: number,
+    direction: FoldExpansionDirection,
+    lineStep: number,
+  ) => void;
+  onGutterUtilityClick: (
+    item: CodeViewItem<ReviewAnnotationMetadata>,
+    side: SplitSide,
+    lineNumber: number,
+  ) => void;
+  onHydrateFileDiff?: (fileDiff: FileDiffMetadata) => Promise<void>;
+  onLayoutChange: (itemId: string, snapshot: CardLayoutSnapshot | null) => void;
+  onLineClick: (
+    item: CodeViewItem<ReviewAnnotationMetadata>,
+    side: SplitSide,
+    lineNumber: number,
+    event: ReactMouseEvent<HTMLDivElement>,
+    lineElement: HTMLElement,
+  ) => void;
+  palette: ConnectorPalette;
+  renderAnnotation?: ConnectedSplitDiffViewProps['renderAnnotation'];
+  rowHeight: number;
+  searchHighlightsBySideLine: LineMatchMap | undefined;
+  selectedRange: SelectedLineRange | null;
+  source: ReviewSource;
+  subscribeScroll: (listener: ScrollSubscriber) => () => void;
+  viewport: ViewportMetrics;
+  wordWrap: boolean;
+}) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const hScrollBarRef = useRef<HTMLDivElement>(null);
+  const hOffsetRef = useRef(0);
+  const [hydrationVersion, setHydrationVersion] = useState(0);
+  const [loadingFoldHunkIndex, setLoadingFoldHunkIndex] = useState<number | null>(null);
+
+  const diffAnnotations = useMemo(
+    () =>
+      Array.isArray(item.annotations)
+        ? (item.annotations as ReadonlyArray<DiffLineAnnotation<ReviewAnnotationMetadata>>)
+        : emptyAnnotations,
+    [item.annotations],
+  );
+
+  const document = useMemo(() => {
+    void hydrationVersion;
+    return buildConnectedDiffDocument({
+      annotations: diffAnnotations,
+      canHydrateContext: loadDiffFiles != null,
+      collapsedContextThreshold,
+      expandedHunks,
+      expandUnchanged,
+      fileDiff,
+    });
+  }, [
+    collapsedContextThreshold,
+    diffAnnotations,
+    expandUnchanged,
+    expandedHunks,
+    fileDiff,
+    hydrationVersion,
+    loadDiffFiles,
+  ]);
+
+  const highlightKey = `${fileDiff.cacheKey ?? fileDiff.name}:${hydrationVersion}:${isDark ? 'd' : 'l'}:${
+    typeof highlighterOptions.theme === 'string'
+      ? highlighterOptions.theme
+      : `${highlighterOptions.theme.dark}:${highlighterOptions.theme.light}`
+  }`;
+  const cachedHighlight = useMemo(() => {
+    void hydrationVersion;
+    return getCachedHighlightedDiffLines(fileDiff, highlighterOptions, isDark);
+  }, [fileDiff, highlighterOptions, hydrationVersion, isDark]);
+  const [asyncHighlight, setAsyncHighlight] = useState<{
+    key: string;
+    lines: HighlightedDiffLines;
+  } | null>(null);
+  const highlighted =
+    cachedHighlight ?? (asyncHighlight?.key === highlightKey ? asyncHighlight.lines : null);
+
+  // Trigger cooperative time-sliced highlighting for mounted cards with AbortController
+  // cancellation + short scroll-fling debounce so rapidly scrolling past files does zero work.
+  useEffect(() => {
+    if (cachedHighlight) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      if (controller.signal.aborted) {
+        return;
+      }
+      void highlightConnectedDiffLines(fileDiff, highlighterOptions, isDark, {
+        onProgress: (partial) => {
+          if (!controller.signal.aborted) {
+            setAsyncHighlight({ key: highlightKey, lines: partial });
+          }
+        },
+        priority: 'high',
+        signal: controller.signal,
+      }).then((result) => {
+        if (!controller.signal.aborted && result) {
+          setAsyncHighlight({ key: highlightKey, lines: result });
+        }
+      });
+    }, HIGHLIGHT_DEFER_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [cachedHighlight, fileDiff, highlightKey, highlighterOptions, isDark]);
+
+  const { charWidth, fontSize, height: viewportHeight, width: cardWidth } = viewport;
+  const effectiveWidth = Math.max(320, cardWidth || DEFAULT_FALLBACK_VIEWPORT_WIDTH);
+  const cols = useMemo(
+    () => computeSplitColumnsLayout(effectiveWidth, fontSize, document.lineNumberDigits),
+    [document.lineNumberDigits, effectiveWidth, fontSize],
+  );
+
+  const wrapEstimates = useMemo(() => {
+    if (!wordWrap || !cardWidth) {
+      return;
+    }
+    const estimates = new Map<ConnectedBlock, WrappedBlockLayout>();
+    for (const segment of document.segments) {
+      if (segment.type === 'block') {
+        estimates.set(
+          segment.block,
+          estimateWrappedBlockLayout(segment.block, cols, charWidth, rowHeight),
+        );
+      }
+    }
+    return estimates;
+  }, [cardWidth, charWidth, cols, document, rowHeight, wordWrap]);
+  const [measuredWrap, setMeasuredWrap] = useState<{
+    estimates: WrappedLayouts;
+    layouts: WrappedLayouts;
+  } | null>(null);
+  const wrapped =
+    measuredWrap && measuredWrap.estimates === wrapEstimates ? measuredWrap.layouts : wrapEstimates;
+  const handleWrappedLayout = useCallback(
+    (block: ConnectedBlock, layout: WrappedBlockLayout) => {
+      if (!wrapEstimates) {
+        return;
+      }
+      setMeasuredWrap((previous) => {
+        const layouts = new Map(
+          previous?.estimates === wrapEstimates ? previous.layouts : wrapEstimates,
+        );
+        layouts.set(block, layout);
+        return { estimates: wrapEstimates, layouts };
+      });
+    },
+    [wrapEstimates],
+  );
+
+  const maxCodeWidth = Math.ceil(
+    document.maxLineLength * fontSize * 0.62 + SPLIT_CODE_PAD_LEFT_PX + 28,
+  );
+  const maxHOffset = wordWrap
+    ? 0
+    : Math.max(0, maxCodeWidth - Math.min(cols.leftCodeWidth, cols.rightCodeWidth));
+
+  const applyHorizontalOffset = useCallback(
+    (nextOffset: number, syncBar: boolean) => {
+      const clamped = Math.max(0, Math.min(maxHOffset, nextOffset));
+      if (Math.abs(hOffsetRef.current - clamped) < 0.5) {
+        return;
+      }
+      hOffsetRef.current = clamped;
+      const body = bodyRef.current;
+      if (body) {
+        if (clamped > 0) {
+          body.style.setProperty('--connected-h-offset', `${-clamped}px`);
+          body.classList.add('is-h-scrolled');
+        } else {
+          body.style.removeProperty('--connected-h-offset');
+          body.classList.remove('is-h-scrolled');
+        }
+      }
+      if (syncBar && hScrollBarRef.current) {
+        hScrollBarRef.current.scrollLeft = clamped;
+      }
+    },
+    [maxHOffset],
+  );
+
+  useEffect(() => {
+    if (hOffsetRef.current > maxHOffset) {
+      applyHorizontalOffset(maxHOffset, true);
+    }
+  }, [applyHorizontalOffset, maxHOffset]);
+
+  const handleHorizontalWheel = useCallback(
+    (deltaX: number) => {
+      if (maxHOffset <= 0) {
+        return;
+      }
+      applyHorizontalOffset(hOffsetRef.current + deltaX, true);
+    },
+    [applyHorizontalOffset, maxHOffset],
+  );
+
+  const handleExpandFold = useCallback(
+    (hunkIndex: number, direction: FoldExpansionDirection, expandAll = false) => {
+      const lineStep = expandAll ? 1_000_000 : expansionLineCount;
+      if (fileDiff.isPartial && onHydrateFileDiff) {
+        setLoadingFoldHunkIndex(hunkIndex);
+        void onHydrateFileDiff(fileDiff)
+          .then(() => {
+            onExpandHunksChange(item.id, fileDiff, hunkIndex, direction, lineStep);
+            setHydrationVersion((version) => version + 1);
+          })
+          .catch(() => {
+            // Keep fold interactive on transient load failure.
+          })
+          .finally(() => {
+            setLoadingFoldHunkIndex((current) => (current === hunkIndex ? null : current));
+          });
+        return;
+      }
+
+      onExpandHunksChange(item.id, fileDiff, hunkIndex, direction, lineStep);
+    },
+    [expansionLineCount, fileDiff, item.id, onExpandHunksChange, onHydrateFileDiff],
+  );
+
+  const showSideHeader = Boolean(!document.hasNoRows && meta);
+  const sideHeaderInfo = useMemo<SplitSideHeaderInfo | null>(() => {
+    if (!showSideHeader || !meta) {
+      return null;
+    }
+    return buildSplitSideHeaderInfo({
+      additions: document.additions,
+      deletions: document.deletions,
+      file: meta.file,
+      section: meta.section,
+      source,
+      totalHunks: document.totalHunks,
+    });
+  }, [document.additions, document.deletions, document.totalHunks, meta, showSideHeader, source]);
+
+  // Report per-segment vertical offsets for accurate line scrolling.
+  useLayoutEffect(() => {
+    const effectiveViewport = Math.max(
+      rowHeight * 4,
+      (viewportHeight > 0 ? viewportHeight : DEFAULT_FALLBACK_VIEWPORT_HEIGHT) -
+        headerHeight -
+        (showSideHeader ? SIDE_HEADER_HEIGHT : 0),
+    );
+    const offsets: Array<number> = [];
+    let cursor = headerHeight + (showSideHeader ? SIDE_HEADER_HEIGHT : 0);
+    for (const segment of document.segments) {
+      offsets.push(cursor);
+      if (segment.type === 'block') {
+        const wrap = wrapped?.get(segment.block);
+        cursor += wrap
+          ? wrappedBlockHeight(wrap)
+          : segment.block.curve.totalHeight(rowHeight, effectiveViewport);
+      } else {
+        cursor += 120;
+      }
+    }
+    onLayoutChange(item.id, {
+      document,
+      segmentOffsets: offsets,
+      sideHeaderHeight: showSideHeader ? SIDE_HEADER_HEIGHT : 0,
+      wrapped,
+    });
+    return () => {
+      onLayoutChange(item.id, null);
+    };
+  }, [
+    document,
+    headerHeight,
+    item.id,
+    onLayoutChange,
+    rowHeight,
+    showSideHeader,
+    viewportHeight,
+    wrapped,
+  ]);
+
+  const selectionRangeNormalized = useMemo<NormalizedSelectionRange | null>(() => {
+    if (!selectedRange) {
+      return null;
+    }
+    const side: SplitSide = selectedRange.side ?? selectedRange.endSide ?? 'additions';
+    return {
+      end: Math.max(selectedRange.start, selectedRange.end),
+      side,
+      start: Math.min(selectedRange.start, selectedRange.end),
+    };
+  }, [selectedRange]);
+
+  const handleRowBeginSelection = useCallback(
+    (side: SplitSide, lineNumber: number, shiftKey: boolean) => {
+      onBeginSelection(item.id, side, lineNumber, shiftKey);
+    },
+    [item.id, onBeginSelection],
+  );
+
+  const handleRowDragSelection = useCallback(
+    (side: SplitSide, lineNumber: number) => {
+      onDragSelection(item.id, side, lineNumber);
+    },
+    [item.id, onDragSelection],
+  );
+
+  const handleRowGutterClick = useCallback(
+    (side: SplitSide, lineNumber: number) => {
+      onGutterUtilityClick(item, side, lineNumber);
+    },
+    [item, onGutterUtilityClick],
+  );
+
+  const handleRowLineClick = useCallback(
+    (
+      side: SplitSide,
+      lineNumber: number,
+      event: ReactMouseEvent<HTMLDivElement>,
+      lineElement: HTMLElement,
+    ) => {
+      onLineClick(item, side, lineNumber, event, lineElement);
+    },
+    [item, onLineClick],
+  );
+
+  const bodyStyle = useMemo(
+    () => ({ '--connected-gutter-width': `${cols.gutterWidth}px` }) as CSSProperties,
+    [cols.gutterWidth],
+  );
+
+  return (
+    <div className="connected-diff-body" ref={bodyRef} style={bodyStyle}>
+      {sideHeaderInfo ? <SplitSideHeaderBar cols={cols} info={sideHeaderInfo} /> : null}
+
+      {document.fileAnnotations.length > 0 ? (
+        <div className="connected-diff-annotation-band is-file-level">
+          {document.fileAnnotations.map((annotation, index) => (
+            <Fragment key={index}>{renderAnnotation?.(annotation, fileDiff, item)}</Fragment>
+          ))}
+        </div>
+      ) : null}
+
+      {document.hasNoRows ? (
+        <div
+          className="connected-diff-empty-notice"
+          onClick={(event) => onLineClick(item, 'additions', 1, event, event.currentTarget)}
+        >
+          {meta?.section.summary?.reason ?? 'No textual diff lines to display.'}
+        </div>
+      ) : (
+        document.segments.map((segment) => {
+          if (segment.type === 'annotation') {
+            return (
+              <div className="connected-diff-annotation-band" key={segment.id}>
+                {segment.annotations.map((annotation, index) => (
+                  <Fragment key={index}>{renderAnnotation?.(annotation, fileDiff, item)}</Fragment>
+                ))}
+              </div>
+            );
+          }
+          return (
+            <ConnectedBlockView
+              activeCommentHighlight={activeCommentHighlight}
+              block={segment.block}
+              cols={cols}
+              enableGutterUtility={enableGutterUtility}
+              enableLineSelection={enableLineSelection}
+              expansionLineCount={expansionLineCount}
+              headerOffset={headerHeight + (showSideHeader ? SIDE_HEADER_HEIGHT : 0)}
+              highlighted={highlighted}
+              key={segment.block.id}
+              loadingFoldHunkIndex={loadingFoldHunkIndex}
+              onBeginSelection={handleRowBeginSelection}
+              onDragSelection={handleRowDragSelection}
+              onExpandFold={handleExpandFold}
+              onGutterUtilityClick={handleRowGutterClick}
+              onHorizontalWheel={handleHorizontalWheel}
+              onLineClick={handleRowLineClick}
+              onWrappedLayout={handleWrappedLayout}
+              palette={palette}
+              rowHeight={rowHeight}
+              searchHighlightsBySideLine={searchHighlightsBySideLine}
+              selectedRange={selectionRangeNormalized}
+              subscribeScroll={subscribeScroll}
+              viewportHeight={viewportHeight}
+              wrapped={wrapped?.get(segment.block)}
+            />
+          );
+        })
+      )}
+
+      {!wordWrap && maxHOffset > 0 ? (
+        <div
+          aria-label="Horizontal diff scroll"
+          className="connected-diff-hscroll-bar"
+          onScroll={(event) => {
+            applyHorizontalOffset(event.currentTarget.scrollLeft, false);
+          }}
+          ref={hScrollBarRef}
+        >
+          <div
+            style={{
+              height: 1,
+              width: effectiveWidth + maxHOffset,
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
+const ConnectedDiffCard = memo(function ConnectedDiffCard({
+  activeCommentHighlight,
+  collapsedContextThreshold,
+  enableGutterUtility,
+  enableLineSelection,
+  expandedHunks,
+  expandUnchanged,
+  expansionLineCount,
+  headerHeight,
+  highlighterOptions,
+  isDark,
+  isSelected,
+  item,
+  loadDiffFiles,
+  meta,
+  onBeginSelection,
+  onCardElementChange,
+  onCardPostRenderUpdate,
+  onDragSelection,
+  onExpandHunksChange,
+  onGutterUtilityClick,
+  onHydrateFileDiff,
+  onLayoutChange,
+  onLineClick,
+  palette,
+  renderAnnotation,
+  renderCustomHeader,
+  rowHeight,
+  searchHighlightsBySideLine,
+  selectedRange,
+  source,
+  subscribeScroll,
+  viewport,
+  wordWrap,
+}: {
+  activeCommentHighlight: ActiveCommentLineHighlight | null;
+  collapsedContextThreshold: number;
+  enableGutterUtility: boolean;
+  enableLineSelection: boolean;
+  expandedHunks: ReadonlyMap<number, HunkExpansionRegion>;
+  expandUnchanged: boolean;
+  expansionLineCount: number;
+  headerHeight: number;
+  highlighterOptions: CodeHighlighterOptions;
+  isDark: boolean;
+  isSelected: boolean;
+  item: CodeViewItem<ReviewAnnotationMetadata>;
+  loadDiffFiles?: (fileDiff: FileDiffMetadata) => Promise<{
+    newFile: { contents: string; name: string };
+    oldFile: { contents: string; name: string } | null;
+  }>;
+  meta: CodeViewItemMetadata | undefined;
+  onBeginSelection: (
+    itemId: string,
+    side: SplitSide,
+    lineNumber: number,
+    shiftKey: boolean,
+  ) => void;
+  onCardElementChange: (itemId: string, element: HTMLDivElement | null) => void;
+  onCardPostRenderUpdate: (
+    node: HTMLDivElement,
+    item: CodeViewItem<ReviewAnnotationMetadata>,
+  ) => void;
+  onDragSelection: (itemId: string, side: SplitSide, lineNumber: number) => void;
+  onExpandHunksChange: (
+    itemId: string,
+    fileDiff: FileDiffMetadata,
+    hunkIndex: number,
+    direction: FoldExpansionDirection,
+    lineStep: number,
+  ) => void;
+  onGutterUtilityClick: (
+    item: CodeViewItem<ReviewAnnotationMetadata>,
+    side: SplitSide,
+    lineNumber: number,
+  ) => void;
+  onHydrateFileDiff?: (fileDiff: FileDiffMetadata) => Promise<void>;
+  onLayoutChange: (itemId: string, snapshot: CardLayoutSnapshot | null) => void;
+  onLineClick: (
+    item: CodeViewItem<ReviewAnnotationMetadata>,
+    side: SplitSide,
+    lineNumber: number,
+    event: ReactMouseEvent<HTMLDivElement>,
+    lineElement: HTMLElement,
+  ) => void;
+  palette: ConnectorPalette;
+  renderAnnotation?: ConnectedSplitDiffViewProps['renderAnnotation'];
+  renderCustomHeader?: ConnectedSplitDiffViewProps['renderCustomHeader'];
+  rowHeight: number;
+  searchHighlightsBySideLine: LineMatchMap | undefined;
+  selectedRange: SelectedLineRange | null;
+  source: ReviewSource;
+  subscribeScroll: (listener: ScrollSubscriber) => () => void;
+  viewport: ViewportMetrics;
+  wordWrap: boolean;
+}) {
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  // Register DOM node on mount; unmount notification is handled inside `onCardElementChange`.
+  useLayoutEffect(() => {
+    const node = cardRef.current;
+    onCardElementChange(item.id, node);
+    return () => {
+      onCardElementChange(item.id, null);
+    };
+  }, [item.id, onCardElementChange]);
+
+  // Notify ReviewCodeView's `onPostRender` on updates without firing spurious `'unmount'` cycles.
+  useLayoutEffect(() => {
+    const node = cardRef.current;
+    if (!node) {
+      return;
+    }
+    void isSelected;
+    void meta;
+    void renderCustomHeader;
+    onCardPostRenderUpdate(node, item);
+  }, [isSelected, item, meta, onCardPostRenderUpdate, renderCustomHeader]);
+
+  const customHeader = renderCustomHeader?.(item);
+  const isWalkthroughHeader = item.id.endsWith(':walkthrough-header');
+  const fileItemAnnotations =
+    item.type === 'file' && Array.isArray(item.annotations) ? item.annotations : [];
+
+  return (
+    <div
+      className={`connected-diff-card${isWalkthroughHeader ? ' codiff-walkthrough-header-item' : ''}`}
+      data-item-id={item.id}
+      ref={cardRef}
+    >
+      {customHeader != null ? (
+        <div className="connected-diff-header-slot" slot="header-custom">
+          {customHeader}
+        </div>
+      ) : null}
+
+      {!item.collapsed && item.type === 'file' ? (
+        <div className="connected-diff-file-body">
+          {fileItemAnnotations.map((annotation, index) => (
+            <div className="connected-diff-annotation-band is-file-item" key={index}>
+              {renderAnnotation?.(annotation, item.file, item)}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {!item.collapsed && item.type === 'diff' ? (
+        <ConnectedDiffBody
+          activeCommentHighlight={activeCommentHighlight}
+          collapsedContextThreshold={collapsedContextThreshold}
+          enableGutterUtility={enableGutterUtility}
+          enableLineSelection={enableLineSelection}
+          expandedHunks={expandedHunks}
+          expandUnchanged={expandUnchanged}
+          expansionLineCount={expansionLineCount}
+          fileDiff={item.fileDiff}
+          headerHeight={headerHeight}
+          highlighterOptions={highlighterOptions}
+          isDark={isDark}
+          item={item}
+          loadDiffFiles={loadDiffFiles}
+          meta={meta}
+          onBeginSelection={onBeginSelection}
+          onDragSelection={onDragSelection}
+          onExpandHunksChange={onExpandHunksChange}
+          onGutterUtilityClick={onGutterUtilityClick}
+          onHydrateFileDiff={onHydrateFileDiff}
+          onLayoutChange={onLayoutChange}
+          onLineClick={onLineClick}
+          palette={palette}
+          renderAnnotation={renderAnnotation}
+          rowHeight={rowHeight}
+          searchHighlightsBySideLine={searchHighlightsBySideLine}
+          selectedRange={selectedRange}
+          source={source}
+          subscribeScroll={subscribeScroll}
+          viewport={viewport}
+          wordWrap={wordWrap}
+        />
+      ) : null}
+    </div>
+  );
+});
+
+const INITIAL_SEARCH_STATE: SearchPanelState = {
+  canReplace: false,
+  caseSensitive: false,
+  currentMatchIndex: undefined,
+  matchCount: 0,
+  mode: 'find',
+  regex: false,
+  replaceText: '',
+  searching: false,
+  text: '',
+  wholeWord: false,
+};
+
+function scanDocumentMatches(
+  itemId: string,
+  doc: ConnectedDiffDocument<ReviewAnnotationMetadata>,
+  compiled: NonNullable<ReturnType<typeof compileSearchQuery>>,
+  wholeWord: boolean,
+  matches: Array<ConnectedSearchMatch>,
+): boolean {
+  for (const segment of doc.segments) {
+    if (segment.type !== 'block') {
+      continue;
+    }
+    const contextDeletionByRow = getContextDeletionLineMap(segment.block);
+
+    for (const row of segment.block.leftRows) {
+      if (row.type !== 'line' || row.changeKind === null) {
+        continue;
+      }
+      const stopped = matchSearchLine(compiled, row.text, wholeWord, (start, end) => {
+        matches.push({
+          end,
+          itemId,
+          lineNumber: row.lineNumber,
+          side: 'deletions',
+          start,
+        });
+        return matches.length >= MAX_SEARCH_MATCHES;
+      });
+      if (stopped) {
+        return true;
+      }
+    }
+    for (let rowIx = 0; rowIx < segment.block.rightRows.length; rowIx += 1) {
+      const row = segment.block.rightRows[rowIx]!;
+      if (row.type !== 'line') {
+        continue;
+      }
+      const contextDeletionLineNumber =
+        row.changeKind === null ? contextDeletionByRow.get(rowIx) : undefined;
+      const stopped = matchSearchLine(compiled, row.text, wholeWord, (start, end) => {
+        matches.push({
+          contextDeletionLineNumber,
+          end,
+          itemId,
+          lineNumber: row.lineNumber,
+          side: 'additions',
+          start,
+        });
+        return matches.length >= MAX_SEARCH_MATCHES;
+      });
+      if (stopped) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function scanFileDiffDirectMatches(
+  itemId: string,
+  fileDiff: FileDiffMetadata,
+  compiled: NonNullable<ReturnType<typeof compileSearchQuery>>,
+  wholeWord: boolean,
+  collapsedContextThreshold: number,
+  expandUnchanged: boolean,
+  matches: Array<ConnectedSearchMatch>,
+): boolean {
+  const { additionLines, deletionLines, hunks } = fileDiff;
+
+  const scanContextLine = (addIdx: number, addNum: number, delNum: number): boolean => {
+    const raw = additionLines[addIdx];
+    if (raw == null) {
+      return false;
+    }
+    return matchSearchLine(compiled, stripLineEndingFast(raw), wholeWord, (start, end) => {
+      matches.push({
+        contextDeletionLineNumber: delNum,
+        end,
+        itemId,
+        lineNumber: addNum,
+        side: 'additions',
+        start,
+      });
+      return matches.length >= MAX_SEARCH_MATCHES;
+    });
+  };
+
+  if (hunks.length === 0) {
+    if (fileDiff.isPartial) {
+      return false;
+    }
+    const count = Math.min(deletionLines.length, additionLines.length);
+    for (let idx = 0; idx < count; idx += 1) {
+      if (scanContextLine(idx, idx + 1, idx + 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  for (let hunkIndex = 0; hunkIndex < hunks.length; hunkIndex += 1) {
+    const hunk = hunks[hunkIndex]!;
+    const deletionBoundary = getHunkSideStartBoundary(hunk.deletionStart, hunk.deletionCount);
+    const additionBoundary = getHunkSideStartBoundary(hunk.additionStart, hunk.additionCount);
+    let delIdx =
+      !fileDiff.isPartial && hunk.deletionCount === 0 ? deletionBoundary : hunk.deletionLineIndex;
+    let addIdx =
+      !fileDiff.isPartial && hunk.additionCount === 0 ? additionBoundary : hunk.additionLineIndex;
+    let delNum = deletionBoundary + 1;
+    let addNum = additionBoundary + 1;
+
+    const rangeSize = Math.max(hunk.collapsedBefore, 0);
+    if (
+      !fileDiff.isPartial &&
+      rangeSize > 0 &&
+      (expandUnchanged || rangeSize <= collapsedContextThreshold)
+    ) {
+      const gapAddIdx = addIdx - rangeSize;
+      const gapAddNum = addNum - rangeSize;
+      const gapDelNum = delNum - rangeSize;
+      for (let off = 0; off < rangeSize; off += 1) {
+        if (scanContextLine(gapAddIdx + off, gapAddNum + off, gapDelNum + off)) {
+          return true;
+        }
+      }
+    }
+
+    for (let c = 0; c < hunk.hunkContent.length; c += 1) {
+      const content = hunk.hunkContent[c]!;
+      if (content.type === 'context') {
+        for (let off = 0; off < content.lines; off += 1) {
+          if (scanContextLine(addIdx + off, addNum + off, delNum + off)) {
+            return true;
+          }
+        }
+        delIdx += content.lines;
+        addIdx += content.lines;
+        delNum += content.lines;
+        addNum += content.lines;
+      } else {
+        for (let off = 0; off < content.deletions; off += 1) {
+          const raw = deletionLines[delIdx + off];
+          if (raw == null) {
+            continue;
+          }
+          const lineNumber = delNum + off;
+          if (
+            matchSearchLine(compiled, stripLineEndingFast(raw), wholeWord, (start, end) => {
+              matches.push({
+                end,
+                itemId,
+                lineNumber,
+                side: 'deletions',
+                start,
+              });
+              return matches.length >= MAX_SEARCH_MATCHES;
+            })
+          ) {
+            return true;
+          }
+        }
+        for (let off = 0; off < content.additions; off += 1) {
+          const raw = additionLines[addIdx + off];
+          if (raw == null) {
+            continue;
+          }
+          const lineNumber = addNum + off;
+          if (
+            matchSearchLine(compiled, stripLineEndingFast(raw), wholeWord, (start, end) => {
+              matches.push({
+                end,
+                itemId,
+                lineNumber,
+                side: 'additions',
+                start,
+              });
+              return matches.length >= MAX_SEARCH_MATCHES;
+            })
+          ) {
+            return true;
+          }
+        }
+        delIdx += content.deletions;
+        addIdx += content.additions;
+        delNum += content.deletions;
+        addNum += content.additions;
+      }
+    }
+  }
+
+  if (!fileDiff.isPartial && additionLines.length > 0 && deletionLines.length > 0) {
+    const lastHunk = hunks.at(-1)!;
+    const addEnd = getHunkSideEndBoundary(lastHunk.additionStart, lastHunk.additionCount);
+    const delEnd = getHunkSideEndBoundary(lastHunk.deletionStart, lastHunk.deletionCount);
+    const rem = Math.min(additionLines.length - addEnd, deletionLines.length - delEnd);
+    if (rem > 0 && (expandUnchanged || rem <= collapsedContextThreshold)) {
+      for (let off = 0; off < rem; off += 1) {
+        if (scanContextLine(addEnd + off, addEnd + 1 + off, delEnd + 1 + off)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function scanConnectedDiffMatches(
+  items: ReadonlyArray<CodeViewItem<ReviewAnnotationMetadata>>,
+  state: SearchPanelState,
+  cardLayouts: ReadonlyMap<string, CardLayoutSnapshot>,
+  collapsedContextThreshold: number,
+  expandUnchanged: boolean,
+): Array<ConnectedSearchMatch> {
+  if (!state.text) {
+    return [];
+  }
+  const compiled = compileSearchQuery({
+    caseSensitive: state.caseSensitive,
+    regex: state.regex,
+    replaceText: state.replaceText,
+    text: state.text,
+    wholeWord: state.wholeWord,
+  });
+  if (!compiled) {
+    return [];
+  }
+
+  const matches: Array<ConnectedSearchMatch> = [];
+  for (const item of items) {
+    if (item.type !== 'diff') {
+      continue;
+    }
+    const existingLayout = cardLayouts.get(item.id);
+    const stopped = existingLayout
+      ? scanDocumentMatches(item.id, existingLayout.document, compiled, state.wholeWord, matches)
+      : scanFileDiffDirectMatches(
+          item.id,
+          item.fileDiff,
+          compiled,
+          state.wholeWord,
+          collapsedContextThreshold,
+          expandUnchanged,
+          matches,
+        );
+    if (stopped) {
+      return matches;
+    }
+  }
+  return matches;
+}
+
+export const ConnectedSplitDiffView = forwardRef<
+  CodeViewHandle<ReviewAnnotationMetadata, undefined>,
+  ConnectedSplitDiffViewProps
+>(function ConnectedSplitDiffView(
+  {
+    activeCommentHighlight,
+    className,
+    containerRef,
+    diffLineHeight = DIFF_LINE_HEIGHT,
+    highlighterOptions = workerHighlighterOptions,
+    itemMetadata,
+    items,
+    onScroll,
+    onSelectedLinesChange,
+    options,
+    renderAnnotation,
+    renderCodeViewHeader,
+    renderCustomHeader,
+    renderSearchPanel,
+    selectedHeaderItemIds,
+    selectedPath,
+    source,
+    style,
+    theme = 'system',
+    wordWrap,
+  },
+  ref,
+) {
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const codeViewHeaderRef = useRef<HTMLDivElement>(null);
+  const fontSampleRef = useRef<HTMLSpanElement>(null);
+  const measuredGeometryRef = useRef<CardGeometry | null>(null);
+  const itemsRef = useRef(items);
+  const optionsRef = useRef(options);
+  const onPostRenderRef = useRef(options.onPostRender);
+  useLayoutEffect(() => {
+    itemsRef.current = items;
+    optionsRef.current = options;
+    onPostRenderRef.current = options.onPostRender;
+  }, [items, options]);
+
+  const cardElementsRef = useRef(new Map<string, HTMLDivElement>());
+  const cardLayoutsRef = useRef(new Map<string, CardLayoutSnapshot>());
+  const scrollListenersRef = useRef(new Set<ScrollSubscriber>());
+  const scrollFrameRef = useRef<number | null>(null);
+  const cardResizeObserverRef = useRef<ResizeObserver | null>(null);
+
+  const [viewportMetrics, setViewportMetrics] = useState<ViewportMetrics>({
+    charWidth: 0,
+    fontSize: 13,
+    height: DEFAULT_FALLBACK_VIEWPORT_HEIGHT,
+    width: 0,
+  });
+  const [codeViewHeaderHeight, setCodeViewHeaderHeight] = useState(0);
+  const [measuredHeights, setMeasuredHeights] = useState<ReadonlyMap<string, MeasuredCardHeight>>(
+    () => new Map(),
+  );
+  const [expandedHunksByItem, setExpandedHunksByItem] = useState<
+    ReadonlyMap<string, ExpandedHunksEntry>
+  >(() => new Map());
+  const expandedHunksByItemRef = useRef(expandedHunksByItem);
+  useLayoutEffect(() => {
+    expandedHunksByItemRef.current = expandedHunksByItem;
+  }, [expandedHunksByItem]);
+
+  const [viewportScrollAnchor, setViewportScrollAnchor] = useState(0);
+  const mountedWindowRef = useRef<{ endIndex: number; startIndex: number }>({
+    endIndex: 0,
+    startIndex: 0,
+  });
+  const [focusedCardId, setFocusedCardId] = useState<string | null>(null);
+  const [pinnedItemId, setPinnedItemId] = useState<string | null>(null);
+  const pinnedItemIdRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    pinnedItemIdRef.current = pinnedItemId;
+  }, [pinnedItemId]);
+
+  const isDark = useResolvedDarkTheme(theme);
+  const [palette, setPalette] = useState<ConnectorPalette>(() =>
+    resolveConnectorPalette(null, isDark),
+  );
+
+  // Selection state (supports both drag-to-select on gutter and navigated hunk highlight).
+  const [selectedLines, setSelectedLinesState] = useState<CodeViewLineSelection | null>(null);
+  const selectedLinesRef = useRef<CodeViewLineSelection | null>(null);
+  const draggingSelectionRef = useRef<{
+    anchorLine: number;
+    currentEnd: number;
+    itemId: string;
+    side: SplitSide;
+  } | null>(null);
+
+  // In-diff search state implementing `@pierre/diffs`'s `SearchSession`.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchOpenRef = useRef(false);
+  const [searchState, setSearchState] = useState<SearchPanelState>(INITIAL_SEARCH_STATE);
+  const searchStateRef = useRef<SearchPanelState>(INITIAL_SEARCH_STATE);
+  const [searchMatches, setSearchMatches] = useState<ReadonlyArray<ConnectedSearchMatch>>([]);
+  const searchMatchesRef = useRef<ReadonlyArray<ConnectedSearchMatch>>([]);
+  const [searchInputElement, setSearchInputElement] = useState<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  useLayoutEffect(() => {
+    searchInputRef.current = searchInputElement;
+  }, [searchInputElement]);
+  const searchListenersRef = useRef(new Set<(state: Readonly<SearchPanelState>) => void>());
+  const searchPanelElementRef = useRef<HTMLElement | null>(null);
+
+  const enableGutterUtility = options.enableGutterUtility ?? false;
+  const enableLineSelection = options.enableLineSelection ?? false;
+  const expandUnchanged = options.expandUnchanged ?? false;
+  const expansionLineCount = options.expansionLineCount ?? diffContextExpansionLineCount;
+  const collapsedContextThreshold =
+    options.collapsedContextThreshold ?? diffCollapsedContextThreshold;
+  const canHydrateContext = options.loadDiffFiles != null;
+  const headerHeight = options.itemMetrics?.diffHeaderHeight ?? 54;
+  const paddingTop = options.layout?.paddingTop ?? DEFAULT_PADDING;
+  const paddingBottom = options.layout?.paddingBottom ?? DEFAULT_PADDING;
+  const itemGap = options.layout?.gap ?? 12;
+
+  const measureContextRef = useRef({
+    canHydrateContext,
+    collapsedContextThreshold,
+    expandUnchanged,
+    headerHeight,
+    rowHeight: diffLineHeight,
+    wordWrap,
+  });
+  useLayoutEffect(() => {
+    measureContextRef.current = {
+      canHydrateContext,
+      collapsedContextThreshold,
+      expandUnchanged,
+      headerHeight,
+      rowHeight: diffLineHeight,
+      wordWrap,
+    };
+  }, [
+    canHydrateContext,
+    collapsedContextThreshold,
+    diffLineHeight,
+    expandUnchanged,
+    headerHeight,
+    wordWrap,
+  ]);
+
+  const setContainerNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollContainerRef.current = node;
+      containerRef?.(node);
+    },
+    [containerRef],
+  );
+
+  const subscribeScroll = useCallback((listener: ScrollSubscriber) => {
+    measuredGeometryRef.current = null;
+    scrollListenersRef.current.add(listener);
+    return () => {
+      scrollListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  // Fast O(hunks) exact-to-pixel height estimation for fixed-height diff cards.
+  const estimatedHeights = useMemo(
+    () =>
+      items.map((item) => {
+        const expandedEntry = item.type === 'diff' ? expandedHunksByItem.get(item.id) : undefined;
+        const expandedHunks =
+          item.type === 'diff' && expandedEntry?.fileDiff === item.fileDiff
+            ? expandedEntry.regions
+            : emptyExpansionRegions;
+        return estimateCardHeight(
+          item,
+          headerHeight,
+          diffLineHeight,
+          viewportMetrics.height,
+          collapsedContextThreshold,
+          expandUnchanged,
+          canHydrateContext,
+          expandedHunks,
+        );
+      }),
+    [
+      canHydrateContext,
+      collapsedContextThreshold,
+      diffLineHeight,
+      expandUnchanged,
+      expandedHunksByItem,
+      headerHeight,
+      items,
+      viewportMetrics.height,
+    ],
+  );
+
+  const indexById = useMemo(() => {
+    const indices = new Map<string, number>();
+    for (let i = 0; i < items.length; i++) {
+      indices.set(items[i]!.id, i);
+    }
+    return indices;
+  }, [items]);
+
+  const cardGeometry = useMemo<CardGeometry>(() => {
+    const tops: Array<number> = new Array(items.length);
+    const heights: Array<number> = new Array(items.length);
+    let y = codeViewHeaderHeight + paddingTop;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i]!;
+      const measured = measuredHeights.get(item.id);
+      let height = estimatedHeights[i]!;
+      if (measured) {
+        const expandedEntry = item.type === 'diff' ? expandedHunksByItem.get(item.id) : undefined;
+        const expandedHunks =
+          item.type === 'diff' && expandedEntry?.fileDiff === item.fileDiff
+            ? expandedEntry.regions
+            : emptyExpansionRegions;
+        const measureKey = getMeasureKey(
+          item,
+          headerHeight,
+          diffLineHeight,
+          wordWrap,
+          expandUnchanged,
+          collapsedContextThreshold,
+          canHydrateContext,
+          expandedHunks,
+        );
+        if (measured.key === measureKey) {
+          height = measured.height;
+        }
+      }
+      tops[i] = y;
+      heights[i] = height;
+      y += height + itemGap;
+    }
+    const totalHeight = Math.max(0, y - itemGap + paddingBottom);
+    return { heights, indexById, tops, totalHeight };
+  }, [
+    canHydrateContext,
+    codeViewHeaderHeight,
+    collapsedContextThreshold,
+    diffLineHeight,
+    estimatedHeights,
+    expandUnchanged,
+    expandedHunksByItem,
+    headerHeight,
+    indexById,
+    itemGap,
+    items,
+    measuredHeights,
+    paddingBottom,
+    paddingTop,
+    wordWrap,
+  ]);
+
+  const cardGeometryRef = useRef(cardGeometry);
+  useLayoutEffect(() => {
+    cardGeometryRef.current = cardGeometry;
+  }, [cardGeometry]);
+
+  // Derived mount range recomputes automatically whenever cards collapse/expand, resize,
+  // or items change — while staying frozen across scroll frames inside the hysteresis band.
+  const [effectiveMountedStart, effectiveMountedEnd] = useMemo(() => {
+    const maxAnchor = Math.max(0, cardGeometry.totalHeight - viewportMetrics.height);
+    const clampedAnchor = Math.max(0, Math.min(viewportScrollAnchor, maxAnchor));
+    return findVisibleCardRange(
+      cardGeometry.tops,
+      cardGeometry.heights,
+      clampedAnchor - CARD_MOUNT_BUFFER_PX,
+      clampedAnchor + viewportMetrics.height + CARD_MOUNT_BUFFER_PX,
+    );
+  }, [
+    cardGeometry.heights,
+    cardGeometry.tops,
+    cardGeometry.totalHeight,
+    viewportMetrics.height,
+    viewportScrollAnchor,
+  ]);
+
+  useLayoutEffect(() => {
+    mountedWindowRef.current = {
+      endIndex: effectiveMountedEnd,
+      startIndex: effectiveMountedStart,
+    };
+  }, [effectiveMountedEnd, effectiveMountedStart]);
+
+  // Share one resize observer across mounted cards and the optional header.
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver((entries) => {
+      let headerHeightNext: number | null = null;
+      let heightUpdates: Array<{ height: number; id: string; key: string }> | null = null;
+      const ctx = measureContextRef.current;
+      const geom = cardGeometryRef.current;
+
+      for (const entry of entries) {
+        const target = entry.target as HTMLElement;
+        const measuredHeight =
+          entry.borderBoxSize?.[0]?.blockSize ??
+          (target.offsetHeight > 0 ? target.offsetHeight : entry.contentRect.height);
+        if (!(measuredHeight > 0)) {
+          continue;
+        }
+        if (target === codeViewHeaderRef.current) {
+          headerHeightNext = Math.round(measuredHeight);
+          continue;
+        }
+        const itemId = target.dataset.itemId;
+        if (!itemId) {
+          continue;
+        }
+        const index = geom.indexById.get(itemId);
+        if (index == null) {
+          continue;
+        }
+        const currentHeight = geom.heights[index]!;
+        if (Math.abs(measuredHeight - currentHeight) <= 1) {
+          continue;
+        }
+        const item = itemsRef.current[index];
+        if (!item) {
+          continue;
+        }
+        const expandedEntry =
+          item.type === 'diff' ? expandedHunksByItemRef.current.get(item.id) : undefined;
+        const expandedHunks =
+          item.type === 'diff' && expandedEntry?.fileDiff === item.fileDiff
+            ? expandedEntry.regions
+            : emptyExpansionRegions;
+        heightUpdates ??= [];
+        heightUpdates.push({
+          height: Math.round(measuredHeight),
+          id: itemId,
+          key: getMeasureKey(
+            item,
+            ctx.headerHeight,
+            ctx.rowHeight,
+            ctx.wordWrap,
+            ctx.expandUnchanged,
+            ctx.collapsedContextThreshold,
+            ctx.canHydrateContext,
+            expandedHunks,
+          ),
+        });
+      }
+
+      if (headerHeightNext != null) {
+        setCodeViewHeaderHeight((prev) =>
+          Math.abs(prev - headerHeightNext) <= 1 ? prev : headerHeightNext,
+        );
+      }
+      if (heightUpdates != null) {
+        setMeasuredHeights((prev) => {
+          let next: Map<string, MeasuredCardHeight> | null = null;
+          for (const update of heightUpdates) {
+            const existing = prev.get(update.id);
+            if (
+              existing &&
+              existing.key === update.key &&
+              Math.abs(existing.height - update.height) <= 1
+            ) {
+              continue;
+            }
+            next ??= new Map(prev);
+            next.set(update.id, { height: update.height, key: update.key });
+          }
+          return next ?? prev;
+        });
+      }
+    });
+
+    cardResizeObserverRef.current = observer;
+    if (codeViewHeaderRef.current) {
+      observer.observe(codeViewHeaderRef.current);
+    }
+    for (const element of cardElementsRef.current.values()) {
+      observer.observe(element);
+    }
+    return () => {
+      observer.disconnect();
+      cardResizeObserverRef.current = null;
+    };
+  }, []);
+
+  // Re-observe optional codeViewHeader if it mounts or unmounts.
+  useLayoutEffect(() => {
+    const observer = cardResizeObserverRef.current;
+    const headerNode = codeViewHeaderRef.current;
+    if (!observer || !headerNode) {
+      return;
+    }
+    observer.observe(headerNode);
+    return () => observer.unobserve(headerNode);
+  }, [renderCodeViewHeader]);
+
+  // Measure scroller width, height, font size, and resolved palette colors.
+  useLayoutEffect(() => {
+    const scroller = scrollContainerRef.current;
+    if (!scroller) {
+      return;
+    }
+    const fontSample = fontSampleRef.current;
+    const measure = () => {
+      const rect = scroller.getBoundingClientRect();
+      const computed = window.getComputedStyle(scroller);
+      const paddingLeft = Number.parseFloat(computed.paddingLeft) || 0;
+      const paddingRight = Number.parseFloat(computed.paddingRight) || 0;
+      const innerWidth = Math.max(0, rect.width - paddingLeft - paddingRight);
+      const fontSize = Number.parseFloat(computed.getPropertyValue('--font-diff-size')) || 13;
+      // Measure ten monospace columns together to keep subpixel precision.
+      const charWidth = (fontSample?.getBoundingClientRect().width ?? 0) / 10 || fontSize * 0.62;
+      setViewportMetrics((previous) => {
+        const nextWidth = innerWidth > 0 ? innerWidth : DEFAULT_FALLBACK_VIEWPORT_WIDTH;
+        const nextHeight =
+          scroller.clientHeight > 0 ? scroller.clientHeight : DEFAULT_FALLBACK_VIEWPORT_HEIGHT;
+        if (
+          Math.abs(previous.width - nextWidth) < 0.5 &&
+          Math.abs(previous.height - nextHeight) < 0.5 &&
+          previous.charWidth === charWidth &&
+          Math.abs(previous.fontSize - fontSize) < 0.1
+        ) {
+          return previous;
+        }
+        return { charWidth, fontSize, height: nextHeight, width: nextWidth };
+      });
+      const nextPalette = resolveConnectorPalette(scroller, isDark);
+      setPalette((previous) =>
+        previous.added.fill === nextPalette.added.fill &&
+        previous.deleted.fill === nextPalette.deleted.fill &&
+        previous.modified.fill === nextPalette.modified.fill &&
+        previous.fold.fill === nextPalette.fold.fill
+          ? previous
+          : nextPalette,
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    if (fontSample) {
+      observer.observe(fontSample);
+    }
+    return () => observer.disconnect();
+  }, [highlighterOptions, isDark, wordWrap]);
+
+  const getItem = useCallback((id: string) => {
+    const index = cardGeometryRef.current.indexById.get(id);
+    return index == null ? undefined : itemsRef.current[index];
+  }, []);
+
+  const getTopForItem = useCallback((id: string): number | undefined => {
+    const geometry = cardGeometryRef.current;
+    const index = geometry.indexById.get(id);
+    return index == null ? undefined : geometry.tops[index];
+  }, []);
+
+  // Only mounted cards can contribute a visible anchor.
+  const getRenderedItems = useCallback(() => {
+    const scroller = scrollContainerRef.current;
+    const scrollTop = scroller?.scrollTop ?? 0;
+    const vpHeight = scroller?.clientHeight ?? 0;
+    const cullEnabled = vpHeight > 0;
+    const visMin = scrollTop - BLOCK_CULL_MARGIN_PX;
+    const visMax = scrollTop + vpHeight + BLOCK_CULL_MARGIN_PX;
+    const geom = cardGeometryRef.current;
+    const currentItems = itemsRef.current;
+
+    const mountedIndices: Array<number> = [];
+    for (const id of cardElementsRef.current.keys()) {
+      const idx = geom.indexById.get(id);
+      if (idx != null) {
+        mountedIndices.push(idx);
+      }
+    }
+    mountedIndices.sort((a, b) => a - b);
+
+    const rendered: Array<{
+      element: HTMLElement;
+      id: string;
+      instance: {
+        getNumericScrollAnchor: (
+          localViewportTop: number,
+        ) => { lineNumber: number; side: SplitSide; top: number } | undefined;
+        primeHighlightCache: (fileDiff: FileDiffMetadata) => Promise<void>;
+      };
+      item: CodeViewItem<ReviewAnnotationMetadata>;
+      type: CodeViewItem<ReviewAnnotationMetadata>['type'];
+      version: number | undefined;
+    }> = [];
+
+    for (let i = 0; i < mountedIndices.length; i += 1) {
+      const idx = mountedIndices[i]!;
+      const item = currentItems[idx];
+      if (!item) {
+        continue;
+      }
+      const element = cardElementsRef.current.get(item.id);
+      if (!element) {
+        continue;
+      }
+      if (cullEnabled) {
+        const top = geom.tops[idx]!;
+        const bottom = top + geom.heights[idx]!;
+        if (bottom < visMin || top > visMax) {
+          continue;
+        }
+      }
+      const layout = cardLayoutsRef.current.get(item.id);
+      rendered.push({
+        element,
+        id: item.id,
+        instance: {
+          getNumericScrollAnchor: (localViewportTop: number) => {
+            if (!layout) {
+              return undefined;
+            }
+            for (let segIx = 0; segIx < layout.document.segments.length; segIx += 1) {
+              const segment = layout.document.segments[segIx]!;
+              if (segment.type !== 'block') {
+                continue;
+              }
+              const segTop = layout.segmentOffsets[segIx] ?? headerHeight;
+              const y = localViewportTop - segTop;
+              const wrapped = layout.wrapped?.get(segment.block);
+              const scroll = y + layout.sideHeaderHeight;
+              const effectiveVp = Math.max(
+                diffLineHeight * 4,
+                vpHeight - headerHeight - layout.sideHeaderHeight,
+              );
+              const { curve } = segment.block;
+              const dual = !wrapped && curve.usesDualScroll(diffLineHeight, effectiveVp);
+              const [leftBase, rightBase] = dual
+                ? curve.sideBaseYs(scroll, diffLineHeight, effectiveVp)
+                : [0, 0];
+              for (const side of ['additions', 'deletions'] as const) {
+                const base = side === 'additions' ? rightBase : leftBase;
+                const offsets = wrapped?.[side];
+                const rowIx = offsets
+                  ? wrappedRowAt(offsets, y)
+                  : Math.max(0, Math.floor((y - base) / diffLineHeight));
+                const rows =
+                  side === 'additions' ? segment.block.rightRows : segment.block.leftRows;
+                const row = rows[rowIx];
+                if (row?.type === 'line') {
+                  const top = offsets?.[rowIx] ?? base + rowIx * diffLineHeight;
+                  if (dual) {
+                    // A stationary column can show the same line over a long
+                    // scroll interval. Prefer a line that restores this position.
+                    const restored = curve.scrollOffsetForLine(
+                      side,
+                      rowIx,
+                      diffLineHeight,
+                      effectiveVp,
+                      top - scroll,
+                    );
+                    if (Math.abs(restored - scroll) > 1) {
+                      continue;
+                    }
+                  }
+                  return { lineNumber: row.lineNumber, side, top: segTop + top };
+                }
+              }
+            }
+            return undefined;
+          },
+          primeHighlightCache: async () => {},
+        },
+        item,
+        type: item.type,
+        version: item.version,
+      });
+    }
+
+    return rendered;
+  }, [diffLineHeight, headerHeight]);
+
+  const viewerAdapter = useMemo<CodeViewInstance>(
+    () =>
+      ({
+        getContainerElement: () => scrollContainerRef.current,
+        getRenderedItems,
+        getScrollTop: () => scrollContainerRef.current?.scrollTop ?? 0,
+        getTopForItem,
+      }) as unknown as CodeViewInstance,
+    [getRenderedItems, getTopForItem],
+  );
+
+  // Hysteresis card-window sync: only updates viewportScrollAnchor when live scroll
+  // approaches the 900px required edge or mounted cards drift past the 3200px unmount edge.
+  const syncMountedWindow = useCallback((scrollTop: number, vpHeight: number) => {
+    const geom = cardGeometryRef.current;
+    const effectiveVp = vpHeight > 0 ? vpHeight : DEFAULT_FALLBACK_VIEWPORT_HEIGHT;
+    const [reqStart, reqEnd] = findVisibleCardRange(
+      geom.tops,
+      geom.heights,
+      scrollTop - CARD_REQUIRED_MARGIN_PX,
+      scrollTop + effectiveVp + CARD_REQUIRED_MARGIN_PX,
+    );
+    const [keepStart, keepEnd] = findVisibleCardRange(
+      geom.tops,
+      geom.heights,
+      scrollTop - CARD_UNMOUNT_MARGIN_PX,
+      scrollTop + effectiveVp + CARD_UNMOUNT_MARGIN_PX,
+    );
+
+    const pinned = pinnedItemIdRef.current;
+    if (pinned != null) {
+      const pinnedIdx = geom.indexById.get(pinned);
+      if (pinnedIdx == null || (pinnedIdx >= reqStart && pinnedIdx < reqEnd)) {
+        setPinnedItemId(null);
+      }
+    }
+
+    const current = mountedWindowRef.current;
+    if (
+      current.startIndex <= reqStart &&
+      current.endIndex >= reqEnd &&
+      current.startIndex >= keepStart &&
+      current.endIndex <= keepEnd
+    ) {
+      return;
+    }
+    const [nextStart, nextEnd] = findVisibleCardRange(
+      geom.tops,
+      geom.heights,
+      scrollTop - CARD_MOUNT_BUFFER_PX,
+      scrollTop + effectiveVp + CARD_MOUNT_BUFFER_PX,
+    );
+    if (current.startIndex === nextStart && current.endIndex === nextEnd) {
+      return;
+    }
+    mountedWindowRef.current = { endIndex: nextEnd, startIndex: nextStart };
+    setViewportScrollAnchor(scrollTop);
+  }, []);
+
+  const syncBlocks = useCallback(
+    (scroller: HTMLDivElement, measure: boolean) => {
+      const rect = scroller.getBoundingClientRect();
+      const snapshot: ScrollViewportSnapshot = {
+        measure,
+        scrollerTop: rect.top,
+        scrollTop: scroller.scrollTop,
+        viewportHeight: rect.height,
+      };
+      for (const listener of scrollListenersRef.current) {
+        listener.read(snapshot);
+      }
+      if (!measure) {
+        onScroll?.(snapshot.scrollTop, viewerAdapter);
+      }
+      for (const listener of scrollListenersRef.current) {
+        listener.write(snapshot);
+      }
+      syncMountedWindow(snapshot.scrollTop, snapshot.viewportHeight);
+    },
+    [onScroll, syncMountedWindow, viewerAdapter],
+  );
+
+  // Layout effects run child-first. Once all blocks have subscribed, read their
+  // positions in one pass before touching canvas sizes, transforms or row windows.
+  useLayoutEffect(() => {
+    const scroller = scrollContainerRef.current;
+    if (scroller && viewportMetrics.width > 0 && measuredGeometryRef.current !== cardGeometry) {
+      measuredGeometryRef.current = cardGeometry;
+      syncBlocks(scroller, true);
+    }
+  });
+
+  const notifyScrollSubscribers = useCallback(() => {
+    const scroller = scrollContainerRef.current;
+    if (scroller) {
+      syncBlocks(scroller, false);
+    }
+  }, [syncBlocks]);
+
+  const handleContainerScroll = useCallback(() => {
+    if (scrollFrameRef.current != null) {
+      return;
+    }
+    scrollFrameRef.current = window.requestAnimationFrame(() => {
+      scrollFrameRef.current = null;
+      notifyScrollSubscribers();
+    });
+  }, [notifyScrollSubscribers]);
+
+  useEffect(
+    () => () => {
+      if (scrollFrameRef.current != null) {
+        window.cancelAnimationFrame(scrollFrameRef.current);
+      }
+    },
+    [],
+  );
+
+  const scrollToPosition = useCallback(
+    (top: number, behavior?: CodeViewScrollBehavior) => {
+      const scroller = scrollContainerRef.current;
+      if (!scroller) {
+        return;
+      }
+      const clampedTop = Math.max(0, top);
+      const scrollBehavior: ScrollBehavior =
+        behavior === 'smooth'
+          ? 'smooth'
+          : behavior === 'smooth-auto'
+            ? typeof window !== 'undefined' &&
+              window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+              ? 'instant'
+              : 'smooth'
+            : 'instant';
+      if (typeof scroller.scrollTo === 'function') {
+        scroller.scrollTo({ behavior: scrollBehavior, top: clampedTop });
+      } else {
+        scroller.scrollTop = clampedTop;
+      }
+      notifyScrollSubscribers();
+    },
+    [notifyScrollSubscribers],
+  );
+
+  const getTargetTop = useCallback(
+    (target: CardScrollTarget) => {
+      const scroller = scrollContainerRef.current;
+      const vpHeight = scroller?.clientHeight || viewportMetrics.height;
+      const card = cardElementsRef.current.get(target.id);
+      const itemTop = card && card.offsetHeight > 0 ? card.offsetTop : getTopForItem(target.id);
+      if (itemTop == null) {
+        return;
+      }
+      if (target.type === 'item') {
+        const offset = target.offset ?? 0;
+        let nextTop = itemTop - offset;
+        if (target.align === 'center') {
+          nextTop = itemTop - vpHeight * 0.5 + offset;
+        } else if (target.align === 'end') {
+          nextTop = itemTop - vpHeight + offset;
+        }
+        return nextTop;
+      }
+
+      const lineNumber = target.type === 'line' ? target.lineNumber : target.range.start;
+      const side: SplitSide =
+        target.type === 'line'
+          ? (target.side ?? 'additions')
+          : (target.range.side ?? target.range.endSide ?? 'additions');
+      const offset = target.offset ?? 0;
+
+      const desiredTop =
+        target.align === 'center'
+          ? vpHeight * 0.5
+          : target.align === 'end'
+            ? vpHeight - diffLineHeight - offset
+            : headerHeight + offset;
+      const layout = cardLayoutsRef.current.get(target.id);
+      const location = layout && findConnectedLineLocation(layout.document, side, lineNumber);
+      const segment = location && layout?.document.segments[location.segmentIndex];
+      if (!layout || !location || segment?.type !== 'block') {
+        return itemTop + headerHeight - desiredTop;
+      }
+
+      const blockRect = card
+        ?.querySelector<HTMLElement>(`[data-block-id="${segment.block.id}"]`)
+        ?.getBoundingClientRect();
+      const blockTop =
+        blockRect && scroller && blockRect.height > 0
+          ? blockRect.top - scroller.getBoundingClientRect().top + scroller.scrollTop
+          : itemTop + (layout.segmentOffsets[location.segmentIndex] ?? headerHeight);
+      const wrapped = layout.wrapped?.get(segment.block);
+      if (wrapped) {
+        return blockTop + wrapped[side][location.localRowIx]! - desiredTop;
+      }
+
+      const headerOffset = headerHeight + layout.sideHeaderHeight;
+      return (
+        blockTop -
+        headerOffset +
+        segment.block.curve.scrollOffsetForLine(
+          side,
+          location.localRowIx,
+          diffLineHeight,
+          Math.max(diffLineHeight * 4, vpHeight - headerOffset),
+          desiredTop - headerOffset,
+        )
+      );
+    },
+    [diffLineHeight, getTopForItem, headerHeight, viewportMetrics.height],
+  );
+
+  const pendingTargetRef = useRef<CardScrollTarget | null>(null);
+  const wrappedTargetRef = useRef<{ target: CardScrollTarget; top: number } | null>(null);
+  const scrollToTarget = useCallback(
+    (target: CodeViewScrollTarget) => {
+      pendingTargetRef.current = null;
+      wrappedTargetRef.current = null;
+      if (target.type === 'position') {
+        setPinnedItemId(null);
+        scrollToPosition(target.position, target.behavior);
+        return;
+      }
+
+      if (!cardGeometryRef.current.indexById.has(target.id)) {
+        return;
+      }
+      setPinnedItemId(target.id);
+      // Resolve distant lines against the mounted block, including annotations
+      // and measured wrapping, instead of building another document for the jump.
+      if (!cardElementsRef.current.has(target.id)) {
+        pendingTargetRef.current = target;
+        return;
+      }
+
+      const top = getTargetTop(target);
+      if (top != null) {
+        if (wordWrap) {
+          wrappedTargetRef.current = { target, top };
+        }
+        scrollToPosition(top, target.behavior);
+      }
+    },
+    [getTargetTop, scrollToPosition, wordWrap],
+  );
+
+  useLayoutEffect(() => {
+    const target = pendingTargetRef.current;
+    if (target && pinnedItemId === target.id) {
+      scrollToTarget(target);
+    }
+  }, [pinnedItemId, scrollToTarget]);
+
+  // New rows and preceding cards can change height during a wrapped jump.
+  // Only refine a completed jump. Leave interrupted scrolling alone.
+  const handleScrollEnd = useCallback(() => {
+    const pending = wrappedTargetRef.current;
+    const scroller = scrollContainerRef.current;
+    if (!pending || !scroller) {
+      return;
+    }
+    wrappedTargetRef.current = null;
+    const limit = scroller.scrollHeight - scroller.clientHeight;
+    const clamp = (top: number) => Math.max(0, Math.min(top, limit));
+    if (Math.abs(scroller.scrollTop - clamp(pending.top)) > 1) {
+      return;
+    }
+    const top = getTargetTop(pending.target);
+    if (top != null && Math.abs(clamp(top) - scroller.scrollTop) > 1) {
+      wrappedTargetRef.current = { target: pending.target, top };
+      scrollToPosition(top);
+    }
+  }, [getTargetTop, scrollToPosition]);
+
+  const captureScrollAnchor = useCallback((): ScrollAnchor | undefined => {
+    const scroller = scrollContainerRef.current;
+    if (!scroller) {
+      return undefined;
+    }
+    const scrollTop = scroller.scrollTop;
+    for (const rendered of getRenderedItems()) {
+      const top = getTopForItem(rendered.id);
+      if (top == null) {
+        continue;
+      }
+      if (top >= scrollTop) {
+        return {
+          id: rendered.id,
+          type: 'item',
+          viewportOffset: top - scrollTop,
+        };
+      }
+      const lineAnchor = rendered.instance.getNumericScrollAnchor(scrollTop + headerHeight - top);
+      if (lineAnchor) {
+        return {
+          id: rendered.id,
+          lineNumber: lineAnchor.lineNumber,
+          side: lineAnchor.side,
+          type: 'line',
+          viewportOffset: top + lineAnchor.top - scrollTop,
+        };
+      }
+    }
+    return { position: scrollTop, type: 'position' };
+  }, [getRenderedItems, getTopForItem, headerHeight]);
+
+  // Publish search state snapshots to DiffSearchPanel + ReviewCodeView.
+  const publishSearchState = useCallback(
+    (next: SearchPanelState, matches: ReadonlyArray<ConnectedSearchMatch>, notifyHost = true) => {
+      searchStateRef.current = next;
+      searchMatchesRef.current = matches;
+      setSearchState(next);
+      setSearchMatches(matches);
+      for (const listener of searchListenersRef.current) {
+        listener(next);
+      }
+      if (notifyHost) {
+        optionsRef.current.onSearchStateChange?.(searchOpenRef.current ? next : undefined);
+      }
+    },
+    [],
+  );
+
+  const revealSearchMatch = useCallback(
+    (match: ConnectedSearchMatch | undefined) => {
+      if (!match) {
+        return;
+      }
+      const item = getItem(match.itemId);
+      if (item?.collapsed) {
+        optionsRef.current.onItemCollapsedChange?.(item, { ...item, collapsed: false });
+      }
+      window.requestAnimationFrame(() => {
+        scrollToTarget({
+          align: 'center',
+          behavior: 'smooth-auto',
+          id: match.itemId,
+          lineNumber: match.lineNumber,
+          offset: 56,
+          side: match.side,
+          type: 'line',
+        });
+      });
+    },
+    [getItem, scrollToTarget],
+  );
+
+  const runSearch = useCallback(
+    (nextInputs: SearchPanelState, revealCurrent: boolean) => {
+      const matches = scanConnectedDiffMatches(
+        itemsRef.current,
+        nextInputs,
+        cardLayoutsRef.current,
+        optionsRef.current.collapsedContextThreshold ?? diffCollapsedContextThreshold,
+        optionsRef.current.expandUnchanged ?? false,
+      );
+      const currentMatchIndex =
+        matches.length === 0
+          ? undefined
+          : nextInputs.currentMatchIndex != null && nextInputs.currentMatchIndex < matches.length
+            ? nextInputs.currentMatchIndex
+            : revealCurrent
+              ? 0
+              : undefined;
+      const resolved: SearchPanelState = {
+        ...nextInputs,
+        currentMatchIndex,
+        matchCount: matches.length,
+        searching: false,
+      };
+      publishSearchState(resolved, matches);
+      if (revealCurrent && currentMatchIndex != null) {
+        revealSearchMatch(matches[currentMatchIndex]);
+      }
+    },
+    [publishSearchState, revealSearchMatch],
+  );
+
+  const navigateSearch = useCallback(
+    (direction: 'next' | 'previous') => {
+      const matches = searchMatchesRef.current;
+      if (matches.length === 0) {
+        return;
+      }
+      const current = searchStateRef.current.currentMatchIndex;
+      const nextIndex =
+        current == null
+          ? direction === 'next'
+            ? 0
+            : matches.length - 1
+          : (current + (direction === 'next' ? 1 : -1) + matches.length) % matches.length;
+      const nextState: SearchPanelState = {
+        ...searchStateRef.current,
+        currentMatchIndex: nextIndex,
+      };
+      publishSearchState(nextState, matches);
+      revealSearchMatch(matches[nextIndex]);
+    },
+    [publishSearchState, revealSearchMatch],
+  );
+
+  const closeSearch = useCallback(() => {
+    if (!searchOpenRef.current) {
+      return;
+    }
+    searchOpenRef.current = false;
+    setSearchOpen(false);
+    publishSearchState(INITIAL_SEARCH_STATE, [], false);
+    optionsRef.current.onSearchStateChange?.(undefined);
+  }, [publishSearchState]);
+
+  const openSearch = useCallback(
+    (openOptions?: CodeViewOpenSearchOptions) => {
+      searchOpenRef.current = true;
+      setSearchOpen(true);
+      const nextInputs: SearchPanelState = {
+        ...searchStateRef.current,
+        ...(openOptions?.query !== undefined ? { text: openOptions.query } : {}),
+        mode: 'find',
+      };
+      runSearch(nextInputs, Boolean(nextInputs.text));
+      window.requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      });
+    },
+    [runSearch],
+  );
+
+  // Re-run active search when items change while search is open.
+  useEffect(() => {
+    if (!searchOpenRef.current || !searchStateRef.current.text) {
+      return;
+    }
+    runSearch(searchStateRef.current, false);
+  }, [items, runSearch]);
+
+  const searchSessionActionsRef = useRef({
+    close: () => {},
+    getSnapshot: () => INITIAL_SEARCH_STATE,
+    navigate: (_direction: 'next' | 'previous') => {},
+    panelRef: (_element: HTMLElement | null) => {},
+    setState: (_patch: Partial<SearchPanelInputs>) => {},
+    subscribe:
+      (_arg1: unknown, _arg2?: unknown, _arg3?: (previous: unknown, next: unknown) => boolean) =>
+      () => {},
+  });
+
+  useLayoutEffect(() => {
+    const searchListeners = searchListenersRef.current;
+    searchSessionActionsRef.current = {
+      close: closeSearch,
+      getSnapshot: () => searchStateRef.current,
+      navigate: navigateSearch,
+      panelRef: (element: HTMLElement | null) => {
+        searchPanelElementRef.current = element;
+      },
+      setState: (patch: Partial<SearchPanelInputs>) => {
+        const next: SearchPanelState = {
+          ...searchStateRef.current,
+          ...patch,
+          currentMatchIndex: undefined,
+        };
+        runSearch(next, true);
+      },
+      subscribe: (
+        arg1: unknown,
+        arg2?: unknown,
+        arg3?: (previous: unknown, next: unknown) => boolean,
+      ) => {
+        if (typeof arg2 === 'function') {
+          const selector = arg1 as (state: Readonly<SearchPanelState>) => unknown;
+          const listener = arg2 as (value: unknown) => void;
+          const isEqual = arg3 ?? Object.is;
+          let previousValue = selector(searchStateRef.current);
+          const wrapped = (nextState: Readonly<SearchPanelState>) => {
+            const nextValue = selector(nextState);
+            if (!isEqual(previousValue, nextValue)) {
+              previousValue = nextValue;
+              listener(nextValue);
+            }
+          };
+          searchListeners.add(wrapped);
+          return () => {
+            searchListeners.delete(wrapped);
+          };
+        }
+        const listener = arg1 as (state: Readonly<SearchPanelState>) => void;
+        searchListeners.add(listener);
+        return () => {
+          searchListeners.delete(listener);
+        };
+      },
+    };
+  }, [closeSearch, navigateSearch, runSearch]);
+
+  const [searchSession] = useState<SearchSession>(() => ({
+    close: () => searchSessionActionsRef.current.close(),
+    getSnapshot: () => searchSessionActionsRef.current.getSnapshot(),
+    navigate: (direction) => searchSessionActionsRef.current.navigate(direction),
+    panelRef: (element) => searchSessionActionsRef.current.panelRef(element),
+    replace: () => {},
+    replaceAll: () => {},
+    setState: (patch) => searchSessionActionsRef.current.setState(patch),
+    subscribe: ((
+      arg1: unknown,
+      arg2?: unknown,
+      arg3?: (previous: unknown, next: unknown) => boolean,
+    ) => searchSessionActionsRef.current.subscribe(arg1, arg2, arg3)) as SearchSession['subscribe'],
+  }));
+
+  // Bucket search highlights by itemId -> `${side}:${lineNumber}` for O(1) row lookup.
+  const searchHighlightsByItem = useMemo(() => {
+    const byItem = new Map<string, LineMatchMap>();
+    if (!searchOpen || searchMatches.length === 0) {
+      return byItem;
+    }
+    const currentIdx = searchState.currentMatchIndex;
+    for (let idx = 0; idx < searchMatches.length; idx += 1) {
+      const match = searchMatches[idx]!;
+      let itemMap = byItem.get(match.itemId);
+      if (!itemMap) {
+        itemMap = new Map();
+        byItem.set(match.itemId, itemMap);
+      }
+      const addEntry = (key: string, entry: LineSearchHighlight) => {
+        const existing = itemMap.get(key);
+        if (existing) {
+          existing.push(entry);
+        } else {
+          itemMap.set(key, [entry]);
+        }
+      };
+      const entry: LineSearchHighlight = {
+        current: idx === currentIdx,
+        end: match.end,
+        start: match.start,
+      };
+      addEntry(`${match.side}:${match.lineNumber}`, entry);
+      if (match.contextDeletionLineNumber != null) {
+        addEntry(`deletions:${match.contextDeletionLineNumber}`, entry);
+      }
+    }
+    return byItem;
+  }, [searchMatches, searchOpen, searchState.currentMatchIndex]);
+
+  // Complete gutter drag line-range selection on window pointerup.
+  useEffect(() => {
+    const finishDrag = () => {
+      const drag = draggingSelectionRef.current;
+      if (!drag) {
+        return;
+      }
+      draggingSelectionRef.current = null;
+      const item = getItem(drag.itemId);
+      if (!item) {
+        return;
+      }
+      const range: SelectedLineRange = {
+        end: Math.max(drag.anchorLine, drag.currentEnd),
+        endSide: drag.side,
+        side: drag.side,
+        start: Math.min(drag.anchorLine, drag.currentEnd),
+      };
+      optionsRef.current.onLineSelectionEnd?.(range, { item } as never);
+    };
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    return () => {
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+    };
+  }, [getItem]);
+
+  const updateSelectedLines = useCallback(
+    (next: CodeViewLineSelection | null) => {
+      selectedLinesRef.current = next;
+      setSelectedLinesState(next);
+      onSelectedLinesChange?.(next);
+    },
+    [onSelectedLinesChange],
+  );
+
+  const handleBeginSelection = useCallback(
+    (itemId: string, side: SplitSide, lineNumber: number, shiftKey: boolean) => {
+      const item = getItem(itemId);
+      if (!item) {
+        return;
+      }
+      const existing = selectedLinesRef.current;
+      const anchorLine =
+        shiftKey && existing && existing.id === itemId && existing.range.side === side
+          ? existing.range.start
+          : lineNumber;
+      const range: SelectedLineRange = {
+        end: Math.max(anchorLine, lineNumber),
+        endSide: side,
+        side,
+        start: Math.min(anchorLine, lineNumber),
+      };
+      draggingSelectionRef.current = {
+        anchorLine,
+        currentEnd: lineNumber,
+        itemId,
+        side,
+      };
+      updateSelectedLines({ id: itemId, range });
+      optionsRef.current.onLineSelectionStart?.(range, { item } as never);
+    },
+    [getItem, updateSelectedLines],
+  );
+
+  const handleDragSelection = useCallback(
+    (itemId: string, side: SplitSide, lineNumber: number) => {
+      const drag = draggingSelectionRef.current;
+      if (!drag || drag.itemId !== itemId || drag.side !== side || drag.currentEnd === lineNumber) {
+        return;
+      }
+      drag.currentEnd = lineNumber;
+      const item = getItem(itemId);
+      if (!item) {
+        return;
+      }
+      const range: SelectedLineRange = {
+        end: Math.max(drag.anchorLine, lineNumber),
+        endSide: side,
+        side,
+        start: Math.min(drag.anchorLine, lineNumber),
+      };
+      updateSelectedLines({ id: itemId, range });
+      optionsRef.current.onLineSelectionChange?.(range, { item } as never);
+    },
+    [getItem, updateSelectedLines],
+  );
+
+  const handleGutterUtilityClick = useCallback(
+    (item: CodeViewItem<ReviewAnnotationMetadata>, side: SplitSide, lineNumber: number) => {
+      const current = selectedLinesRef.current;
+      const range: SelectedLineRange =
+        current &&
+        current.id === item.id &&
+        current.range.side === side &&
+        lineNumber >= Math.min(current.range.start, current.range.end) &&
+        lineNumber <= Math.max(current.range.start, current.range.end)
+          ? current.range
+          : {
+              end: lineNumber,
+              endSide: side,
+              side,
+              start: lineNumber,
+            };
+      optionsRef.current.onGutterUtilityClick?.(range, { item } as never);
+    },
+    [],
+  );
+
+  const handleLineClick = useCallback(
+    (
+      item: CodeViewItem<ReviewAnnotationMetadata>,
+      side: SplitSide,
+      lineNumber: number,
+      event: ReactMouseEvent<HTMLDivElement>,
+      lineElement: HTMLElement,
+    ) => {
+      optionsRef.current.onLineClick?.(
+        {
+          annotationSide: side,
+          event: event.nativeEvent as unknown as PointerEvent,
+          lineElement,
+          lineNumber,
+        } as never,
+        { item } as never,
+      );
+    },
+    [],
+  );
+
+  const handleExpandHunksChange = useCallback(
+    (
+      itemId: string,
+      fileDiff: FileDiffMetadata,
+      hunkIndex: number,
+      direction: FoldExpansionDirection,
+      lineStep: number,
+    ) => {
+      setExpandedHunksByItem((previous) => {
+        const existing = previous.get(itemId);
+        const baseRegions =
+          existing && existing.fileDiff === fileDiff ? existing.regions : emptyExpansionRegions;
+        const nextRegions = new Map(baseRegions);
+        nextRegions.set(
+          hunkIndex,
+          growHunkExpansionRegion(nextRegions.get(hunkIndex), direction, lineStep),
+        );
+        const next = new Map(previous);
+        next.set(itemId, { fileDiff, regions: nextRegions });
+        return next;
+      });
+    },
+    [],
+  );
+
+  const cardItemsRef = useRef(new Map<string, CodeViewItem<ReviewAnnotationMetadata>>());
+
+  const handleCardElementChange = useCallback((itemId: string, element: HTMLDivElement | null) => {
+    const observer = cardResizeObserverRef.current;
+    const prev = cardElementsRef.current.get(itemId);
+    if (prev && prev !== element) {
+      observer?.unobserve(prev);
+    }
+    if (element) {
+      cardElementsRef.current.set(itemId, element);
+      observer?.observe(element);
+    } else {
+      cardElementsRef.current.delete(itemId);
+      const prevItem = cardItemsRef.current.get(itemId);
+      cardItemsRef.current.delete(itemId);
+      if (prev && prevItem) {
+        onPostRenderRef.current?.(prev, {} as never, 'unmount', { item: prevItem } as never);
+      }
+    }
+  }, []);
+
+  const handleCardPostRenderUpdate = useCallback(
+    (node: HTMLDivElement, item: CodeViewItem<ReviewAnnotationMetadata>) => {
+      cardItemsRef.current.set(item.id, item);
+      onPostRenderRef.current?.(node, {} as never, 'update', { item } as never);
+    },
+    [],
+  );
+
+  const handleLayoutChange = useCallback((itemId: string, snapshot: CardLayoutSnapshot | null) => {
+    if (snapshot) {
+      cardLayoutsRef.current.set(itemId, snapshot);
+    } else {
+      cardLayoutsRef.current.delete(itemId);
+    }
+  }, []);
+
+  const handleFeedFocusCapture = useCallback((event: ReactFocusEvent<HTMLDivElement>) => {
+    const card = getClosestElement<HTMLElement>(event.target, '[data-item-id]');
+    setFocusedCardId(card?.dataset.itemId ?? null);
+  }, []);
+
+  const handleFeedBlurCapture = useCallback((event: ReactFocusEvent<HTMLDivElement>) => {
+    const nextCard = getClosestElement<HTMLElement>(event.relatedTarget, '[data-item-id]');
+    setFocusedCardId(nextCard?.dataset.itemId ?? null);
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () =>
+      ({
+        captureScrollAnchor,
+        clearSelectedLines: () => updateSelectedLines(null),
+        closeSearch,
+        getInstance: () => viewerAdapter,
+        getItem,
+        isSearchOpen: () => searchOpenRef.current,
+        navigateSearch: (direction: 'next' | 'previous') => navigateSearch(direction),
+        openSearch,
+        scrollTo: scrollToTarget,
+        scrollToAnchor: (anchor: ScrollAnchor, behavior?: CodeViewScrollBehavior) => {
+          if (anchor.type === 'position') {
+            scrollToTarget({ behavior, position: anchor.position, type: 'position' });
+          } else if (anchor.type === 'item') {
+            scrollToTarget({
+              align: 'start',
+              behavior,
+              id: anchor.id,
+              offset: anchor.viewportOffset,
+              type: 'item',
+            });
+          } else {
+            scrollToTarget({
+              align: 'start',
+              behavior,
+              id: anchor.id,
+              lineNumber: anchor.lineNumber,
+              offset: anchor.viewportOffset - headerHeight,
+              side: anchor.side,
+              type: 'line',
+            });
+          }
+        },
+        setSelectedLines: (selection: CodeViewLineSelection | null) =>
+          updateSelectedLines(selection),
+      }) as unknown as CodeViewHandle<ReviewAnnotationMetadata, undefined>,
+    [
+      captureScrollAnchor,
+      closeSearch,
+      getItem,
+      headerHeight,
+      navigateSearch,
+      openSearch,
+      scrollToTarget,
+      updateSelectedLines,
+      viewerAdapter,
+    ],
+  );
+
+  const rootCssVars = useMemo(
+    () =>
+      ({
+        '--connected-add-border': palette.added.border,
+        '--connected-add-fill': palette.added.fill,
+        '--connected-code-pad-left': `${SPLIT_CODE_PAD_LEFT_PX}px`,
+        '--connected-del-border': palette.deleted.border,
+        '--connected-del-fill': palette.deleted.fill,
+        '--connected-fold-border': palette.fold.border,
+        '--connected-fold-fill': palette.fold.fill,
+        '--connected-mod-border': palette.modified.border,
+        '--connected-mod-fill': palette.modified.fill,
+        '--connected-row-height': `${diffLineHeight}px`,
+      }) as CSSProperties,
+    [diffLineHeight, palette],
+  );
+
+  const loadDiffFiles = options.loadDiffFiles as
+    | ((fileDiff: FileDiffMetadata) => Promise<{
+        newFile: { contents: string; name: string };
+        oldFile: { contents: string; name: string } | null;
+      }>)
+    | undefined;
+
+  // Stable wrapper reading latest `parseDiffOptions` from ref so `ConnectedDiffBody`
+  // never busts `React.memo` when `ReviewCodeView` recreates `codeViewOptions` on scroll.
+  const handleHydrateFileDiff = useCallback(
+    async (fileDiff: FileDiffMetadata) => {
+      if (!loadDiffFiles) {
+        return;
+      }
+      const loaded = await loadDiffFiles(fileDiff);
+      if (fileDiff.isPartial) {
+        hydratePartialDiff('merge', fileDiff, loaded, optionsRef.current.parseDiffOptions);
+      }
+    },
+    [loadDiffFiles],
+  );
+  const hydrateFileDiff = loadDiffFiles ? handleHydrateFileDiff : undefined;
+
+  const feedEntries = useMemo(
+    () =>
+      getFeedEntries(cardGeometry, effectiveMountedStart, effectiveMountedEnd, [
+        selectedLines?.id,
+        focusedCardId,
+        pinnedItemId,
+      ]),
+    [
+      cardGeometry,
+      effectiveMountedEnd,
+      effectiveMountedStart,
+      focusedCardId,
+      pinnedItemId,
+      selectedLines?.id,
+    ],
+  );
+
+  return (
+    <div
+      className={`${className ?? 'code-view'} connected-split-diff-view`}
+      data-connected-split-diff=""
+      onScroll={handleContainerScroll}
+      onScrollEnd={handleScrollEnd}
+      ref={setContainerNode}
+      style={{ ...rootCssVars, ...style }}
+    >
+      {wordWrap ? (
+        <span aria-hidden className="connected-diff-font-sample" ref={fontSampleRef} />
+      ) : null}
+      {searchOpen && renderSearchPanel ? (
+        <div className="connected-diff-search-host" data-search-panel="">
+          {renderSearchPanel(searchSession, setSearchInputElement)}
+        </div>
+      ) : null}
+
+      {renderCodeViewHeader ? (
+        <div data-diffs-code-view-header="" ref={codeViewHeaderRef}>
+          {renderCodeViewHeader()}
+        </div>
+      ) : null}
+
+      <div
+        className="connected-diff-feed"
+        onBlurCapture={handleFeedBlurCapture}
+        onFocusCapture={handleFeedFocusCapture}
+        style={{
+          gap: itemGap,
+          paddingBottom,
+          paddingTop,
+        }}
+      >
+        {feedEntries.map((entry) => {
+          if (typeof entry !== 'number') {
+            return (
+              <div
+                aria-hidden
+                className="connected-diff-spacer"
+                key={`spacer-${entry.start}`}
+                style={{ height: entry.height }}
+              />
+            );
+          }
+
+          const item = items[entry]!;
+          const meta = itemMetadata.get(item.id);
+          const isItemSelected = Boolean(
+            (meta != null && (meta.isSelected ?? meta.file.path === selectedPath)) ||
+            selectedHeaderItemIds?.has(item.id),
+          );
+          const expandedEntry = item.type === 'diff' ? expandedHunksByItem.get(item.id) : undefined;
+          const expandedHunks =
+            item.type === 'diff' && expandedEntry?.fileDiff === item.fileDiff
+              ? expandedEntry.regions
+              : emptyExpansionRegions;
+
+          return (
+            <ConnectedDiffCard
+              activeCommentHighlight={
+                activeCommentHighlight?.itemId === item.id ? activeCommentHighlight : null
+              }
+              collapsedContextThreshold={collapsedContextThreshold}
+              enableGutterUtility={enableGutterUtility}
+              enableLineSelection={enableLineSelection}
+              expandedHunks={expandedHunks}
+              expandUnchanged={expandUnchanged}
+              expansionLineCount={expansionLineCount}
+              headerHeight={headerHeight}
+              highlighterOptions={highlighterOptions}
+              isDark={isDark}
+              isSelected={isItemSelected}
+              item={item}
+              key={`card-${item.id}`}
+              loadDiffFiles={loadDiffFiles}
+              meta={meta}
+              onBeginSelection={handleBeginSelection}
+              onCardElementChange={handleCardElementChange}
+              onCardPostRenderUpdate={handleCardPostRenderUpdate}
+              onDragSelection={handleDragSelection}
+              onExpandHunksChange={handleExpandHunksChange}
+              onGutterUtilityClick={handleGutterUtilityClick}
+              onHydrateFileDiff={hydrateFileDiff}
+              onLayoutChange={handleLayoutChange}
+              onLineClick={handleLineClick}
+              palette={palette}
+              renderAnnotation={renderAnnotation}
+              renderCustomHeader={renderCustomHeader}
+              rowHeight={diffLineHeight}
+              searchHighlightsBySideLine={searchHighlightsByItem.get(item.id)}
+              selectedRange={selectedLines?.id === item.id ? selectedLines.range : null}
+              source={source}
+              subscribeScroll={subscribeScroll}
+              viewport={viewportMetrics}
+              wordWrap={wordWrap}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
+export type ConnectedSplitDiffItem = CodeViewDiffItem<ReviewAnnotationMetadata>;

@@ -205,6 +205,7 @@ export function ReviewCodeViewHarness({ files, ...overrides }: ReviewCodeViewHar
       comments={[]}
       commitMetadata={null}
       diffStyle="split"
+      diffView="classic"
       files={files}
       focusCommentId={null}
       focusCommentRequest={0}

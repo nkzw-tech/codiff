@@ -214,6 +214,7 @@ export async function connectWebPanel() {
       explicitStyle = true;
       return update({ diffStyle });
     },
+    setDiffView: (diffView) => update({ diffView }),
     setProductionFirst: (productionFirst) => update({ productionFirst }),
     setShowOutdated: (showOutdated) => update({ showOutdated }),
     setWordWrap: (wordWrap) => update({ wordWrap }),

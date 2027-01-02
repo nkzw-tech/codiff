@@ -1,4 +1,4 @@
-import type { CodiffAgentBackend, CodiffDiffStyle } from './config/types.ts';
+import type { CodiffAgentBackend, CodiffDiffStyle, CodiffDiffView } from './config/types.ts';
 
 export type DiffSection = {
   binary: boolean;
@@ -832,6 +832,7 @@ export type CodiffPreferences = {
   codeFontSize: number;
   copyCommentsOnClose: boolean;
   diffStyle: CodiffDiffStyle;
+  diffView: CodiffDiffView;
   editorCommand: string;
   expandUnchanged: boolean;
   lastRepositoryPath: string;
@@ -853,7 +854,7 @@ export type ReviewPreferences = Pick<
   CodiffPreferences,
   'codeFontFamily' | 'codeFontSize' | 'diffStyle' | 'showWhitespace' | 'theme' | 'wordWrap'
 > &
-  Partial<Pick<CodiffPreferences, 'productionFirst' | 'renderMarkdownAs'>>;
+  Partial<Pick<CodiffPreferences, 'diffView' | 'productionFirst' | 'renderMarkdownAs'>>;
 
 export type CodiffUpdatePhase = 'available' | 'error' | 'idle' | 'installerReady' | 'updating';
 

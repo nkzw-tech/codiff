@@ -74,6 +74,7 @@ const {
   migrateFromPreferences,
   normalizeCodeFontFamily,
   normalizeCodeFontSize,
+  normalizeDiffView,
   readConfig,
   watchConfig,
   writeConfig,
@@ -409,6 +410,7 @@ const normalizeSettings = (current, changes = {}) => {
     changes.codeFontFamily ?? current.codeFontFamily,
   );
   settings.codeFontSize = normalizeCodeFontSize(changes.codeFontSize ?? current.codeFontSize);
+  settings.diffView = normalizeDiffView(changes.diffView ?? current.diffView);
   return settings;
 };
 
@@ -951,6 +953,27 @@ const buildApplicationMenu = () => {
                   });
                 },
                 label: 'Unified',
+                type: 'radio',
+              },
+              { type: 'separator' },
+              {
+                checked: config.settings.diffView === 'new',
+                click: () => {
+                  updateConfig({
+                    settings: { ...config.settings, diffView: 'new' },
+                  });
+                },
+                label: 'New Diff View',
+                type: 'radio',
+              },
+              {
+                checked: config.settings.diffView === 'classic',
+                click: () => {
+                  updateConfig({
+                    settings: { ...config.settings, diffView: 'classic' },
+                  });
+                },
+                label: 'Classic Diff View',
                 type: 'radio',
               },
               { type: 'separator' },
@@ -2551,6 +2574,15 @@ ipcMain.handle('codiff:setDiffStyle', (_event, value) => {
     settings: {
       ...config.settings,
       diffStyle: value === 'unified' ? 'unified' : 'split',
+    },
+  });
+});
+
+ipcMain.handle('codiff:setDiffView', (_event, value) => {
+  updateConfig({
+    settings: {
+      ...config.settings,
+      diffView: normalizeDiffView(value),
     },
   });
 });

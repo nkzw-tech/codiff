@@ -11,6 +11,7 @@
     "copyCommentsOnClose": false,
     "defaultView": "review",
     "diffStyle": "split",
+    "diffView": "new",
     "editorCommand": "",
     "expandUnchanged": false,
     "lastRepositoryPath": "",

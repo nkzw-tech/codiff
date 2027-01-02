@@ -121,13 +121,19 @@ export type ActiveCommentLineHighlight = {
 };
 
 const activeCommentLineAttribute = 'data-codiff-comment-line';
+const highlightedCommentRoots = new WeakSet<ParentNode>();
+const cachedStickyHeaders = new WeakMap<HTMLElement, HTMLElement>();
 
 const clearCommentLineAttributes = (root: ParentNode) => {
+  if (!highlightedCommentRoots.has(root)) {
+    return;
+  }
   for (const element of Array.from(
     root.querySelectorAll<HTMLElement>(`[${activeCommentLineAttribute}]`),
   )) {
     element.removeAttribute(activeCommentLineAttribute);
   }
+  highlightedCommentRoots.delete(root);
 };
 
 export const applyActiveCommentLineHighlight = (
@@ -135,10 +141,7 @@ export const applyActiveCommentLineHighlight = (
   highlight: ActiveCommentLineHighlight | null,
 ) => {
   for (const { element, id } of renderedItems) {
-    const root = element.shadowRoot;
-    if (!root) {
-      continue;
-    }
+    const root: ParentNode = element.shadowRoot ?? element;
 
     clearCommentLineAttributes(root);
 
@@ -148,47 +151,79 @@ export const applyActiveCommentLineHighlight = (
 
     const start = Math.min(highlight.startLine, highlight.endLine);
     const end = Math.max(highlight.startLine, highlight.endLine);
-    const splitColumn = root.querySelector<HTMLElement>(`[data-code][data-${highlight.side}]`);
-    const codeContainer =
-      splitColumn ?? root.querySelector<HTMLElement>('[data-code][data-unified]');
-    if (!codeContainer) {
+    const splitColumns = Array.from(
+      root.querySelectorAll<HTMLElement>(`[data-code][data-${highlight.side}]`),
+    );
+    const codeContainers =
+      splitColumns.length > 0
+        ? splitColumns
+        : Array.from(root.querySelectorAll<HTMLElement>('[data-code][data-unified]'));
+    if (codeContainers.length === 0) {
       continue;
     }
-    const isUnified = splitColumn == null;
+    const isUnified = splitColumns.length === 0;
+    let applied = false;
 
-    for (const row of Array.from(
-      codeContainer.querySelectorAll<HTMLElement>('[data-line], [data-column-number]'),
-    )) {
-      const rawLine = row.getAttribute('data-line') ?? row.getAttribute('data-column-number');
-      const lineNumber = rawLine != null ? Number(rawLine) : Number.NaN;
-      if (!Number.isInteger(lineNumber) || lineNumber < start || lineNumber > end) {
-        continue;
-      }
-      if (isUnified) {
-        const lineType = row.getAttribute('data-line-type');
-        const matchesSide =
-          highlight.side === 'deletions'
-            ? lineType === 'change-deletion'
-            : lineType !== 'change-deletion';
-        if (!matchesSide) {
+    for (const codeContainer of codeContainers) {
+      for (const row of Array.from(
+        codeContainer.querySelectorAll<HTMLElement>('[data-line], [data-column-number]'),
+      )) {
+        const rawLine = row.getAttribute('data-line') ?? row.getAttribute('data-column-number');
+        const lineNumber = rawLine != null ? Number(rawLine) : Number.NaN;
+        if (!Number.isInteger(lineNumber) || lineNumber < start || lineNumber > end) {
           continue;
         }
+        if (isUnified) {
+          const lineType = row.getAttribute('data-line-type');
+          const matchesSide =
+            highlight.side === 'deletions'
+              ? lineType === 'change-deletion'
+              : lineType !== 'change-deletion';
+          if (!matchesSide) {
+            continue;
+          }
+        }
+        row.setAttribute(activeCommentLineAttribute, '');
+        applied = true;
       }
-      row.setAttribute(activeCommentLineAttribute, '');
+    }
+    if (applied) {
+      highlightedCommentRoots.add(root);
     }
   }
 };
 
+const getCachedFileHeader = (element: HTMLElement): HTMLElement | null => {
+  const cached = cachedStickyHeaders.get(element);
+  if (cached && cached.isConnected && element.contains(cached)) {
+    return cached;
+  }
+  const header = element.querySelector<HTMLElement>('.codiff-file-header');
+  if (header) {
+    cachedStickyHeaders.set(element, header);
+  } else {
+    cachedStickyHeaders.delete(element);
+  }
+  return header;
+};
+
 export function updateStickyHeaderState(viewer: CodeViewInstance) {
+  const updates: Array<{ header: HTMLElement; stuck: boolean }> = [];
   for (const item of viewer.getRenderedItems()) {
-    const header = item.element.querySelector<HTMLElement>('.codiff-file-header');
+    const header = getCachedFileHeader(item.element);
     if (!header) {
       continue;
     }
 
     const headerTop = header.getBoundingClientRect().top;
     const itemTop = item.element.getBoundingClientRect().top;
-    header.classList.toggle('stuck', headerTop > itemTop + 0.5);
+    const stuck = headerTop > itemTop + 0.5;
+    if (header.classList.contains('stuck') !== stuck) {
+      updates.push({ header, stuck });
+    }
+  }
+  for (const { header, stuck } of updates) {
+    header.classList.toggle('stuck', stuck);
   }
 }
 

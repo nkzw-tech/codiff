@@ -42,6 +42,7 @@ The terminal uses only `diffStyle` and `showWhitespace` from this list. It alway
 | Setting            | Default     | Description                                                                |
 | ------------------ | ----------- | -------------------------------------------------------------------------- |
 | `diffStyle`        | `"split"`   | Show old and new code side by side (`split`) or in one column (`unified`). |
+| `diffView`         | `"new"`     | Use the `new` connected split diff view or the `classic` diff view.        |
 | `productionFirst`  | `true`      | Show production code before tests and other files.                         |
 | `showWhitespace`   | `false`     | Include changes that only affect whitespace.                               |
 | `expandUnchanged`  | `false`     | Show whole files instead of only the changed parts.                        |

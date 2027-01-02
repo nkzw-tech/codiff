@@ -115,6 +115,7 @@ test('app commands register the complete command set and delegate dynamic action
     'toggle-sidebar',
     'toggle-outdated-comments',
     'toggle-diff-layout',
+    'toggle-diff-view',
     'toggle-word-wrap',
     'increase-code-font-size',
     'decrease-code-font-size',

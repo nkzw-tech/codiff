@@ -2260,6 +2260,7 @@ function DesktopApp({ initialConfig, initialLaunchOptions }: DesktopInitial) {
     compactSourceDescription: !!reviewHeader,
     diffLineHeight,
     diffStyle,
+    diffView: preferences.diffView,
     disableWorkerPool: disableCodeViewWorkerPool,
     expandedReviewKeys,
     expandUnchanged: preferences.expandUnchanged,

@@ -195,6 +195,18 @@ export function useAppCommands({
       }),
       registry.register({
         description: () =>
+          preferencesRef.current.diffView === 'classic'
+            ? 'Switch to New Diff View'
+            : 'Switch to Classic Diff View',
+        execute: () => {
+          const nextDiffView = preferencesRef.current.diffView === 'classic' ? 'new' : 'classic';
+          void window.codiff.setDiffView?.(nextDiffView).catch(() => {});
+        },
+        id: 'toggle-diff-view',
+        title: 'Toggle Diff View',
+      }),
+      registry.register({
+        description: () =>
           preferencesRef.current.wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap',
         execute: onToggleWordWrap,
         id: 'toggle-word-wrap',

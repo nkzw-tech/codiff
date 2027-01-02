@@ -168,12 +168,21 @@ export const applyIdentifierNavigationState = (
   renderedItems: ReadonlyArray<{ element: HTMLElement }>,
   active: boolean,
 ) => {
+  const docSelection = active ? window.getSelection() : null;
+  const docSelectionCollapsed =
+    !docSelection || docSelection.rangeCount === 0 || docSelection.isCollapsed;
+
   for (const { element } of renderedItems) {
     const root = element.shadowRoot;
     // Check at mutation time, including deferred renders. Replacing selected
     // text nodes collapses the browser's selection inside the shadow root.
-    const enabled = active && !hasActiveTextSelection(root);
-    element.toggleAttribute(definitionModifierAttribute, enabled);
+    const hasSelection = root
+      ? hasActiveTextSelection(root)
+      : !docSelectionCollapsed && hasActiveTextSelection(element);
+    const enabled = active && !hasSelection;
+    if (element.hasAttribute(definitionModifierAttribute) !== enabled) {
+      element.toggleAttribute(definitionModifierAttribute, enabled);
+    }
     if (root && enabled) {
       wrapIdentifierNavigationText(root);
     }

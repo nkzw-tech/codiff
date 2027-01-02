@@ -33,6 +33,7 @@ import {
 const displaySettings = [
   'codeFontSize',
   'diffStyle',
+  'diffView',
   'productionFirst',
   'showOutdated',
   'wordWrap',
