@@ -86,6 +86,8 @@ Use `--thread-id <id>` with `subscribe` to connect a thread when adding a reposi
 
 Queued and automatic Codex reviews use a temporary worker with the connected thread’s model and reasoning effort. It gets repository guidance, the last three assessments for this PR and up to three short user messages that name this PR alone from the last six turns. Long discussion excerpts and earlier findings remain available in the disposable workspace. The result appears in Inbox. The worker’s tool history stays out of the conversation.
 
+Codiff keeps Git history for each reviewed repository under `inbox-git/<owner>/<repo>` in the Codiff configuration directory. It reuses commits from a linked checkout and asks GitHub for missing commits. Each review gets an independent copy of the requested history. The cache can contain private code. To reclaim disk space, remove the repository’s cache directory when no review is running. Codiff rebuilds it on the next review.
+
 **Discuss** brings the current assessment into the connected conversation. Use `codiff inbox triage 'owner/project#42'` from outside that conversation for an explicit full review with the thread’s history. The first review creates a persistent thread if necessary. Codiff also uses that thread when Codex cannot supply model settings or turn summaries. Reviews requested directly in the connected chat stay there.
 
 For automatic follow-ups, Codiff highlights new comments and edited messages, checks earlier findings and compares revisions. A changed target or incomplete earlier review calls for a full investigation. Ready always requires fresh verification. To compare usage, see [review evaluations](../evals/review/README.md#compare-review-usage).

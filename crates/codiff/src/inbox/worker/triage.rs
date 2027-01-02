@@ -443,7 +443,7 @@ async fn evaluate(
                 json!({"head":head.is_ok(),"base":base.is_ok(),"scripts":false});
         }
         let related = related(db, item, &workspace)?;
-        data["relatedCommits"] = workspace.fetch_related(item, &related).await?;
+        data["relatedCommits"] = workspace.fetch_related(&related).await;
         data["relatedPRs"] = json!(related);
         let messages = brief::prepare(
             workspace.path(),

@@ -1,5 +1,6 @@
 //! Build two disposable trees without checking out a branch, changing a user's
 //! repository, trusting project configuration, or copying credentials into it.
+mod history;
 mod patch;
 use super::*;
 use std::{collections::HashMap, fs, path::PathBuf};
@@ -34,7 +35,7 @@ pub(super) struct Workspace {
     pub merge_base: String,
     pub guidance: String,
     dependencies: Option<PathBuf>,
-    local: Option<PathBuf>,
+    history: history::History,
     pub lines: HashMap<String, u64>,
 }
 
@@ -51,6 +52,11 @@ fn git(root: &Path) -> Command {
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_CONFIG_COUNT", "3")
         .env("GIT_CONFIG_KEY_0", "core.hooksPath")
@@ -150,7 +156,7 @@ impl Workspace {
     }
 
     pub async fn prepare(db: &Connection, item: &Value) -> Result<Self> {
-        let (repo, _) = github::split_id(item["id"].as_str().context("Missing id")?)?;
+        let (repo, number) = github::split_id(item["id"].as_str().context("Missing id")?)?;
         let head = oid(item, "headSha")?;
         let base = oid(item, "baseSha")?;
         let dir = tempfile::Builder::new().prefix("codiff-review-").tempdir()?;
@@ -158,36 +164,22 @@ impl Workspace {
         let mut init = git(root);
         init.args(["init", "--bare", "history.git"]);
         output(init, 15).await?;
-        let mut source = format!("https://github.com/{repo}.git");
-        let mut dependencies = None;
-        let mut local = None;
         let path: Option<String> =
             db.query_row("SELECT path FROM subscriptions WHERE repo=?1", [repo], |r| r.get(0))?;
-        if let Some(path) = path
-            && github::matches_repo(Path::new(&path), repo).await
-        {
-            let modules = Path::new(&path).join("node_modules");
-            if modules.is_dir() && !modules.is_symlink() {
-                dependencies = Some(modules);
+        let checkout = match path {
+            Some(path) if github::matches_repo(Path::new(&path), repo).await => {
+                Some(PathBuf::from(path))
             }
-            let mut check = git(root);
-            check.args(["-C", &path, "merge-base", base, head]);
-            if output(check, 15).await.is_ok() {
-                local = Some(PathBuf::from(&path));
-                source = path;
-            }
-        }
-        let mut fetch = git(root);
-        fetch.args([
-            "--git-dir=history.git",
-            "fetch",
-            "--no-tags",
-            "--no-recurse-submodules",
-            &source,
-            head,
-            base,
-        ]);
-        output(fetch, 180).await.context("Could not fetch the pinned review commits")?;
+            _ => None,
+        };
+        let dependencies = checkout
+            .as_ref()
+            .map(|dir| dir.join("node_modules"))
+            .filter(|modules| modules.is_dir() && !modules.is_symlink());
+        let history = history::History::open(repo, checkout).await?;
+        // Bound the retained PR tips. Git can collect superseded revisions.
+        let slot = format!("head-{}", number % 32);
+        history.materialize(root, &[(base, "base"), (head, &slot)], 180).await?;
         let mut common = git(root);
         common.args(["--git-dir=history.git", "merge-base", base, head]);
         let merge_base = output(common, 30).await?.trim().to_owned();
@@ -200,16 +192,19 @@ impl Workspace {
         fs::create_dir(root.join("tmp"))?;
         let lines = changed_lines(&root.join("head"), &merge_base, head).await?;
         let guidance = review_skill(repo, root);
-        Ok(Self { dir, merge_base, dependencies, local, lines, guidance })
+        Ok(Self { dir, merge_base, dependencies, history, lines, guidance })
     }
 
     pub async fn reading_guide(&self, item: &Value, data: &mut Value) -> String {
         let head = self.path().join("head");
         // Old heads can disappear from the scratch history after a rebase.
         // Use only already-local objects, without exposing the checkout to Codex.
-        let history = self.local.as_deref().unwrap_or(&head);
         let sha = oid(item, "headSha").unwrap_or("HEAD");
-        if let Ok((changes, same_bases)) = patch::changes(history, item, &self.merge_base).await {
+        for history in std::iter::once(&self.history.path).chain(self.history.checkout.as_ref()) {
+            let Ok((changes, same_bases)) = patch::changes(history, item, &self.merge_base).await
+            else {
+                continue;
+            };
             let bytes = changes.to_string();
             if bytes.len() <= 1800 {
                 data["sinceLastReview"] = changes;
@@ -227,6 +222,7 @@ impl Workspace {
                 data["patchScope"] = json!("revision");
                 return guide;
             }
+            break;
         }
         data["patchScope"] = json!("full");
         patch::prepare(self.path(), &head, &self.merge_base, sha, "review/patch.diff")
@@ -238,23 +234,22 @@ impl Workspace {
 
     // Fetch a bounded number of overlapping PRs before entering the offline
     // sandbox. Missing or force-pushed siblings must not block the main review.
-    pub async fn fetch_related(&self, item: &Value, related: &[Value]) -> Result<Value> {
-        let (repo, _) = github::split_id(item["id"].as_str().context("Missing id")?)?;
+    pub async fn fetch_related(&self, related: &[Value]) -> Value {
         let commits = related
             .iter()
             .filter(|r| r["sharedFiles"][0].is_string())
             .filter_map(|r| oid(r, "head").ok())
             .take(3)
             .collect::<Vec<_>>();
-        if commits.is_empty() {
-            return Ok(json!([]));
+        let pins = commits
+            .iter()
+            .copied()
+            .zip(["related-0", "related-1", "related-2"])
+            .collect::<Vec<_>>();
+        if pins.is_empty() || self.history.materialize(self.path(), &pins, 60).await.is_err() {
+            return json!([]);
         }
-        let mut fetch = git(self.path());
-        fetch
-            .args(["--git-dir=history.git", "fetch", "--no-tags", "--no-recurse-submodules"])
-            .arg(format!("https://github.com/{repo}.git"))
-            .args(&commits);
-        Ok(if output(fetch, 60).await.is_ok() { json!(commits) } else { json!([]) })
+        json!(commits)
     }
 
     // The macOS pnpm store uses a writable index and content-addressed files.
